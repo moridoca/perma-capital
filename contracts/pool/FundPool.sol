@@ -60,7 +60,8 @@ contract FundPool is IUnlockCallback {
         int24 tickLower;
         int24 tickUpper;
         uint128 liquidity;
-        bool issue; // an issuance range: harvest sends its mUSDC to the vault
+        bool issue;    // an issuance range: harvest sends its mUSDC to the vault
+        address owner; // 0 = the fund; anyone else = a liquidity provider who added through provide()
     }
     /// @dev position id = the salt of the position in the PoolManager
     Position[] public positions;
@@ -72,6 +73,9 @@ contract FundPool is IUnlockCallback {
     event Withdrawn(uint256 indexed pos, uint128 liquidity, uint256 usdcOut, uint256 tokensOut);
     event FeesCollected(uint256 usdc, uint256 tokens);
     event BoughtBack(uint256 usdcIn, uint256 tokensOut);
+    event Provided(uint256 indexed pos, address indexed owner, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 usdcIn, uint256 tokensIn);
+    event Removed(uint256 indexed pos, address indexed owner, uint128 liquidity, uint256 usdcOut, uint256 tokensOut);
+    event Collected(uint256 indexed pos, address indexed owner, uint256 usdcOut, uint256 tokensOut);
     event Swapped(address indexed trader, address indexed to, bool buying, uint256 amountIn, uint256 amountOut);
 
     error OnlyController();
@@ -179,7 +183,7 @@ contract FundPool is IUnlockCallback {
     ///         unsold tokens back to the controller.
     function harvest(uint256 pos) external onlyController returns (uint256 usdcOut, uint256 tokensOut) {
         Position storage p = positions[pos];
-        require(p.issue && p.liquidity > 0, "Pool: nothing to harvest");
+        require(p.issue && p.owner == address(0) && p.liquidity > 0, "Pool: nothing to harvest");
         uint128 liq = p.liquidity;
         p.liquidity = 0;
         (usdcOut, tokensOut) = _modifyOut(pos, -int256(uint256(liq)));
@@ -191,7 +195,7 @@ contract FundPool is IUnlockCallback {
     /// @notice Take fund liquidity out (part or all). Only the controller, so only after a holder vote.
     function withdraw(uint256 pos, uint128 liquidity) external onlyController returns (uint256 usdcOut, uint256 tokensOut) {
         Position storage p = positions[pos];
-        require(liquidity > 0 && liquidity <= p.liquidity, "Pool: too much");
+        require(p.owner == address(0) && liquidity > 0 && liquidity <= p.liquidity, "Pool: too much");
         p.liquidity -= liquidity;
         (usdcOut, tokensOut) = _modifyOut(pos, -int256(uint256(liquidity)));
         _send(usdc, controller, usdcOut);
@@ -220,7 +224,7 @@ contract FundPool is IUnlockCallback {
     ///         controller calls this (the sub-fund books the mUSDC as surplus and burns the tokens).
     function collectFees() external onlyController returns (uint256 usdcFees, uint256 tokenFees) {
         for (uint256 i; i < positions.length; i++) {
-            if (positions[i].liquidity == 0) continue;
+            if (positions[i].liquidity == 0 || positions[i].owner != address(0)) continue;
             (uint256 u, uint256 t) = _modifyOut(i, 0);
             usdcFees += u;
             tokenFees += t;
@@ -240,7 +244,7 @@ contract FundPool is IUnlockCallback {
         (uint160 s,,,) = manager.getSlot0(key.toId());
         for (uint256 i; i < positions.length; i++) {
             Position memory p = positions[i];
-            if (p.liquidity == 0) continue;
+            if (p.liquidity == 0 || p.owner != address(0)) continue;
             (uint256 a0, uint256 a1) = _amounts(s, p.tickLower, p.tickUpper, p.liquidity);
             if (tokenIs0) { tokenAmt += a0; usdcAmt += a1; } else { usdcAmt += a0; tokenAmt += a1; }
         }
@@ -251,6 +255,66 @@ contract FundPool is IUnlockCallback {
         Position memory p = positions[pos];
         int24 t = currentTick();
         return tokenIs0 ? t >= p.tickUpper : t < p.tickLower;
+    }
+
+    // ------------------------------------------------------------------
+    // Anyone: provide liquidity next to the fund's (same pool, same fees)
+    // ------------------------------------------------------------------
+
+    /// @notice Add liquidity between two prices (mUSDC per token, 6 decimals). Takes at most
+    ///         `usdcMax` and `tokensMax` from the caller (approve this contract) and returns what the
+    ///         range does not need: below the market only mUSDC is used, above it only tokens.
+    ///         Any Uniswap v4 tool reaches the same pool; this entry needs no separate position manager.
+    function provide(uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh) external returns (uint256 pos) {
+        if (!initialized) revert NotInitialized();
+        (int24 lo, int24 hi) = _range(priceLow, priceHigh);
+        _pull(usdcMax, tokensMax);
+        uint128 liq = _liquidityFor(lo, hi, usdcMax, tokensMax);
+        _owner = msg.sender;
+        pos = _open(lo, hi, liq, false);
+        _owner = address(0);
+        (uint256 uIn, uint256 tIn) = _modify(pos, int256(uint256(liq)), address(0));
+        _send(usdc, msg.sender, usdcMax - uIn);
+        _send(token, msg.sender, tokensMax - tIn);
+        emit Provided(pos, msg.sender, lo, hi, liq, uIn, tIn);
+    }
+
+    /// @notice The owner of a position collects its fees.
+    function collect(uint256 pos) external returns (uint256 usdcOut, uint256 tokensOut) {
+        Position memory p = positions[pos];
+        require(p.owner == msg.sender && msg.sender != address(0) && p.liquidity > 0, "Pool: not your position");
+        (usdcOut, tokensOut) = _modifyOut(pos, 0);
+        _send(usdc, msg.sender, usdcOut);
+        _send(token, msg.sender, tokensOut);
+        emit Collected(pos, msg.sender, usdcOut, tokensOut);
+    }
+
+    /// @notice The owner takes liquidity out (part or all), fees included. No notice period.
+    function remove(uint256 pos, uint128 liquidity) external returns (uint256 usdcOut, uint256 tokensOut) {
+        Position storage p = positions[pos];
+        require(p.owner == msg.sender && msg.sender != address(0), "Pool: not your position");
+        require(liquidity > 0 && liquidity <= p.liquidity, "Pool: too much");
+        p.liquidity -= liquidity;
+        (usdcOut, tokensOut) = _modifyOut(pos, -int256(uint256(liquidity)));
+        _send(usdc, msg.sender, usdcOut);
+        _send(token, msg.sender, tokensOut);
+        emit Removed(pos, msg.sender, liquidity, usdcOut, tokensOut);
+    }
+
+    /// @notice One position: range in prices (low, high), liquidity, what it holds now, owner (0 = the fund).
+    function positionInfo(uint256 pos)
+        external
+        view
+        returns (uint256 priceLow, uint256 priceHigh, uint128 liquidity, uint256 usdcAmt, uint256 tokenAmt, address owner, bool isIssue)
+    {
+        Position memory p = positions[pos];
+        (uint160 s,,,) = manager.getSlot0(key.toId());
+        (uint256 a0, uint256 a1) = _amounts(s, p.tickLower, p.tickUpper, p.liquidity);
+        (usdcAmt, tokenAmt) = tokenIs0 ? (a1, a0) : (a0, a1);
+        uint256 x = _price(TickMath.getSqrtPriceAtTick(p.tickLower));
+        uint256 y = _price(TickMath.getSqrtPriceAtTick(p.tickUpper));
+        (priceLow, priceHigh) = x < y ? (x, y) : (y, x);
+        return (priceLow, priceHigh, p.liquidity, usdcAmt, tokenAmt, p.owner, p.issue);
     }
 
     // ------------------------------------------------------------------
@@ -368,8 +432,11 @@ contract FundPool is IUnlockCallback {
     function _open(int24 lo, int24 hi, uint128 liq, bool isIssue) private returns (uint256 pos) {
         require(liq > 0, "Pool: zero liquidity");
         pos = positions.length;
-        positions.push(Position(lo, hi, liq, isIssue));
+        positions.push(Position(lo, hi, liq, isIssue, isIssue ? address(0) : _owner));
     }
+
+    /// @dev who a position opened by _open belongs to (set by provide(), otherwise the fund)
+    address private _owner;
 
     function _pull(uint256 u, uint256 t) private {
         if (u > 0) require(IERC20P(usdc).transferFrom(msg.sender, address(this), u), "Pool: usdc");
