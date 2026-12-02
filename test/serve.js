@@ -23,7 +23,12 @@ const U = (n) => E.parseUnits(String(n), 6)
   for (const a of accts.slice(1, 8)) { await send(usdc.mint(a.address, U(3000000))); await send(usdc.connect(a).approve(o.fund, E.MaxUint256)); await send(token.connect(a).approve(o.fund, E.MaxUint256)) }
   await send(fund.connect(accts[1]).buy(U(600000))); await send(fund.connect(accts[2]).buy(U(300000))); await send(fund.connect(accts[3]).buy(U(100000)))
   await send(fund.closeSale())
-  await send(fund.deployCapital(accts[9].address, U(400000), 'Acquisition: PortCo A'))
+  // capital leaves in queued deployments of at most 25% of net assets, each after the 180 s voting period
+  for (const part of [U(200000), U(200000)]) {
+    await send(fund.deployCapital(accts[9].address, part, 'Acquisition: PortCo A'))
+    await server.provider.request({ method: 'evm_increaseTime', params: [181] }); await server.provider.request({ method: 'evm_mine', params: [] })
+    await send(fund.executeDeployment())
+  }
   // holders approve new tokens (at most 10% of eligible supply per vote), so there is something to buy above NAV
   await send(fund.proposeIssuance(U(100000))); await send(fund.connect(accts[1]).voteIssuance(U(520000))); await send(fund.connect(accts[3]).executeIssuance()); await send(fund.connect(accts[1]).withdrawIssuanceVotes(1))
   fs.writeFileSync(path.join(__dirname, 'chain.json'), JSON.stringify({ name: 'local', chain_id: 421614, rpc_url: 'http://127.0.0.1:' + (process.env.PORT || 8545), umbrella: await umbrella.getAddress(), usdc: await usdc.getAddress(),

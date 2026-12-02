@@ -36,7 +36,7 @@ Not built (launch items): rights issue with pre-emption, vote snapshots for newl
 
 ## Known consequences and gaps
 
-- **No removal of the manager:** holders' remaining protections are the rules in code (NAV floor, caps, outflow limit, votes on issuance and surplus). `deployCapital` and `markInvestments` have no limits yet; with an irremovable manager these are the next fixes that matter (daily cap and queue for `deployCapital`, maximum step per mark). `GPVesting.forfeit` is no longer called, so unvested fee tokens can no longer be burned.
+- **No removal of the manager:** holders' protections are the rules in code (NAV floor, caps, outflow limit, votes on issuance and surplus) plus the audit fixes of issue #1: `deployCapital` queues at most 25% of net assets, sent after one voting period unless more than a third of eligible supply vetoes it; marks move the portfolio value by at most 20% of net assets per voting period. `GPVesting.forfeit` was removed (nothing called it).
 
 - **Demo clock:** with the 300-second demo year, a "month" is 25 s, so the reference price drops 0.5% every 25 s and hits −5% after about 4 minutes unless the GP marks. Deploy with a longer year for a calm demo, or mark during the demo.
 - **Vault withdrawals in a sell-off:** once the 25% limit is used, a vault's withdrawal is paid partly in tokens (the vault already does this). The repo's `vault.test.js` expects full mUSDC; it passes up to that point once a mark is added after the big sale.

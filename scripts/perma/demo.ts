@@ -131,8 +131,15 @@ const artifact = async (name: string) => {
     await status('market open')
 
     console.log('=== 3. Capital goes to work ===')
-    await send(fund.deployCapital(await A(portfolioCo), units(6000000), 'Acquisition: PortCo A'))
-    await status('6.0M invested at cost')
+    await mustFail('deploying more than 25% of net assets at once', fund, 'deployCapital', [await A(portfolioCo), units(3000000), 'too big'])
+    // each deployment is queued, at most 25% of net assets, and leaves after one voting period unless a third of holders veto
+    for (const part of [units(2300000), units(2300000), units(1400000)]) {
+      await send(fund.deployCapital(await A(portfolioCo), part, 'Acquisition: PortCo A'))
+      await mustFail('sending before the waiting period is over', fund, 'executeDeployment', [])
+      await waitUntil((await now()) + VOTING_SECONDS + 1, 'waiting period for holder vetoes')
+      await send(fund.executeDeployment())
+    }
+    await status('6.0M invested at cost, in three queued deployments')
 
     console.log('=== 4. Order book: a limit order of a holder next to the ladder of the fund ===')
     await mustFail('buying when nobody sells and no new tokens are approved', book.connect(carol), 'buy', [units(1000), 0, []])

@@ -191,10 +191,16 @@ the order book before trading.
   holders approved and the book has not sold yet. The outflow limit caps the first
   case at 25% of the fund's bid cash per mark; the second is capped by 10% per vote,
   20% per year and the lapse of an approval after a quarter year.
-- Holders cannot replace the GP. deployCapital and markInvestments have no limits
-  yet; with an irremovable manager these are the next fixes that matter (a daily
-  cap for deployCapital, a maximum step per mark). GPVesting.forfeit is no longer
-  called, so unvested fee tokens can no longer be burned.
+- Holders cannot replace the GP, so the two GP powers over money are limited in
+  code (security audit, issue #1). deployCapital only queues a deployment: at most
+  25% of net assets, one at a time; executeDeployment sends it after one voting
+  period unless holders with more than a third of eligible supply lock tokens
+  against it (vetoDeployment, withdrawVeto afterwards); the GP can cancel it.
+  markInvestments and returnProceeds share a rolling limit: marks move the
+  portfolio value by at most 20% of net assets per voting period (returnProceeds
+  lowering the value by exactly the cash returned is not a mark), so a large
+  write-down or write-up shows over several periods. GPVesting.forfeit was removed:
+  without GP removal nothing called it.
 - With nothing approved and no holder selling, there is nothing to buy, and
   the market price shown is the ladder's top bid.
 - The issuance vote needs more than 50% of eligible supply, as the surplus votes

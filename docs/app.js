@@ -50,6 +50,16 @@
       'function buy(uint256 tokenAmount)',
       'function closeSale()',
       'function deployCapital(address to, uint256 amount, string memo)',
+      'function executeDeployment()',
+      'function cancelDeployment()',
+      'function vetoDeployment(uint256 tokenAmount)',
+      'function withdrawVeto(uint256 id)',
+      'function deployId() view returns (uint256)',
+      'function deployTo() view returns (address)',
+      'function deployAmount() view returns (uint256)',
+      'function deployReadyAt() view returns (uint256)',
+      'function deployVeto() view returns (uint256)',
+      'function vetoEscrow(uint256 id, address holder) view returns (uint256)',
       'function markInvestments(uint256 newValue, string memo)',
       'function returnProceeds(uint256 amount, uint256 newInvestedValue)',
       'function mintManagementFee()',
@@ -305,7 +315,7 @@
   const FUND_KEYS = ['gp', 'saleClosed', 'sold', 'initialSupply', 'investedValue', 'feeTranchesMinted', 'lastFeeMint',
     'surplus', 'buybackApproved', 'dividendApproved', 'dividendsUnclaimed', 'issueKind', 'freeCash', 'issuanceApproved', 'issueProposalId', 'issueProposed', 'issueDeadline', 'issueYes', 'issuanceVoteActive', 'pendingGP', 'issuable', 'vaultCash', 'netAssets',
     'outstandingSupply', 'navPerToken', 'marketPrice', 'premiumBps', 'feePerYear',
-    'eligibleSupply']
+    'eligibleSupply', 'deployId', 'deployTo', 'deployAmount', 'deployReadyAt', 'deployVeto']
 
   // Contracts deployed before the order book answer none of its calls: say so instead of a bare read error.
   const oldDeployment = (e) => {
@@ -348,8 +358,8 @@
       ...funds.map((f) => new E.Contract(f.token, ABI.erc20, p).balanceOf(me))])
     const by = funds.map((f, i) => ({ token: res[1 + i], escrowed: 0n, isGP: f.gp.toLowerCase() === me.toLowerCase() }))
     const fc = new E.Contract(funds[idx].fund, ABI.fund, p)
-    const [issueLocked, dividend] = await Promise.all([d.issueProposalId > 0n ? fc.issueEscrow(d.issueProposalId, me) : 0n, fc.dividendOf(me)])
-    return { dividend, usdc: res[0], token: by[idx].token, escrowed: by[idx].escrowed, issueLocked, isGP: d.gp.toLowerCase() === me.toLowerCase(), by }
+    const [issueLocked, dividend, vetoLocked] = await Promise.all([d.issueProposalId > 0n ? fc.issueEscrow(d.issueProposalId, me) : 0n, fc.dividendOf(me), d.deployId > 0n ? fc.vetoEscrow(d.deployId, me) : 0n])
+    return { dividend, usdc: res[0], token: by[idx].token, escrowed: by[idx].escrowed, issueLocked, vetoLocked, isGP: d.gp.toLowerCase() === me.toLowerCase(), by }
   }
 
   // Event history of one sub-fund, read in block chunks and kept in memory.
@@ -1845,11 +1855,20 @@
       why: (d) => !d.saleClosed ? 'Starts when the sale closes.' : d.feeTranchesMinted >= 10n ? 'Lifetime cap of 10 tranches reached.' :
         Number(d.lastFeeMint) + state.year > now() ? 'Not due yet: ' + dur(Number(d.lastFeeMint) + state.year - now()) + '.' : '',
       steps: async (c) => [['Minting the management fee', c.fund, 'mintManagementFee', []]] },
-    { id: 'deploy', tab: 'gp', gp: true, title: 'Deploy capital', lead: 'Send vault cash to an investment. It is booked at cost.', btn: 'Deploy capital',
+    { id: 'deploy', tab: 'gp', gp: true, title: 'Announce a deployment', lead: 'Queue vault cash for an investment: at most 25% of net assets, one at a time. It leaves after one voting period unless holders with more than a third of eligible supply veto it, and is booked at cost.', btn: 'Announce deployment',
       fields: [F.usdc('a'), F.address('to', 'Recipient address (the investment)'), F.text('memo', 'Memo, e.g. Acquisition: PortCo A')],
-      why: (d) => need(d.saleClosed, 'Possible after the sale closes.'),
-      pre: (d, m, v) => 'Vault cash after: ' + amt(d.vaultCash > v.a ? d.vaultCash - v.a : 0n) + ' mUSDC',
-      steps: async (c, v) => [['Deploying capital', c.fund, 'deployCapital', [v.to, v.a, v.memo]]] },
+      why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.deployAmount > 0n ? 'A deployment is already queued.' : '',
+      pre: (d, m, v) => 'Limit: ' + amt((d.netAssets * 2500n) / 10000n) + ' mUSDC (25% of net assets) · free vault cash ' + amt(d.freeCash) + ' mUSDC · leaves after ' + dur(state.voting),
+      steps: async (c, v) => [['Announcing the deployment', c.fund, 'deployCapital', [v.to, v.a, v.memo]]] },
+    { id: 'dexec', tab: 'gp', gp: true, title: 'Send the queued deployment', lead: 'After the waiting period the cash goes to the investment, unless the veto passed: then it is dropped.', btn: 'Send', fields: [],
+      show: (d) => d.deployAmount > 0n,
+      why: (d) => d.deployAmount === 0n ? 'Nothing is queued.' : Number(d.deployReadyAt) > now() ? 'Holders can veto for another ' + dur(Number(d.deployReadyAt) - now()) + '.' : '',
+      pre: (d) => amt(d.deployAmount) + ' mUSDC to ' + short(d.deployTo) + ' · veto ' + amt(d.deployVeto) + ' of ' + amt(d.eligibleSupply) + ' eligible' + (d.deployVeto * 10000n > d.eligibleSupply * 3333n ? ' (passed: it will be dropped)' : ''),
+      steps: async (c) => [['Sending the deployment', c.fund, 'executeDeployment', []]] },
+    { id: 'dcancel', tab: 'gp', gp: true, title: 'Cancel the queued deployment', lead: 'Withdraw the announcement; no cash moves.', btn: 'Cancel', ghost: true, fields: [],
+      show: (d) => d.deployAmount > 0n,
+      why: (d) => need(d.deployAmount > 0n, 'Nothing is queued.'),
+      steps: async (c) => [['Cancelling the deployment', c.fund, 'cancelDeployment', []]] },
     { id: 'mark', tab: 'gp', gp: true, title: 'Revalue the portfolio', lead: 'State what the off-chain investments are worth now. This is the oracle of the model.', btn: 'Report new value',
       fields: [F.usdc('val'), F.text('memo', 'Memo, e.g. Year-end valuation')],
       why: () => '',
@@ -1900,7 +1919,17 @@
     { id: 'iwithdraw', tab: 'govern', title: 'Holder vote: withdraw locked votes', lead: 'Get your tokens back after the vote.', btn: 'Withdraw', ghost: true, fields: [],
       show: (d, m) => !!m && m.issueLocked > 0n,
       why: (d, m) => m && m.issueLocked === 0n ? 'You have no tokens locked.' : d.issuanceVoteActive ? 'The vote is still running.' : '',
-      steps: async (c) => [['Withdrawing locked votes', c.fund, 'withdrawIssuanceVotes', [c.d.issueProposalId]]] }
+      steps: async (c) => [['Withdrawing locked votes', c.fund, 'withdrawIssuanceVotes', [c.d.issueProposalId]]] },
+    { id: 'dveto', tab: 'govern', title: 'Veto the queued deployment', lead: 'The GP cannot be replaced; this is the holders\' brake on capital leaving the fund. Lock tokens against it: with more than a third of eligible supply it is dropped. Your tokens come back when it is settled.', btn: 'Lock tokens and veto',
+      fields: [F.tok('a')], chips: [{ l: '50%', pct: 50, of: 'token' }, { l: 'Max', pct: 100, of: 'token' }],
+      show: (d) => d.deployAmount > 0n && Number(d.deployReadyAt) > now(),
+      why: (d, m) => d.deployAmount === 0n ? 'No deployment is queued.' : Number(d.deployReadyAt) <= now() ? 'The waiting period is over.' : m && m.isGP ? 'The GP cannot veto his own deployment.' : '',
+      pre: (d) => amt(d.deployAmount) + ' mUSDC to ' + short(d.deployTo) + ' · veto so far ' + amt(d.deployVeto) + ' of ' + amt(d.eligibleSupply) + ' eligible, more than a third blocks · ' + dur(Math.max(0, Number(d.deployReadyAt) - now())) + ' left',
+      steps: async (c, v) => [await approval(c, c.token, c.f.fund, v.a, c.d.symbol), ['Vetoing the deployment', c.fund, 'vetoDeployment', [v.a]]] },
+    { id: 'dvwithdraw', tab: 'govern', title: 'Withdraw veto tokens', lead: 'Get your tokens back once the deployment is settled or its waiting period is over.', btn: 'Withdraw', ghost: true, fields: [],
+      show: (d, m) => !!m && m.vetoLocked > 0n,
+      why: (d, m) => m && m.vetoLocked === 0n ? 'You have no tokens locked.' : d.deployAmount > 0n && Number(d.deployReadyAt) > now() ? 'The waiting period is still running.' : '',
+      steps: async (c) => [['Withdrawing veto tokens', c.fund, 'withdrawVeto', [c.d.deployId]]] }
   ]
   ACTIONS.push(
     { id: 'lpdeposit', tab: 'pf', title: 'Provide liquidity on the ladder', lead: 'Anyone can add mUSDC to a rung of the selected fund\'s ladder. Your cash bids before the fund\'s on that rung; the tokens it buys are yours to collect. Taking it out needs notice of one voting period.', btn: 'Add liquidity',

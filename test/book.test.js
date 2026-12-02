@@ -355,8 +355,8 @@ const fails = async (p, text) => { try { await (await p).wait() } catch (e) { le
           await send(book.connect(a).cancel(mine[rnd(mine.length)].id))
         } else {
           const inv = await fund.investedValue()
-          if (inv === 0n) await send(fund.deployCapital(eve.address, U(300000), 'deal'))
-          else await send(fund.markInvestments((inv * BigInt(85 + rnd(35))) / 100n, 'mark'))
+          if (inv === 0n) await w.deployNow(eve.address, U(300000), 'deal')
+          else await w.markTo((inv * BigInt(85 + rnd(35))) / 100n, 'mark')
         }
         ops++
       } catch (e) { if (!/nothing to|slippage/.test(why(e))) throw e }
