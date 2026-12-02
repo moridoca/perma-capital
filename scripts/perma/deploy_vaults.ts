@@ -11,7 +11,7 @@
 import { ethers } from 'ethers'
 
 const UMBRELLA: { [chainId: number]: string } = {
-  11155111: '', // Sepolia: enter the umbrella of an order-book deployment (vaults do not work with the earlier pool contracts)
+  11155111: '', // Sepolia: enter the umbrella of a deployment made with deploy_sepolia.ts
   421614: '' // Arbitrum Sepolia: deploy_arbitrum_sepolia.ts deploys the factory itself; enter an umbrella here only to add vaults to an existing deployment
 }
 // Lock on a vault deposit. Production would be 86400 (one day).

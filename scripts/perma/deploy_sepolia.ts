@@ -1,7 +1,8 @@
 // Perma Capital - deployment to Sepolia through MetaMask
 //
 // How to run:
-//   1. Compile every .sol file in contracts/perma once (optimizer on, 200 runs).
+//   1. Compile every .sol file in contracts/perma and contracts/pool once (solc 0.8.26+, optimizer on,
+//      200 runs, EVM version cancun).
 //   2. MetaMask: switch to the Sepolia network. The account needs SepoliaETH for gas.
 //   3. Deploy & Run tab: choose the MetaMask (browser extension) environment.
 //   4. Right-click this file -> Run. MetaMask asks for one confirmation per
@@ -13,6 +14,11 @@
 // and run again: finished steps are skipped.
 
 import { ethers } from 'ethers'
+
+// Uniswap v4's PoolManager on Sepolia, from developers.uniswap.org/docs/protocols/v4/deployments
+// (checked 2 Dec 2026). Every sub-fund's market is a pool in it. Compile with solc 0.8.26 or later,
+// EVM version cancun (Uniswap v4 uses transient storage); Remix resolves the @uniswap/v4-core imports.
+const POOL_MANAGER = '0xE03A1074c86CFeDd5C142C4F04F1a1536e203543'
 
 const SEPOLIA_CHAIN_ID = 11155111
 
@@ -98,7 +104,7 @@ const artifact = async (name: string) => {
 
     const usdc = await deployOrAttach('MockUSDC', [], EXISTING.usdc)
     const components = await deployOrAttach('ComponentDeployer', [], EXISTING.components)
-    const fundDeployer = await deployOrAttach('SubFundDeployer', [addrOf(components)], EXISTING.fundDeployer)
+    const fundDeployer = await deployOrAttach('SubFundDeployer', [addrOf(components), POOL_MANAGER], EXISTING.fundDeployer)
     const umbrella = await deployOrAttach(
       'UmbrellaFactory',
       [addrOf(usdc), addrOf(fundDeployer), YEAR_SECONDS, VOTING_SECONDS],
@@ -126,13 +132,13 @@ const artifact = async (name: string) => {
     }
     const count = Number(await umbrella.subFundCount())
     for (let i = 0; i < count; i++) {
-      // overview returns: name, fund, token, book, vesting, navPerToken, marketPrice, premiumBps, netAssets
+      // overview returns: name, fund, token, pool, vesting, navPerToken, marketPrice, premiumBps, netAssets
       const o = await umbrella.overview(i)
-      out.subFunds.push({ name: o[0], fund: o[1], token: o[2], book: o[3], vesting: o[4] })
+      out.subFunds.push({ name: o[0], fund: o[1], token: o[2], pool: o[3], vesting: o[4] })
       console.log('  ' + o[0])
       console.log('      fund    ' + o[1])
       console.log('      token   ' + o[2])
-      console.log('      book    ' + o[3])
+      console.log('      pool    ' + o[3])
       console.log('      vesting ' + o[4])
     }
 

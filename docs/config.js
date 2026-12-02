@@ -1,7 +1,28 @@
-// Live deployments the dashboard can read from. Choose one with ?net=arbitrum (default)
-// or ?net=sepolia; the chip next to the logo switches. Deployment records:
+// Deployments the dashboard can read from. Choose one with ?net=arbitrum (default),
+// ?net=sepolia or ?net=local (test/serve.js); the chip next to the logo switches. Deployment records:
 // scripts/perma/sepolia-deployment.json and scripts/perma/arbitrum-sepolia-deployment.json.
 window.PERMA_NETWORKS = {
+  // The local Hardhat chain of test/serve.js (npm run serve in test/), with Uniswap v4's PoolManager.
+  // Its addresses are the same on every start (Hardhat's default accounts, fixed deploy order).
+  local: {
+    network: 'Local Hardhat chain',
+    short: 'Local',
+    chainId: 421614,
+    rpcUrls: ['http://127.0.0.1:8545'],
+    explorer: 'http://127.0.0.1:8545',
+    umbrella: '0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9',
+    usdc: '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+    deployBlock: 0,
+    logChunk: 5000,
+    batch: 10,
+    pollMs: 1000,
+    receiptMs: 200,
+    fees: { priorityGwei: '0', maxGwei: '3' },
+    tradingAccounts: '0xa513E6E4b8f2a923D98304ec87F64353C4D5C853',
+    vaults: '0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6',
+    tkGas: '0.05',
+    addChain: null
+  },
   sepolia: {
     network: 'Sepolia testnet',
     short: 'Sepolia',
@@ -46,8 +67,9 @@ window.PERMA_NETWORKS = {
       'https://arbitrum-sepolia.gateway.tenderly.co'
     ],
     explorer: 'https://sepolia.arbiscan.io',
-    // Order-book contracts with vaults, deployed 22 Nov 2026 with deploy_arbitrum_sepolia.ts.
-    // Record: scripts/perma/arbitrum-sepolia-deployment.json
+    // ORDER-BOOK contracts with vaults, deployed 22 Nov 2026 with deploy_arbitrum_sepolia.ts (PR #9 version).
+    // This dashboard reads the Uniswap v4 version: redeploy with scripts/perma/deploy_arbitrum_sepolia.ts and
+    // enter the new addresses here. Record: scripts/perma/arbitrum-sepolia-deployment.json
     umbrella: '0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00',
     usdc: '0x9944f1A0bd3C616eB09C694A90b4930384A6479A',
     deployBlock: 331747291,
@@ -73,7 +95,7 @@ window.PERMA_NETWORKS = {
 }
 ;(function () {
   var key = new URLSearchParams(location.search).get('net')
-  // Arbitrum Sepolia runs the current contracts (order book, vaults); Sepolia still the earlier pool version.
+  // ?net=local reads test/serve.js; Arbitrum Sepolia still runs the order-book version until it is redeployed.
   if (!window.PERMA_NETWORKS[key]) key = 'arbitrum'
   window.PERMA_CONFIG = Object.assign({ key: key }, window.PERMA_NETWORKS[key])
 })()

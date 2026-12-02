@@ -12,7 +12,7 @@
   const ABI = {
     umbrella: [
       'function subFundCount() view returns (uint256)',
-      'function overview(uint256 index) view returns (string name, address fund, address token, address book, address vesting, uint256 navPerToken, uint256 marketPrice, int256 premiumBps, uint256 netAssets)',
+      'function overview(uint256 index) view returns (string name, address fund, address token, address pool, address vesting, uint256 navPerToken, uint256 marketPrice, int256 premiumBps, uint256 netAssets)',
       'function YEAR() view returns (uint256)',
       'function VOTING_PERIOD() view returns (uint256)'
     ],
@@ -53,12 +53,15 @@
       'function markInvestments(uint256 newValue, string memo)',
       'function returnProceeds(uint256 amount, uint256 newInvestedValue)',
       'function mintManagementFee()',
-      'function topUpReserve() returns (uint256)',
-      'function buyback(uint256 usdcAmount, uint256[] ids)',
+      'function buyback(uint256 usdcAmount)',
+      'function collectFees() returns (uint256 usdcFees, uint256 tokensBurned)',
+      'function offerNewTokens(uint256 tokenAmount) returns (uint256 position)',
+      'function harvestNewTokens(uint256 position) returns (uint256 raised, uint256 unsold)',
+      'function issuePositionCount() view returns (uint256)',
+      'function issuePositions(uint256) view returns (uint256)',
       'function proposeSurplusUse(uint8 kind, uint256 usdcAmount)',
       'function payDividend(uint256 usdcAmount)',
       'function claimDividend(address who) returns (uint256)',
-      'function sweepLadder() returns (uint256)',
       'function proposeIssuance(uint256 tokenAmount)',
       'function voteIssuance(uint256 tokenAmount)',
       'function executeIssuance()',
@@ -73,50 +76,41 @@
       'event DividendPaid(uint256 usdc, uint256 perTokenE18)',
       'event DividendClaimed(address indexed holder, uint256 usdc)',
       'event BuybackExecuted(address indexed caller, uint256 usdcSpent, uint256 tokensBurned, uint256 priceAfter)',
-      'event ReserveToppedUp(uint256 usdc, uint256 target)',
+      'event FeesCollected(uint256 usdc, uint256 tokensBurned)',
+      'event TokensIssued(uint256 tokens, uint256 stillApproved)',
+      'event IssueOffered(uint256 indexed position, uint256 tokens)',
+      'event IssueHarvested(uint256 indexed position, uint256 usdc, uint256 unsoldBurned)',
       'event IssuanceProposed(uint256 indexed id, uint256 tokens, uint256 deadline)',
       'event IssuanceVoted(uint256 indexed id, address indexed voter, uint256 tokens)',
       'event IssuanceApproved(uint256 indexed id, uint256 tokens, uint256 approvedNow)',
       'function pendingGP() view returns (address)',
       'function issuable() view returns (uint256)',
-      'function issuePrice() view returns (uint256)',
       'function proposeGPKey(address next)',
       'function acceptGPKey()',
-      'function mint(uint256 usdcIn, uint256 minTokensOut) returns (uint256 tokensOut, uint256 usdcSpent)',
-      'event Minted(address indexed buyer, uint256 tokens, uint256 usdc, uint256 price)',
       'event GPKeyProposed(address indexed current, address indexed next)',
       'event GPKeyChanged(address indexed oldKey, address indexed newKey)'
     ],
-    book: [
-      'function TAKER_FEE_BPS() view returns (uint256)',
-      'function ladder() view returns (uint256 ref, uint256[] bids, uint256[] tokens, uint256[] cash, uint256 at, uint256[] depositorCash)',
-      'function outflowLeft() view returns (uint256)',
-      'function ageBps() view returns (uint256)',
-      'function reofferTokens() view returns (uint256)',
-      'function retiredTokens() view returns (uint256)',
-      'function withdrawDelay() view returns (uint256)',
-      'function bidOf(uint256 i, address who) view returns (uint256 shares, uint256 cash, uint256 tokensDue, uint256 unlockAt)',
-      'function depositBid(uint256 i, uint256 amount) returns (uint256 shares)',
-      'function requestWithdraw(uint256 i)',
-      'function withdrawBid(uint256 i) returns (uint256 cashOut, uint256 tokensOut)',
-      'function claimBidTokens(uint256 i) returns (uint256 tokensOut)',
-      'event BidDeposited(uint256 indexed rung, address indexed who, uint256 usdc, uint256 shares)',
-      'event BidWithdrawn(uint256 indexed rung, address indexed who, uint256 usdc, uint256 tokens)',
-      'event BidTokensClaimed(uint256 indexed rung, address indexed who, uint256 tokens)',
-      'function issuePrice() view returns (uint256)',
-      'function openOrders() view returns (uint256[] ids, address[] makers, bool[] isBuy, uint256[] prices, uint256[] tokens)',
-      'function quoteBuy(uint256 usdcIn, uint256[] ids) view returns (uint256 tokenOut, uint256 usdcSpent, uint256 priceAtEnd)',
-      'function quoteSell(uint256 tokenIn, uint256[] ids) view returns (uint256 usdcOut, uint256 tokenSold, uint256 priceAtEnd)',
-      'function buy(uint256 usdcIn, uint256 minTokenOut, uint256[] ids) returns (uint256 tokenOut, uint256 usdcSpent)',
-      'function sell(uint256 tokenIn, uint256 minUSDCOut, uint256[] ids) returns (uint256 usdcOut, uint256 tokenSold)',
-      'function limitBuy(uint256 tokenAmount, uint256 price, uint256[] ids) returns (uint256 id, uint256 filled)',
-      'function limitSell(uint256 tokenAmount, uint256 price, uint256[] ids) returns (uint256 id, uint256 filled)',
-      'function cancel(uint256 id)',
-      'event Trade(address indexed trader, bool usdcForToken, uint256 amountIn, uint256 amountOut, uint256 priceAfter)',
-      'event OrderPlaced(uint256 indexed id, address indexed maker, bool isBuy, uint256 price, uint256 tokens)',
-      'event OrderFilled(uint256 indexed id, address indexed taker, uint256 tokens, uint256 usdc)',
-      'event OrderCancelled(uint256 indexed id)',
-      'event Issued(address indexed buyer, uint256 tokens, uint256 usdc)'
+    pool: [
+      'function tokenIs0() view returns (bool)',
+      'function initialized() view returns (bool)',
+      'function price() view returns (uint256)',
+      'function holdings() view returns (uint256 usdcAmt, uint256 tokenAmt)',
+      'function positionCount() view returns (uint256)',
+      'function positionInfo(uint256 pos) view returns (uint256 priceLow, uint256 priceHigh, uint128 liquidity, uint256 usdcAmt, uint256 tokenAmt, address owner, bool isIssue)',
+      'function issueSold(uint256 pos) view returns (bool)',
+      'function quote(bool buying, uint256 amountIn) returns (uint256 amountOut)',
+      'function swap(bool buying, uint256 amountIn, uint256 minOut, uint256 limitPrice, address to) returns (uint256 amountOut, uint256 amountUsed)',
+      'function provide(uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh) returns (uint256 pos)',
+      'function collect(uint256 pos) returns (uint256 usdcOut, uint256 tokensOut)',
+      'function remove(uint256 pos, uint128 liquidity) returns (uint256 usdcOut, uint256 tokensOut)',
+      'event Swapped(address indexed trader, address indexed to, bool buying, uint256 amountIn, uint256 amountOut)',
+      'event Provided(uint256 indexed pos, address indexed owner, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 usdcIn, uint256 tokensIn)',
+      'event Removed(uint256 indexed pos, address indexed owner, uint128 liquidity, uint256 usdcOut, uint256 tokensOut)',
+      'event Collected(uint256 indexed pos, address indexed owner, uint256 usdcOut, uint256 tokensOut)',
+      'event Seeded(uint256 indexed pos, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 usdcIn, uint256 tokensIn)',
+      'event Issued(uint256 indexed pos, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 tokens)',
+      'event Harvested(uint256 indexed pos, uint256 usdcToVault, uint256 tokensBack)',
+      'event BoughtBack(uint256 usdcIn, uint256 tokensOut)'
     ],
     vesting: [
       'function trancheCount() view returns (uint256)',
@@ -140,30 +134,23 @@
     'function sessions(address) view returns (uint64 expiry, uint16 maxPremiumBps, uint16 maxDiscountBps, uint128 volumeCap, uint128 volumeUsed)',
     'function startSession(address key, uint64 expiry, uint128 volumeCap, uint16 maxPremiumBps, uint16 maxDiscountBps) payable',
     'function endSession(address key)',
-    'function buyInBook(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256[] ids) returns (uint256)',
-    'function sellInBook(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256[] ids) returns (uint256)',
-    'function limitBuyInBook(uint256 fundIndex, uint256 tokenAmount, uint256 price, uint256[] ids) returns (uint256 id, uint256 filled)',
-    'function limitSellInBook(uint256 fundIndex, uint256 tokenAmount, uint256 price, uint256[] ids) returns (uint256 id, uint256 filled)',
-    'function cancelInBook(uint256 fundIndex, uint256 orderId)',
+    'function buyInPool(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256 limitPrice) returns (uint256 tokenOut, uint256 spent)',
+    'function sellInPool(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256 limitPrice) returns (uint256 usdcOut, uint256 sold)',
     'function buyPrimary(uint256 fundIndex, uint256 tokenAmount)',
     'function withdrawToOwner(address token, uint256 amount)'
   ]
   ABI.vault = [
     'function info() view returns (string name, string description, address leader, bool closed, uint256 totalShares, uint256 value, uint256 sharePrice, uint256 issuePrice, uint256 cash, uint256 leaderShares, uint256 lock)',
     'function positions() view returns (uint256[] index, uint256[] tokens, uint256[] prices)',
-    'function openOrders() view returns (uint256[] fundIndex, uint256[] ids, bool[] isBuy, uint256[] prices, uint256[] tokens)',
     'function position(address who) view returns (uint256 shares, uint256 worth, uint256 paidIn, uint256 unlock)',
     'function deposit(uint256 usdcAmount, uint256 minShares) returns (uint256)',
-    'function redeem(uint256 shareAmount, uint256 minUsdcOut, uint256[][] ids) returns (uint256)',
+    'function redeem(uint256 shareAmount, uint256 minUsdcOut) returns (uint256)',
     'function setAgent(address agent, bool allowed)',
     'function agents(address) view returns (bool)',
     'function cashTotal() view returns (uint256)',
     'function tokensTotal(uint256 fundIndex) view returns (uint256)',
-    'function buy(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256[] ids) returns (uint256, uint256)',
-    'function sell(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256[] ids) returns (uint256, uint256)',
-    'function limitBuy(uint256 fundIndex, uint256 tokenAmount, uint256 price, uint256[] ids) returns (uint256 id, uint256 filled)',
-    'function limitSell(uint256 fundIndex, uint256 tokenAmount, uint256 price, uint256[] ids) returns (uint256 id, uint256 filled)',
-    'function cancel(uint256 fundIndex, uint256 id)',
+    'function buy(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256 limitPrice) returns (uint256, uint256)',
+    'function sell(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256 limitPrice) returns (uint256, uint256)',
     'function close()'
   ]
   ABI.vaults = [
@@ -175,7 +162,7 @@
     'function accountOf(address) view returns (address)',
     'function create(address key, uint64 expiry, uint128 volumeCap, uint16 maxPremiumBps, uint16 maxDiscountBps) payable returns (address)'
   ]
-  const IFACE = { fund: new E.Interface(ABI.fund), book: new E.Interface(ABI.book), vesting: new E.Interface(ABI.vesting) }
+  const IFACE = { fund: new E.Interface(ABI.fund), pool: new E.Interface(ABI.pool), vesting: new E.Interface(ABI.vesting) }
 
   const state = {
     rpcIndex: 0, provider: null,
@@ -267,7 +254,7 @@
     const count = Number(await u.subFundCount())
     const rows = await Promise.all(Array.from({ length: count }, (_, i) => u.overview(i)))
     const funds = rows.map((o) => ({
-      name: o[0], fund: o[1], token: o[2], book: o[3], vesting: o[4],
+      name: o[0], fund: o[1], token: o[2], pool: o[3], vesting: o[4],
       nav: o[5], price: o[6], premiumBps: o[7], netAssets: o[8]
     }))
     // Per fund: who manages it, whether it trades, and the state of its vote. Token symbols never change.
@@ -284,7 +271,7 @@
     return funds
   }
 
-  // Vaults: pools of mUSDC that their leaders trade in the order books (contracts/perma/Vault.sol).
+  // Vaults: pots of mUSDC that their leaders trade in the funds' pools (contracts/perma/Vault.sol).
   async function loadVaults(p) {
     if (!CFG.vaults) return []
     const fac = new E.Contract(CFG.vaults, ABI.vaults, p)
@@ -292,11 +279,10 @@
     const addrs = await Promise.all(Array.from({ length: n }, (_, i) => fac.vaults(i)))
     return Promise.all(addrs.map(async (a) => {
       const v = new E.Contract(a, ABI.vault, p)
-      const [i, pos, ord, mine] = await Promise.all([v.info(), v.positions(), v.openOrders(), state.account ? v.position(state.account) : null])
+      const [i, pos, mine] = await Promise.all([v.info(), v.positions(), state.account ? v.position(state.account) : null])
       return {
         addr: a, name: i[0], desc: i[1], leader: i[2], closed: i[3], shares: i[4], value: i[5], price: i[6], issue: i[7], cash: i[8], leaderShares: i[9], lock: Number(i[10]),
         pos: [...pos[0]].map((x, k) => ({ fund: Number(x), tokens: pos[1][k], price: pos[2][k] })),
-        orders: [...ord[0]].map((x, k) => ({ fund: Number(x), id: ord[1][k], isBuy: ord[2][k], price: ord[3][k], tokens: ord[4][k] })).filter((o) => o.tokens > 0n),
         me: mine ? { shares: mine[0], worth: mine[1], paid: mine[2], unlock: Number(mine[3]) } : null
       }
     }))
@@ -307,37 +293,45 @@
     'outstandingSupply', 'navPerToken', 'marketPrice', 'premiumBps', 'feePerYear',
     'eligibleSupply']
 
-  // Contracts deployed before the order book answer none of its calls: say so instead of a bare read error.
+  // Contracts deployed before the Uniswap pool answer none of its calls: say so instead of a bare read error.
   const oldDeployment = (e) => {
-    if (e && (e.code === 'CALL_EXCEPTION' || e.code === 'BAD_DATA')) throw new Error('This deployment still runs the earlier pool contracts. Deploy the order-book contracts with scripts/perma and enter the new addresses in docs/config.js.')
+    if (e && (e.code === 'CALL_EXCEPTION' || e.code === 'BAD_DATA')) throw new Error('This deployment still runs the earlier order-book contracts. Deploy the Uniswap v4 version with scripts/perma and enter the new addresses in docs/config.js.')
     throw e
   }
+  // Sizes in tokens at which the pool is quoted for the depth table (a pool has no order list).
+  const DEPTH_SIZES = [100n, 1000n, 5000n, 10000n, 25000n, 50000n].map((x) => x * 10n ** 6n)
   async function loadDetail(p, f) {
     const fund = new E.Contract(f.fund, ABI.fund, p)
     const token = new E.Contract(f.token, ABI.erc20, p)
-    const book = new E.Contract(f.book, ABI.book, p)
+    const pool = new E.Contract(f.pool, ABI.pool, p)
     const vesting = new E.Contract(f.vesting, ABI.vesting, p)
-    // ladder() returns its rung prices together with the sizes, so a preview never mixes two blocks.
     const res = await Promise.all([
       ...FUND_KEYS.map((k) => fund[k]()),
       fund.ownedLiquidity(), token.totalSupply(), token.symbol(),
-      book.ladder().catch(oldDeployment), book.openOrders(), vesting.unvested(), vesting.claimable(), vesting.trancheCount(),
-      state.fee[f.book] ? Promise.resolve(state.fee[f.book]) : book.TAKER_FEE_BPS(), fund.issuePrice(), book.outflowLeft(), book.ageBps(), book.retiredTokens(),
-      state.account ? Promise.all(Array.from({ length: 46 }, (_, i) => book.bidOf(i, state.account))) : null
+      pool.positionCount().catch(oldDeployment), vesting.unvested(), vesting.claimable(), vesting.trancheCount()
     ])
     const d = {}
     FUND_KEYS.forEach((k, i) => { d[k] = res[i] })
     const n = FUND_KEYS.length
     d.polTokens = res[n][0]; d.polCash = res[n][1]
     d.totalSupply = res[n + 1]; d.symbol = res[n + 2]
-    const l = res[n + 3], o = res[n + 4]
-    d.lad = bookLadder(l, res[n + 9], d.issuable, res[n + 10])
-    d.ageBps = res[n + 11]; d.retired = res[n + 12]
-    // the connected wallet's deposits on the rungs: [rung, shares, cash, tokens to collect, unlock time]
-    d.myBids = res[n + 13] ? res[n + 13].map((b, i) => ({ i, shares: b[0], cash: b[1], due: b[2], unlock: Number(b[3]) })).filter((b) => b.shares > 0n || b.due > 0n) : []
-    d.orders = [...o[0]].map((id, k) => ({ id, maker: o[1][k], isBuy: o[2][k], price: o[3][k], tokens: o[4][k] }))
-    d.unvested = res[n + 5]; d.claimable = res[n + 6]; d.tranches = res[n + 7]
-    BOOK_FEE_BPS = state.fee[f.book] = res[n + 8]
+    d.unvested = res[n + 4]; d.claimable = res[n + 5]; d.tranches = res[n + 6]
+    // liquidity positions held through FundPool: the fund's (owner 0x0) and providers'
+    const count = Math.min(Number(res[n + 3]), 80)
+    const infos = await Promise.all(Array.from({ length: count }, (_, i) => pool.positionInfo(i)))
+    d.positions = infos.map((x, i) => ({ pos: i, low: x[0], high: x[1], liq: x[2], usdc: x[3], tokens: x[4], owner: x[5], isFund: BigInt(x[5]) === 0n, issue: x[6] })).filter((x) => x.liq > 0n)
+    d.myPositions = state.account ? d.positions.filter((x) => x.owner.toLowerCase() === state.account.toLowerCase()) : []
+    d.depth = { bids: [], asks: [] }
+    if (d.saleClosed) {
+      const mid = d.marketPrice
+      const q = (buying, amt) => pool.quote.staticCall(buying, amt).catch(() => 0n)
+      const out = await Promise.all(DEPTH_SIZES.flatMap((sz) => [q(false, sz), q(true, (sz * mid) / 10n ** 6n)]))
+      DEPTH_SIZES.forEach((sz, k) => {
+        const got = out[2 * k], bought = out[2 * k + 1], spend = (sz * mid) / 10n ** 6n
+        if (got > 0n) d.depth.bids.push({ sz, px: (got * 10n ** 6n) / sz })
+        if (bought > 0n) d.depth.asks.push({ sz: bought, px: (spend * 10n ** 6n) / bought })
+      })
+    }
     return d
   }
 
@@ -357,12 +351,12 @@
     const sc = state.scan[idx] || (state.scan[idx] = { next: CFG.deployBlock, events: [], ts: {}, failed: false })
     const byAddr = {}
     byAddr[f.fund.toLowerCase()] = IFACE.fund
-    byAddr[f.book.toLowerCase()] = IFACE.book
+    byAddr[f.pool.toLowerCase()] = IFACE.pool
     byAddr[f.vesting.toLowerCase()] = IFACE.vesting
     let guard = 0
     while (sc.next <= toBlock && guard++ < 60) {
       const end = Math.min(sc.next + CFG.logChunk - 1, toBlock)
-      const logs = await p.getLogs({ address: [f.fund, f.book, f.vesting], fromBlock: sc.next, toBlock: end })
+      const logs = await p.getLogs({ address: [f.fund, f.pool, f.vesting], fromBlock: sc.next, toBlock: end })
       for (const lg of logs) {
         const iface = byAddr[lg.address.toLowerCase()]
         let parsed = null
@@ -390,8 +384,10 @@
         if (ev.name === 'NAVUpdated') {
           lastNav = num(ev.args[0])
           pts.push({ t, nav: lastNav, price: num(ev.args[1]) })
-        } else if (ev.name === 'Trade' && lastNav !== null) {
-          pts.push({ t, nav: lastNav, price: num(ev.args[4]) })
+        } else if (ev.name === 'Swapped' && lastNav !== null) {
+          // average price of the trade: mUSDC per token
+          const [u, tk] = ev.args[2] ? [ev.args[3], ev.args[4]] : [ev.args[4], ev.args[3]]
+          if (tk > 0n) pts.push({ t, nav: lastNav, price: num((u * 10n ** 6n) / tk) })
         }
       }
     }
@@ -477,9 +473,10 @@
     if (!sc) return []
     const out = []
     for (const e of sc.events) {
-      if (e.name !== 'Trade' || sc.ts[e.block] === undefined) continue
-      const buy = e.args[1], usdc = num(buy ? e.args[2] : e.args[3]), tok = num(buy ? e.args[3] : e.args[2])
-      out.push({ t: sc.ts[e.block], buy, usdc, tok, px: tok ? usdc / tok : num(e.args[4]), after: num(e.args[4]), who: e.args[0], tx: e.tx, block: e.block })
+      if (e.name !== 'Swapped' || sc.ts[e.block] === undefined) continue
+      // Swapped(trader, to, buying, amountIn, amountOut); a vault or trading account trades as itself (to)
+      const buy = e.args[2], usdc = num(buy ? e.args[3] : e.args[4]), tok = num(buy ? e.args[4] : e.args[3])
+      out.push({ t: sc.ts[e.block], buy, usdc, tok, px: tok ? usdc / tok : 0, who: e.args[0], to: e.args[1], tx: e.tx, block: e.block })
     }
     return out
   }
@@ -553,7 +550,7 @@
     return '<div class="fpanel" role="dialog" aria-label="Choose a fund"><div class="fptop"><label class="fsearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>' +
       '<input id="f-q" autocomplete="off" spellcheck="false" placeholder="Search funds" value="' + esc(state.fq) + '" aria-label="Search funds"></label><div class="fchips" role="group" aria-label="Filter">' +
       [['all', 'All'], ['live', 'Live'], ['ipo', 'Sale open'], ['held', 'Held']].map((c) => '<button aria-pressed="' + (state.ff === c[0]) + '" data-ff="' + c[0] + '">' + c[1] + ' <span>' + n(c[0]) + '</span></button>').join('') +
-      '</div></div><div id="f-list" class="flist">' + fundList() + '</div><div class="fpfoot"><span><kbd>Esc</kbd> close</span><span class="grow"></span><span>Each fund is a separate contract with its own token, vault and order book.</span></div></div>'
+      '</div></div><div id="f-list" class="flist">' + fundList() + '</div><div class="fpfoot"><span><kbd>Esc</kbd> close</span><span class="grow"></span><span>Each fund is a separate contract with its own token, vault and Uniswap v4 pool.</span></div></div>'
   }
   function placePanel() {
     const el = document.querySelector('.fpanel'), btn = $('fbtn')
@@ -604,7 +601,7 @@
         '<li><b>Primary sale.</b> Investors buy new tokens from the fund at a fixed $1.00. The money goes into the vault.</li>' +
         '<li><b>Close.</b> The GP closes the sale, or it sells out. 5% of the sale cash becomes fund-owned liquidity' +
         (d.sold > 0n ? ': at today\'s level ' + amt(pol) + ' mUSDC of bids below NAV.' : '.') + '</li>' +
-        '<li><b>Market.</b> The order book opens around $1.00: the fund bids on 46 rungs from NAV −0.5% down to NAV −50%, anyone can add cash to a rung, and in the amount holders approve the fund issues new tokens just above NAV; holders add limit orders. Candles from on-chain trades and the NAV line appear here.</li></ol></div>'
+        '<li><b>Market.</b> A Uniswap v4 pool opens at $1.00: the fund puts 5% of the sale cash and tokens of equal value in it (75% between $0.80 and $1.25, 25% from $0.20 to $5.00), anyone can add liquidity next to it, and in the amount holders approve the fund offers new tokens just above the price. No NAV anchor: the pool price is the market. Trades and the NAV line appear here.</li></ol></div>'
       return
     }
     if (!cd) { PUT('chartBox').h = '<p class="note">Loading price history…</p>'; return }
@@ -675,7 +672,7 @@
 
   function renderBook() {
     const d = state.detail, me = state.account
-    PUT('tpane').h = [['book', 'Order book'], ['trades', 'Trades']].map((p) => '<button aria-pressed="' + (state.pane === p[0]) + '" data-pane="' + p[0] + '">' + p[1] + '</button>').join('')
+    PUT('tpane').h = [['book', 'Pool depth'], ['trades', 'Trades']].map((p) => '<button aria-pressed="' + (state.pane === p[0]) + '" data-pane="' + p[0] + '">' + p[1] + '</button>').join('')
     const body = PUT('tbookBody')
     if (state.pane === 'trades') {
       const t = swapsOf(state.selected).slice(-28).reverse()
@@ -684,40 +681,29 @@
         : '<div class="bempty">No trades yet</div>'
       return
     }
-    if (!d.saleClosed || !d.lad) { body.h = '<div class="bempty">The order book opens when the sale closes</div>'; return }
-    const nav = num(d.navPerToken), mine = myAddr()
-    // One row per price: the fund's rung and holders' orders at that price together.
-    const levels = (bid) => {
-      const by = new Map()
-      const add = (price, q, own) => { const k = price.toString(), r = by.get(k) || { price, q: 0n, fund: false, own: false }; r.q += q; if (own === null) r.fund = true; else if (own) r.own = true; by.set(k, r) }
-      d.lad.prices.forEach((bp, i) => { const price = bid ? bp : d.lad.asks[i], q = bid ? bidSize(d.lad.cash[i] + d.lad.ext[i], bp) : d.lad.tokens[i]; if (q > 0n && price > 0n) add(price, q, null) })
-      for (const o of d.orders) if (o.isBuy === bid && o.tokens > 0n && (bid || o.price <= d.lad.issue)) add(o.price, o.tokens, o.maker.toLowerCase() === mine)
-      const rows = [...by.values()].sort((x, y) => (x.price === y.price ? 0 : (x.price < y.price) === bid ? 1 : -1)).slice(0, 8)
-      let cum = 0
-      return rows.map((r) => { cum += num(r.q) * num(r.price); return { px: num(r.price), q: num(r.q), cum, fund: r.fund, own: r.own } })
-    }
-    const asks = levels(false), bids = levels(true)
-    // above every offer: the fund issues new tokens, without a size limit
-    const issueRow = d.lad.issuable > 0n ? '<div class="br ask"><span class="p">' + num(d.lad.issue).toFixed(4) + ' <em>issue</em></span><span>' + cmp(num(d.lad.issuable)) + '</span><span>approved</span></div>' : ''
-    const mx = Math.max(asks.length ? asks[asks.length - 1].cum : 0, bids.length ? bids[bids.length - 1].cum : 0, 1)
-    const row = (r, side) => '<div class="br ' + side + '"><i style="width:' + ((r.cum / mx) * 100).toFixed(1) + '%"></i><span class="p">' + r.px.toFixed(4) + (r.fund ? '' : ' <em>' + (r.own ? 'you' : 'holder') + '</em>') +
-      (r.fund && r.own ? ' <em>+you</em>' : '') + '</span><span>' + cmp(r.q) + '</span><span>' + cmp(r.cum) + '</span></div>'
-    let bidHtml = ''
-    for (const r of bids) bidHtml += row(r, 'bid')
-    const P0 = num(d.marketPrice)
-    body.h = '<div class="bh"><span>Price</span><span>Size (' + esc(d.symbol) + ')</span><span>Total (mUSDC)</span></div><div class="basks">' +
-      (issueRow || asks.length ? issueRow + asks.slice().reverse().map((r) => row(r, 'ask')).join('') : '<div class="bempty">No offers: holders have approved no new tokens</div>') + '</div>' +
-      '<div class="bspread"><span>Market</span><span>' + P0.toFixed(4) + '</span><span>' +
+    if (!d.saleClosed) { body.h = '<div class="bempty">The pool opens when the sale closes</div>'; return }
+    const nav = num(d.navPerToken), P0 = num(d.marketPrice)
+    // A pool has no order list: depth is read by quoting it at several sizes (fee included).
+    const mx = Math.max(1, ...d.depth.bids.map((r) => num(r.sz)), ...d.depth.asks.map((r) => num(r.sz)))
+    const row = (r, side) => { const px = num(r.px), q = num(r.sz), imp = P0 ? (px / P0 - 1) * 100 : 0
+      return '<div class="br ' + side + '"><i style="width:' + ((q / mx) * 100).toFixed(1) + '%"></i><span class="p">' + px.toFixed(4) + '</span><span>' + cmp(q) + '</span><span>' + (imp >= 0 ? '+' : '') + imp.toFixed(2) + '%</span></div>' }
+    const fundPos = d.positions.filter((x) => x.isFund), others = d.positions.filter((x) => !x.isFund)
+    const lpU = others.reduce((a, x) => a + x.usdc, 0n), lpT = others.reduce((a, x) => a + x.tokens, 0n)
+    body.h = '<div class="bh"><span>Avg price</span><span>Size (' + esc(d.symbol) + ')</span><span>vs pool</span></div><div class="basks">' +
+      (d.depth.asks.length ? d.depth.asks.slice().reverse().map((r) => row(r, 'ask')).join('') : '<div class="bempty">Nothing to buy: the pool holds no tokens above the price</div>') + '</div>' +
+      '<div class="bspread"><span>Pool</span><span>' + P0.toFixed(4) + '</span><span>' +
       '</span><span class="bnav">NAV ' + nav.toFixed(4) + '</span></div>' +
-      '<div class="bbids">' + (bidHtml || '<div class="bempty">No bids: the ladder\'s cash is used up</div>') + '</div><p class="bfoot">Unmarked rows are the ladder, the fund\'s liquidity pool: 46 rungs below the reference price (NAV' + (d.ageBps > 0n ? ' −' + (Number(d.ageBps) / 100).toFixed(2) + '% because the last valuation is getting old' : '') + '), 40 in 0.5% steps to −20% and 6 emergency rungs to −50%. ' +
-      'Anyone can add cash to a rung (Portfolio → Provide liquidity); depositors\' cash buys before the fund\'s. The fund pays out at most ' + amt(d.lad.capLeft) + ' mUSDC more of its own bid cash before the next valuation. What a fund rung buys, 75% is offered again one step higher and 25% is kept. ' +
-      'New tokens are issued at max(NAV, market average) +0.2%, only as many as holders approved. Marked rows are holders\' limit orders. Taking costs ' + feeText() + ', resting orders pay nothing.</p>'
+      '<div class="bbids">' + (d.depth.bids.length ? d.depth.bids.map((r) => row(r, 'bid')).join('') : '<div class="bempty">Nothing to sell into: the pool holds no mUSDC below the price</div>') + '</div>' +
+      '<p class="bfoot">A Uniswap v4 pool (' + esc(d.symbol) + '/mUSDC, 0.30% fee, no hook): each row is what buying or selling that size right now would cost or bring on average, fee included. ' +
+      'The fund\'s own liquidity: ' + amt(d.polCash) + ' mUSDC and ' + amt(d.polTokens) + ' ' + esc(d.symbol) + ' in ' + fundPos.length + ' range' + (fundPos.length === 1 ? '' : 's') + ' (75% between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00, plus approved new tokens on offer); the fund cannot take it out. ' +
+      (others.length ? others.length + ' other provider position' + (others.length === 1 ? '' : 's') + ' hold ' + amt(lpU) + ' mUSDC and ' + amt(lpT) + ' ' + esc(d.symbol) + '. ' : '') +
+      'Anyone can add liquidity in any range (Portfolio → Provide liquidity). There is no NAV anchor: the pool price is whatever buyers and sellers make it.</p>'
   }
 
   function renderBottom() {
     const d = state.detail, m = state.me, f = cur()
-    const mineOpen = d.orders && state.account ? d.orders.filter((o) => o.maker.toLowerCase() === myAddr()) : []
-    const tabs = [['balances', 'Balances'], ['orders', 'Open orders' + (mineOpen.length ? ' (' + mineOpen.length + ')' : '')], ['mine', 'Trade history'], ['treasury', 'Treasury'], ['markets', 'Markets']]
+    const mineOpen = d.myPositions || []
+    const tabs = [['balances', 'Balances'], ['orders', 'Liquidity' + (mineOpen.length ? ' (' + mineOpen.length + ')' : '')], ['mine', 'Trade history'], ['treasury', 'Treasury'], ['markets', 'Markets']]
     PUT('ttabs').h = tabs.map((t) => '<button aria-pressed="' + (state.ttab === t[0]) + '" data-ttab="' + t[0] + '">' + t[1] + '</button>').join('')
     let h = ''
     if (state.ttab === 'balances') {
@@ -732,22 +718,24 @@
         if (!m.by.some((b) => b.token > 0n || b.escrowed > 0n)) h += '<p class="note">No fund tokens in this wallet yet.</p>'
       }
     } else if (state.ttab === 'orders') {
-      h = mineOpen.length ? '<table class="tt"><thead><tr><th class="l">Order</th><th class="l">Side</th><th>Limit price</th><th>Vs NAV</th><th>Open size (' + esc(d.symbol) + ')</th><th>mUSDC</th><th></th></tr></thead><tbody>' +
-        mineOpen.slice().sort((x, y) => (x.id < y.id ? 1 : -1)).map((o) => '<tr data-a="cancel"><td class="l">#' + o.id + '</td><td class="l ' + (o.isBuy ? 'up' : 'dn') + '">' + (o.isBuy ? 'Buy' : 'Sell') + '</td><td>' + num(o.price).toFixed(4) +
-          '</td><td>' + esc(vsNav(o.price, d.navPerToken)) + '</td><td>' + amt(o.tokens) + '</td><td>' + amt((o.tokens * o.price) / U6) + '</td><td><input type="hidden" data-k="id" value="' + o.id + '"><button class="tlink go">Cancel</button></td></tr>').join('') +
-        '</tbody></table><p class="note">Resting orders pay no fee. Cancelling returns the tokens or mUSDC held for the order.</p>'
-        : '<p class="note">' + (state.account ? 'No open orders in ' + esc(d.symbol) + '. Choose Limit in the order form to place one.' : 'Connect a wallet to see its orders.') + '</p>'
+      h = mineOpen.length ? '<table class="tt"><thead><tr><th class="l">Position</th><th>Range</th><th>vs pool</th><th>mUSDC now</th><th>' + esc(d.symbol) + ' now</th><th></th></tr></thead><tbody>' +
+        mineOpen.map((o) => { const inRange = d.marketPrice >= o.low && d.marketPrice < o.high
+          return '<tr><td class="l">#' + o.pos + '</td><td>' + num(o.low).toFixed(4) + ' – ' + num(o.high).toFixed(4) + '</td><td>' + (inRange ? '<span class="pill">in range</span>' : d.marketPrice < o.low ? 'above' : 'below') + '</td><td>' + amt(o.usdc) + '</td><td>' + amt(o.tokens) +
+            '</td><td><span data-a="lpcollect"><input type="hidden" data-k="pos" value="' + o.pos + '"><button class="tlink go">Collect fees</button></span> <span data-a="lpremove"><input type="hidden" data-k="pos" value="' + o.pos + '"><button class="tlink go">Remove</button></span></td></tr>' }).join('') +
+        '</tbody></table><p class="note">Your ranges in the pool. A range below the price holds mUSDC and buys as the price falls through it; one above holds tokens and sells as it rises. Each earns the 0.30% fee on trades through it. Removing pays out at once, fees included.</p>'
+        : '<p class="note">' + (state.account ? 'No liquidity of this wallet in the ' + esc(d.symbol) + ' pool. Portfolio → Provide liquidity adds a range. A pool has no resting orders: every trade fills at once or not at all.' : 'Connect a wallet to see its liquidity.') + '</p>'
     } else if (state.ttab === 'mine') {
-      const me = state.account, t = me ? swapsOf(state.selected).filter((x) => x.who.toLowerCase() === me.toLowerCase()).reverse() : []
-      h = t.length ? '<table class="tt"><thead><tr><th class="l">Time</th><th class="l">Side</th><th>Price</th><th>Size (' + esc(d.symbol) + ')</th><th>mUSDC</th><th>Market after</th><th></th></tr></thead><tbody>' +
+      const me = state.account, acct = state.tk && state.tk.acct ? state.tk.acct.toLowerCase() : '-'
+      const t = me ? swapsOf(state.selected).filter((x) => x.who.toLowerCase() === me.toLowerCase() || x.to.toLowerCase() === me.toLowerCase() || x.to.toLowerCase() === acct).reverse() : []
+      h = t.length ? '<table class="tt"><thead><tr><th class="l">Time</th><th class="l">Side</th><th>Price</th><th>Size (' + esc(d.symbol) + ')</th><th>mUSDC</th><th>For</th><th></th></tr></thead><tbody>' +
         t.map((x) => '<tr><td class="l">' + esc(clock(x.t, true)) + '</td><td class="l ' + (x.buy ? 'up' : 'dn') + '">' + (x.buy ? 'Buy' : 'Sell') + '</td><td>' + x.px.toFixed(4) + '</td><td>' + cmp(x.tok) + '</td><td>' + cmp(x.usdc) +
-          '</td><td>' + x.after.toFixed(4) + '</td><td><a target="_blank" rel="noopener" href="' + esc(CFG.explorer) + '/tx/' + esc(x.tx) + '">tx</a></td></tr>').join('') + '</tbody></table>'
-        : '<p class="note">' + (me ? 'This wallet has not taken liquidity in ' + esc(d.symbol) + ' yet. Fills of its resting orders are not listed here.' : 'Connect a wallet to see its trades.') + '</p>'
+          '</td><td>' + (x.to.toLowerCase() === me.toLowerCase() ? 'wallet' : short(x.to)) + '</td><td><a target="_blank" rel="noopener" href="' + esc(CFG.explorer) + '/tx/' + esc(x.tx) + '">tx</a></td></tr>').join('') + '</tbody></table>'
+        : '<p class="note">' + (me ? 'No trades of this wallet in ' + esc(d.symbol) + ' yet. Trades routed through other Uniswap tools are not listed here.' : 'Connect a wallet to see its trades.') + '</p>'
     } else if (state.ttab === 'treasury') {
       const r = (k, v) => '<tr><td class="l">' + k + '</td><td class="l">' + v + '</td></tr>'
-      h = '<table class="tt kv"><tbody>' + r('Vault cash', amt(d.vaultCash) + ' mUSDC') + r('Fund-owned liquidity', amt(d.polTokens) + ' ' + esc(d.symbol) + ' + ' + amt(d.polCash) + ' mUSDC, cannot be withdrawn') +
-        r('Invested value', amt(d.investedValue) + ' mUSDC <span class="pill warn">GP-reported</span>') + r('Surplus pot', amt(d.surplus) + ' mUSDC from fees and ladder profit, inside vault cash; pays for buybacks and dividends only') +
-        r('Approved for buybacks / dividends', amt(d.buybackApproved) + ' / ' + amt(d.dividendApproved) + ' mUSDC') + r('Dividends not collected yet', amt(d.dividendsUnclaimed) + ' mUSDC, no longer part of NAV') + r('Approved issuance', d.issuanceApproved > 0n ? amt(d.issuanceApproved) + ' ' + esc(d.symbol) + ' on offer in the book at ' + usd(d.lad.issue) : d.issuanceVoteActive ? 'vote running on ' + esc(voteWhat(d)) : 'none: holders have approved no new tokens') +
+      h = '<table class="tt kv"><tbody>' + r('Vault cash', amt(d.vaultCash) + ' mUSDC') + r('Fund-owned liquidity in the pool', amt(d.polTokens) + ' ' + esc(d.symbol) + ' + ' + amt(d.polCash) + ' mUSDC at today\'s price, cannot be withdrawn') +
+        r('Invested value', amt(d.investedValue) + ' mUSDC <span class="pill warn">GP-reported</span>') + r('Surplus pot', amt(d.surplus) + ' mUSDC from the pool fees the fund\'s liquidity earns, inside vault cash; pays for buybacks and dividends only') +
+        r('Approved for buybacks / dividends', amt(d.buybackApproved) + ' / ' + amt(d.dividendApproved) + ' mUSDC') + r('Dividends not collected yet', amt(d.dividendsUnclaimed) + ' mUSDC, no longer part of NAV') + r('Approved issuance', d.issuanceApproved > 0n ? amt(d.issuanceApproved) + ' ' + esc(d.symbol) + ' approved; the GP offers them in the pool just above the price, only while it is at or above NAV' : d.issuanceVoteActive ? 'vote running on ' + esc(voteWhat(d)) : 'none: holders have approved no new tokens') +
         r('Fee tranches minted', d.feeTranchesMinted + ' of 10') + '</tbody></table><p class="note">The rules and the buttons that anyone can press are under Funds › Rules.</p>'
     } else {
       h = '<table class="tt"><thead><tr><th class="l">Fund</th><th>Price</th><th>Vs NAV</th><th>NAV</th><th>Net assets</th><th class="l">Status</th><th></th></tr></thead><tbody>' +
@@ -761,7 +749,7 @@
   function renderIpo() {
     const d = state.detail, m = state.me
     const p = Number((d.sold * 10000n) / SALE_CAP) / 100
-    PUT('ipoStatus').h = '<p class="lead">New tokens from the fund at a fixed $1.00. No capital calls later. When the sale closes, 5% of the sale cash becomes fund-owned liquidity: bids below NAV in the order book. The market opens at $1.00; new tokens need a holder vote.</p>' +
+    PUT('ipoStatus').h = '<p class="lead">New tokens from the fund at a fixed $1.00. No capital calls later. When the sale closes, 5% of the sale cash and new tokens of equal value become the fund\'s liquidity in a Uniswap v4 pool. The market opens at $1.00; new tokens need a holder vote.</p>' +
       '<div class="qrow"><span>Price</span><span>$1.0000</span></div><div class="qrow"><span>Sold</span><span>' + amt(d.sold) + ' of 9,500,000 (' + p.toFixed(1) + '%)</span></div><div class="meter"><i class="infoc" style="width:' + Math.min(100, p) + '%"></i></div>'
     const acct2 = m ? '<div class="qrow"><span>mUSDC</span><span>' + amt(m.usdc) + '</span></div><div class="qrow"><span>' + esc(d.symbol) + '</span><span>' + amt(m.token) + '</span></div>'
       : '<div class="qrow"><span>' + (window.ethereum ? 'Connect a wallet to buy' : 'Read-only: no wallet in this browser') + '</span><span></span></div>'
@@ -791,8 +779,8 @@
       cell('Net assets', amt(d.netAssets), 'mUSDC') +
       cell('Vault cash', amt(d.vaultCash), 'mUSDC, read on-chain') +
       cell('Invested value', amt(d.investedValue), '<span class="pill warn">GP-reported</span> ' + share.toFixed(1) + '% of net assets') +
-      cell('Outstanding supply', amt(d.outstandingSupply), s + ', excl. the fund\'s tokens on the ladder') +
-      cell('Fund liquidity in the book', open ? amt(d.polTokens) + ' / ' + amt(d.polCash) : '–', open ? s + ' / mUSDC on the ladder' : 'placed when the sale closes') +
+      cell('Outstanding supply', amt(d.outstandingSupply), s + ', excl. the fund\'s tokens in the pool') +
+      cell('Fund liquidity in the pool', open ? amt(d.polTokens) + ' / ' + amt(d.polCash) : '–', open ? s + ' / mUSDC at today\'s price' : 'placed when the sale closes') +
       cell('Fund-owned liquidity', open ? amt(d.polTokens) + ' / ' + amt(d.polCash) : '–', open ? s + ' / mUSDC, cannot be withdrawn' : 'created when the sale closes')
   }
   const gapText = (bps) => (bps < 0 ? 'discount ' : 'premium ') + pct(Math.abs(bps))
@@ -801,9 +789,9 @@
   const voteWhat = (d) => amt(d.issueProposed) + (Number(d.issueKind) === 1 ? ' mUSDC from the surplus for a buyback' : Number(d.issueKind) === 2 ? ' mUSDC from the surplus as a dividend' : ' new ' + d.symbol)
   const RULES = [
     { k: 'sale', t: 'Primary sale', p: 'Fixed $1.00 per token, hard cap of 9,500,000 tokens.', act: 'close' },
-    { k: 'pol', t: 'The ladder: the fund\'s liquidity pool', p: '5% of the sale cash goes into the order book as bids on 46 rungs below the reference price: 80% on 40 rungs in 0.5% steps to −20%, 20% on 6 emergency rungs to −50%. Anyone can add cash to any rung and is filled before the fund. Between two valuations the fund pays out at most 25% of its bid cash, and the reference price falls 0.5% per month since the last valuation (at most 5%). Of what a fund rung buys, 75% is offered one step higher and 25% kept. The fund cannot withdraw its cash; anyone can top it up by at most 2% of net assets per voting period.', act: 'topup' },
-    { k: 'buyback', t: 'Surplus pot: buyback and dividend', p: 'Trading fees and what the ladder earns collect in a pot apart from the money the GP invests. It pays for buybacks (only below NAV, tokens are burned) and dividends (mUSDC per token in a wallet). Both need a proposal by the GP and a yes from more than 50% of eligible supply.', act: 'sweep' },
-    { k: 'followon', t: 'New issuance', p: 'New tokens only in the amount holders approved by vote, at most 10% of eligible supply per vote and 20% per year, at max(NAV, market average) +0.2%, never below NAV. An approval lapses after a quarter year and pauses for a day after each valuation. Sold in the order book or minted directly, but not while the fund still offers cheaper tokens it bought back.' },
+    { k: 'pol', t: 'The pool: the fund\'s liquidity', p: 'At the close the fund creates a plain Uniswap v4 pool (token/mUSDC, 0.30% fee, no hook) at $1.00 and puts in 5% of the sale cash plus new tokens of equal value: 75% concentrated between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00. The fund has no function to take it out. Anyone can add liquidity next to it, in any range, and earns the same fee. There is no NAV anchor: the price is what buyers and sellers make it, and the fund\'s liquidity trades with them.', act: 'poolfees' },
+    { k: 'buyback', t: 'Surplus pot: buyback and dividend', p: 'The pool fees the fund\'s liquidity earns (collected by anyone) go into a pot apart from the money the GP invests; fees earned in tokens are burned. It pays for buybacks (only while the pool is below NAV, at most NAV per token on average, tokens are burned) and dividends (mUSDC per token in a wallet). Both need a proposal by the GP and a yes from more than 50% of eligible supply.', act: 'poolfees' },
+    { k: 'followon', t: 'New issuance', p: 'New tokens only in the amount holders approved by vote, at most 10% of eligible supply per vote and 20% per year. The GP offers them in a range of about 6% just above the pool price, and only while the pool is at or above NAV: buyers take them as they lift the price, never below it. The mUSDC raised goes into the vault, unsold tokens are burned. An approval lapses after a quarter year.' },
     { k: 'fee', t: 'Management fee', p: '2% of initial supply per year, paid in new tokens. Ten tranches at most, each locked for one year.', act: 'fee' },
     { k: 'gov', t: 'Manager', p: 'The GP manages the fund for good; holders cannot replace him (decision of 2 Dec 2026). He can move his role to a new wallet in two steps: propose, then accept from the new wallet.' },
     { k: 'trust', t: 'Trust assumption', p: 'The value of off-chain investments is reported by the GP. It is the one input that is not verified on-chain.' }
@@ -818,11 +806,9 @@
     }
     if (k === 'pol') {
       if (!d.saleClosed) return ['idle', 'Created when the sale closes']
-      const gap = reserveGap(d), ext = d.lad.ext.reduce((a, b) => a + b, 0n)
-      return [gap > 0n ? 'off' : 'ok', 'Fund: <span class="num">' + amt(d.polCash) + '</span> mUSDC bid cash = ' + (d.netAssets > 0n ? (Number((d.polCash * 10000n) / d.netAssets) / 100).toFixed(2) : '0') + '% of net assets' +
-        (gap > 0n ? ' · <span class="num">' + amt(gap) + '</span> mUSDC short of 5%' : '') + ' · <span class="num">' + amt(d.polTokens) + '</span> ' + s + ' bought (' + amt(d.retired) + ' kept)' +
-        '<br>Depositors: <span class="num">' + amt(ext) + '</span> mUSDC · fund cash that may still go out before the next valuation: <span class="num">' + amt(d.lad.capLeft) + '</span>' +
-        (d.ageBps > 0n ? ' · reference price ' + (Number(d.ageBps) / 100).toFixed(2) + '% below NAV (valuation getting old)' : '')]
+      const others = (d.positions || []).filter((x) => !x.isFund), oU = others.reduce((a, x) => a + x.usdc, 0n), oT = others.reduce((a, x) => a + x.tokens, 0n)
+      return ['ok', 'Fund: <span class="num">' + amt(d.polCash) + '</span> mUSDC and <span class="num">' + amt(d.polTokens) + '</span> ' + s + ' in the pool at today\'s price (' + (d.netAssets > 0n ? (Number((d.polCash * 10000n) / d.netAssets) / 100).toFixed(2) : '0') + '% of net assets in mUSDC)' +
+        '<br>Other providers: <span class="num">' + amt(oU) + '</span> mUSDC and <span class="num">' + amt(oT) + '</span> ' + s + ' in ' + others.length + ' position(s) · pool price <span class="num">' + usd(d.marketPrice) + '</span>, ' + gapText(Number(d.premiumBps)) + ' vs NAV']
     }
     if (k === 'buyback') {
       if (!d.saleClosed) return ['idle', 'Opens with the market']
@@ -831,11 +817,13 @@
     }
     if (k === 'followon') {
       if (!d.saleClosed) return ['idle', 'Possible after the sale closes']
-      const price = ' at <span class="num">' + usd(d.lad.issue) + '</span>'
+      const price = d.marketPrice >= d.navPerToken ? ' (the pool is at or above NAV: they can be offered)' : ' (the pool is below NAV: they cannot be offered now)'
       if (d.issuanceVoteActive) return ['off', '<span class="pill live">vote running</span> on ' + esc(voteWhat(d)) + ': ' + (Number((d.issueYes * 10000n) / (d.eligibleSupply || 1n)) / 100).toFixed(1) + '% of eligible supply says yes, ' + dur(Math.max(0, Number(d.issueDeadline) - t)) + ' left']
-      if (d.issuanceApproved === 0n) return ['ok', 'Nothing approved: no new tokens can be issued · the price would be' + price]
-      return d.issuable > 0n ? ['ok', '<span class="pill live">approved</span> <span class="num">' + amt(d.issuable) + '</span> ' + s + ' can be issued now' + price]
-        : ['off', '<span class="num">' + amt(d.issuanceApproved) + '</span> ' + s + ' approved but paused: the approval lapsed, a valuation was made less than a day ago, or the yearly limit of 20% is used up']
+      const open = (d.positions || []).filter((x) => x.issue)
+      const onOffer = open.length ? '<br>On offer in the pool: ' + open.map((x) => '#' + x.pos + ' ' + usd(x.low) + '–' + usd(x.high) + ', <span class="num">' + amt(x.tokens) + '</span> unsold, <span class="num">' + amt(x.usdc) + '</span> mUSDC raised').join(' · ') : ''
+      if (d.issuanceApproved === 0n) return ['ok', 'Nothing approved: no new tokens can be offered' + onOffer]
+      return d.issuable > 0n ? ['ok', '<span class="pill live">approved</span> <span class="num">' + amt(d.issuable) + '</span> ' + s + ' can be offered' + price + onOffer]
+        : ['off', '<span class="num">' + amt(d.issuanceApproved) + '</span> ' + s + ' approved but paused: the approval lapsed or the yearly limit of 20% is used up' + onOffer]
     }
     if (k === 'fee') {
       if (!d.saleClosed) return ['idle', 'Starts when the sale closes']
@@ -876,20 +864,19 @@
       case 'DividendPaid': return 'Dividend paid: ' + amt(a[0]) + ' mUSDC to the tokens in wallets'
       case 'DividendClaimed': return 'Dividend collected by ' + short(a[0]) + ': ' + amt(a[1]) + ' mUSDC'
       case 'BuybackExecuted': return 'Buyback by ' + short(a[0]) + ': ' + amt(a[1]) + ' mUSDC spent, ' + amt(a[2]) + ' ' + s + ' burned, price now ' + usd(a[3])
-      case 'ReserveToppedUp': return 'Reserve topped up: ' + amt(a[0]) + ' mUSDC moved from the vault onto the ladder (target ' + amt(a[1]) + ')'
+      case 'FeesCollected': return 'Pool fees collected: ' + amt(a[0]) + ' mUSDC into the surplus pot' + (a[1] > 0n ? ', ' + amt(a[1]) + ' ' + s + ' of fee tokens burned' : '')
+      case 'IssueOffered': return amt(a[1]) + ' new ' + s + ' offered in the pool (range #' + a[0] + ')'
+      case 'IssueHarvested': return 'Issuance range #' + a[0] + ' collected: ' + amt(a[1]) + ' mUSDC into the vault' + (a[2] > 0n ? ', ' + amt(a[2]) + ' unsold ' + s + ' burned' : '')
       case 'IssuanceProposed': return 'Vote #' + a[0] + ' on new tokens: GP asks holders to approve ' + amt(a[1]) + ' ' + s
       case 'IssuanceVoted': return short(a[1]) + ' locked ' + amt(a[2]) + ' ' + s + ' as yes votes for the issuance'
-      case 'IssuanceApproved': return 'Holders approved ' + amt(a[1]) + ' new ' + s + '; ' + amt(a[2]) + ' can now be issued in the order book'
-      case 'Issued': return 'Issued ' + amt(a[1]) + ' new ' + s + ' to ' + short(a[0]) + ' in the order book for ' + amt(a[2]) + ' mUSDC'
+      case 'IssuanceApproved': return 'Holders approved ' + amt(a[1]) + ' new ' + s + '; ' + amt(a[2]) + ' can now be offered in the pool'
       case 'GPKeyProposed': return 'GP ' + short(a[0]) + ' proposed to move the role to ' + short(a[1])
       case 'GPKeyChanged': return 'GP role moved: ' + short(a[0]) + ' → ' + short(a[1])
-      case 'Minted': return short(a[0]) + ' minted ' + amt(a[1]) + ' new ' + s + ' from the fund for ' + amt(a[2]) + ' mUSDC at ' + usd(a[3])
-      case 'BidDeposited': return short(a[1]) + ' added ' + amt(a[2]) + ' mUSDC of liquidity on rung ' + a[0]
-      case 'BidWithdrawn': return short(a[1]) + ' took ' + amt(a[2]) + ' mUSDC and ' + amt(a[3]) + ' ' + s + ' off rung ' + a[0]
-      case 'BidTokensClaimed': return short(a[1]) + ' collected ' + amt(a[2]) + ' ' + s + ' bought by their bid on rung ' + a[0]
-      case 'Trade': return a[1]
-        ? 'Market: ' + short(a[0]) + ' bought ' + amt(a[3]) + ' ' + s + ' for ' + amt(a[2]) + ' mUSDC, price now ' + usd(a[4])
-        : 'Market: ' + short(a[0]) + ' sold ' + amt(a[2]) + ' ' + s + ' for ' + amt(a[3]) + ' mUSDC, price now ' + usd(a[4])
+      case 'Provided': return short(a[1]) + ' added liquidity: ' + amt(a[5]) + ' mUSDC and ' + amt(a[6]) + ' ' + s + ' (position #' + a[0] + ')'
+      case 'Removed': return short(a[1]) + ' removed position #' + a[0] + ': ' + amt(a[3]) + ' mUSDC and ' + amt(a[4]) + ' ' + s
+      case 'Swapped': return a[2]
+        ? 'Pool: ' + short(a[1]) + ' bought ' + amt(a[4]) + ' ' + s + ' for ' + amt(a[3]) + ' mUSDC'
+        : 'Pool: ' + short(a[1]) + ' sold ' + amt(a[3]) + ' ' + s + ' for ' + amt(a[4]) + ' mUSDC'
       case 'Claimed': return 'GP claimed ' + amt(a[1]) + ' vested ' + s
       default: return null
     }
@@ -903,7 +890,7 @@
     const when = (e) => (sc && sc.ts[e.block] !== undefined ? clock(sc.ts[e.block], true) : 'block ' + e.block)
     const txl = (e) => '<a target="_blank" rel="noopener" href="' + esc(CFG.explorer) + '/tx/' + esc(e.tx) + '">tx</a>'
     const primary = sum('Purchased', 1)
-    const followOn = ev.reduce((a, e) => (e.name === 'Issued' ? a + e.args[2] : a), 0n)
+    const followOn = ev.reduce((a, e) => (e.name === 'IssueHarvested' ? a + e.args[1] : a), 0n)
     const deployed = sum('CapitalDeployed', 1), returned = sum('ProceedsReturned', 1)
     const bbSpent = sum('BuybackExecuted', 1), bbBurned = sum('BuybackExecuted', 2)
     const feeTok = sum('ManagementFeeMinted', 1), feeClaimed = sum('Claimed', 1)
@@ -926,16 +913,16 @@
     h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Statement of net assets</h2><small>mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
       '<tr class="hd"><td colspan="2">Assets</td></tr>' +
       fr('Vault cash', amt(d.vaultCash), '', 'read on-chain') +
-      fr('Cash on the fund\'s ladder in the order book', amt(d.polCash), '', 'read on-chain') +
+      fr('mUSDC in the fund\'s pool positions', amt(d.polCash), '', 'read on-chain, at today\'s price') +
       fr('Investments', amt(d.investedValue), '', 'reported by the GP') +
       fr('Net assets', amt(d.netAssets), 't') +
       '<tr class="hd"><td colspan="2">Tokens (' + s + ')</td></tr>' +
-      fr('Total supply', amt(d.totalSupply)) + fr('Less: the fund\'s tokens on the ladder', neg(d.polTokens), '', 'treasury stock') +
+      fr('Total supply', amt(d.totalSupply)) + fr('Less: the fund\'s tokens in the pool', neg(d.polTokens), '', 'treasury stock') +
       fr('Outstanding supply', amt(d.outstandingSupply), 's') + fr('NAV per token', usd(d.navPerToken), 't') + '</tbody></table></div></div>'
 
     h += '<div class="rsec"><div class="sechead"><h2>Capital account since launch</h2><small>from events, mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
       '<tr class="hd"><td colspan="2">Money in</td></tr>' +
-      fr('Primary sale at $1.00', amt(primary)) + fr('New tokens issued in the order book', amt(followOn)) + fr('Exit proceeds returned', amt(returned)) +
+      fr('Primary sale at $1.00', amt(primary)) + fr('New tokens sold in the pool', amt(followOn)) + fr('Exit proceeds returned', amt(returned)) +
       '<tr class="hd"><td colspan="2">Money out</td></tr>' +
       fr('Capital deployed into investments', neg(deployed)) + fr('Buybacks (tokens burned)', neg(bbSpent), '', amt(bbBurned) + ' ' + s) +
       fr('Distributions to investors', '0', '', 'by design: nothing is paid out') +
@@ -975,7 +962,7 @@
     }
     h += '<div class="rsec"><div class="sechead"><h2>Event log</h2><small>newest first</small></div>' + (items.length ? '<div class="rtab" id="feed"><table class="rt"><tbody>' + items.join('') + '</tbody></table></div>'
       : '<p class="note" id="feed">' + (sc ? 'No activity in this sub-fund yet.' : 'Loading history…') + '</p>') + '</div>'
-    const rows = [['Umbrella', CFG.umbrella], ['mUSDC', CFG.usdc], ['Fund', f.fund], ['Token', f.token], ['Order book', f.book], ['Vesting', f.vesting]]
+    const rows = [['Umbrella', CFG.umbrella], ['mUSDC', CFG.usdc], ['Fund', f.fund], ['Token', f.token], ['Pool contract (FundPool)', f.pool], ['Vesting', f.vesting]]
     h += '<div class="rsec"><div class="sechead"><h2>Contracts</h2><small>' + esc(CFG.network) + '</small></div><div class="card"><dl class="kv" id="addrs">' +
       rows.map((r) => '<dt>' + r[0] + '</dt><dd><a target="_blank" rel="noopener" href="' + esc(CFG.explorer) + '/address/' + esc(r[1]) + '">' + esc(r[1]) + '</a></dd>').join('') + '</dl></div></div>'
     PUT('reports').h = h
@@ -1000,7 +987,7 @@
         stat('Cash (mUSDC)', '$' + cmp(cash), 'test money') + stat('Locked in votes', cmp(m.by.reduce((a, b) => a + num(b.escrowed), 0)), 'tokens') + '</div>' +
         '<div class="tp pftabs"><div class="ttabs"><button aria-pressed="true">Holdings</button></div><div class="pftb">' +
         (held ? '<table class="tt"><thead><tr><th class="l">Fund</th><th>Balance</th><th>Locked</th><th>Price</th><th>Value at market</th><th>NAV</th><th>Value at NAV</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
-          : '<p class="note pfpad">No fund tokens in this wallet yet. Get test mUSDC below, then buy in a primary sale or in an order book.</p>') + '</div></div></section>'
+          : '<p class="note pfpad">No fund tokens in this wallet yet. Get test mUSDC below, then buy in a primary sale or in a pool.</p>') + '</div></div></section>'
     }
     PUT('pf').h = h
   }
@@ -1011,7 +998,7 @@
   const symOf = (i) => (state.funds[i] ? state.funds[i].symbol : 'fund ' + i)
   function renderVaults() {
     const vs = state.vaults
-    let h = '<section class="pfhead"><div><h1>Vaults</h1><p class="lead">Anyone can open a vault and trade it by their own strategy in the order books of this umbrella. Depositors share the result. The leader gets 10% of a depositor\'s profit, must own at least 5% of the vault, and can only trade, at no more than 5% above NAV and no less than 55% below it. Deposits and withdrawals are in mUSDC: a withdrawal takes your fraction of the cash and sells the same fraction of every position at market for you. Built after the user vaults of Hyperliquid. Vaults are separate from the funds\' own bid ladders.</p></div></section>'
+    let h = '<section class="pfhead"><div><h1>Vaults</h1><p class="lead">Anyone can open a vault and trade it by their own strategy in the Uniswap pools of this umbrella\'s funds. Depositors share the result. The leader gets 10% of a depositor\'s profit, must own at least 5% of the vault, and can only trade, at no more than 5% above NAV and no less than 55% below it. Deposits and withdrawals are in mUSDC: a withdrawal takes your fraction of the cash and sells the same fraction of every position in the pool for you. Built after the user vaults of Hyperliquid. Vaults are separate from the funds\' own liquidity.</p></div></section>'
     if (!CFG.vaults) h += '<div class="tp pfnone">Vaults are not deployed on ' + esc(CFG.network) + ' yet.</div>'
     else if (!vs.length) h += '<div class="tp pfnone">No vault yet. Open the first one below.</div>'
     else {
@@ -1025,7 +1012,7 @@
       const mine = v.me && v.me.shares > 0n ? v.me : null
       const left = mine ? Math.max(0, mine.unlock - now()) : 0
       h += '<section class="pfgrid"><div class="pfcol tp">' + stat(esc(v.name), '$' + cmp(num(v.value)), esc(v.desc || 'tokens at the lower of market price and NAV')) +
-        stat('Share price', num(v.price).toFixed(4), 'new shares cost ' + num(v.issue).toFixed(4)) + stat('Cash', '$' + cmp(num(v.cash)), 'mUSDC, incl. open buy orders') +
+        stat('Share price', num(v.price).toFixed(4), 'new shares cost ' + num(v.issue).toFixed(4)) + stat('Cash', '$' + cmp(num(v.cash)), 'mUSDC, incl. dividends to collect') +
         stat('Leader owns', share(v), link(v.leader)) + stat('Deposit lock', dur(v.lock), v.closed ? 'closed: no lock' : 'after each deposit') +
         stat('Your shares', mine ? amt(mine.shares) : '–', mine ? 'worth $' + cmp(num(mine.worth)) + ' · paid in $' + cmp(num(mine.paid)) : (state.account ? 'none yet' : 'no wallet connected')) +
         stat('Your result', mine ? pcs(num(mine.paid) ? num(mine.worth) / num(mine.paid) - 1 : null) : '–', mine ? (v.closed || left <= 0 ? 'redeemable now' : 'unlocks in ' + dur(left)) : '') + '</div>' +
@@ -1033,10 +1020,7 @@
         '<table class="tt"><thead><tr><th class="l">Asset</th><th>Amount</th><th>Counted at</th><th>Value</th><th>Share of vault</th></tr></thead><tbody>' +
         [['mUSDC', v.cash, U6]].concat(v.pos.map((p) => [symOf(p.fund), p.tokens, p.price])).map((r) => { const val = (r[1] * r[2]) / U6
           return '<tr><td class="l"><b>' + esc(r[0]) + '</b></td><td>' + amt(r[1]) + '</td><td>' + num(r[2]).toFixed(4) + '</td><td>$' + cmp(num(val)) + '</td><td>' + (v.value > 0n ? (Number((val * 10000n) / v.value) / 100).toFixed(1) + '%' : '–') + '</td></tr>' }).join('') + '</tbody></table>' +
-        (v.orders.length ? '<table class="tt"><thead><tr><th class="l">Open order</th><th class="l">Fund</th><th class="l">Side</th><th>Limit price</th><th>Open size</th><th></th></tr></thead><tbody>' +
-          v.orders.map((o) => '<tr data-a="vcancel"><td class="l">#' + o.id + '</td><td class="l">' + esc(symOf(o.fund)) + '</td><td class="l ' + (o.isBuy ? 'up' : 'dn') + '">' + (o.isBuy ? 'Buy' : 'Sell') + '</td><td>' + num(o.price).toFixed(4) + '</td><td>' + amt(o.tokens) +
-            '</td><td><input type="hidden" data-k="fi" value="' + o.fund + '"><input type="hidden" data-k="id" value="' + o.id + '"><button class="tlink go"' + (isLeader() ? '' : ' hidden') + '>Cancel</button></td></tr>').join('') + '</tbody></table>'
-          : '<p class="note pfpad">No open orders.</p>') +
+        '<p class="note pfpad">A vault holds mUSDC and fund tokens only: a pool keeps no resting orders, every trade fills at once.</p>' +
         '</div></div></section>'
     }
     PUT('vl').h = h
@@ -1044,72 +1028,66 @@
   }
 
   // ---------- Strategy builder for vault leaders ----------
-  // A strategy is a list of rules "quote this side at NAV +/- x% for this size, under this condition".
-  // planStrategy turns it, with the vault's state, into orders to cancel and orders to place. The same
+  // A strategy is a list of rules "trade this side when the pool is past NAV +/- x%, for this size".
+  // A pool keeps no resting orders, so every check trades at once: planStrategy turns the rules, with the
+  // vault's state, into immediate trades whose price is their limit (the pool stops there). The same
   // function exists in sdk/python/perma/strategy.py; test/strategy.test.js runs both on the same cases.
   // >>> strategy maths
-  const S_ONE = 1000000n, S_PPM = 1000000n, S_MAX_ORDERS = 8
+  const S_ONE = 1000000n, S_PPM = 1000000n, S_MAX_RULES = 8
   const sPpm = (pct) => BigInt(Math.round(Number(pct) * 10000)) // 1% = 10,000 ppm
   function planStrategy(st, v) {
-    const nav = v.nav, invested = (v.tokens * nav) / S_ONE, total = v.cash + invested
+    const nav = v.nav, mid = v.mid, invested = (v.tokens * nav) / S_ONE, total = v.cash + invested
     const cap = (total * sPpm(st.maxInvestedPct)) / S_PPM
     let cashLeft = cap > invested ? cap - invested : 0n
     if (cashLeft > v.cash) cashLeft = v.cash
     let tokLeft = v.tokens
-    const desired = []
-    for (const r of (st.rules || []).slice(0, S_MAX_ORDERS)) {
+    const trades = []
+    for (const r of (st.rules || []).slice(0, S_MAX_RULES)) {
       const buy = r.side === 'buy', w = sPpm(r.whenPct || 0)
-      if (r.when === 'marketBelow' && !(v.mid * S_PPM < nav * (S_PPM + w))) continue
-      if (r.when === 'marketAbove' && !(v.mid * S_PPM > nav * (S_PPM + w))) continue
+      if (r.when === 'marketBelow' && !(mid * S_PPM < nav * (S_PPM + w))) continue
+      if (r.when === 'marketAbove' && !(mid * S_PPM > nav * (S_PPM + w))) continue
       let px = (nav * (S_PPM + sPpm(r.offsetPct))) / S_PPM
-      const hi = (nav * 105n) / 100n, lo = (nav * 45n) / 100n // the vault refuses fills outside NAV +5% / -55%
+      const hi = (nav * 105n) / 100n, lo = (nav * 45n) / 100n // the vault stops its trades at NAV +5% / -55%
       if (buy && px > hi) px = hi
       if (!buy && px < lo) px = lo
       if (px <= 0n) continue
-      // post-only: a quote that would trade at once is left out instead of taking
-      if (st.postOnly && buy && v.bestAsk > 0n && px >= v.bestAsk) continue
-      if (st.postOnly && !buy && v.bestBid > 0n && px <= v.bestBid) continue
-      let sz = r.sizeMode === 'pctCash' ? (((v.cash * sPpm(r.size)) / S_PPM) * S_ONE) / px
-        : r.sizeMode === 'pctPosition' ? (v.tokens * sPpm(r.size)) / S_PPM
-        : BigInt(Math.round(Number(r.size) * 1e6))
+      // the pool has to be on the right side of the limit, or nothing would fill
+      if (buy && mid >= px) continue
+      if (!buy && mid <= px) continue
+      let amount
       if (buy) {
-        if ((sz * px) / S_ONE > cashLeft) sz = (cashLeft * S_ONE) / px
-        if (sz < S_ONE) continue
-        cashLeft -= (sz * px) / S_ONE
+        amount = r.sizeMode === 'pctCash' ? (v.cash * sPpm(r.size)) / S_PPM : (BigInt(Math.round(Number(r.size) * 1e6)) * px) / S_ONE
+        if (amount > cashLeft) amount = cashLeft
+        if (amount < S_ONE) continue
+        cashLeft -= amount
       } else {
-        if (sz > tokLeft) sz = tokLeft
-        if (sz < S_ONE) continue
-        tokLeft -= sz
+        amount = r.sizeMode === 'pctPosition' ? (v.tokens * sPpm(r.size)) / S_PPM : BigInt(Math.round(Number(r.size) * 1e6))
+        if (amount > tokLeft) amount = tokLeft
+        if (amount < S_ONE) continue
+        tokLeft -= amount
       }
-      desired.push({ isBuy: buy, px, sz })
+      trades.push({ isBuy: buy, px, amount })
     }
-    // keep resting orders that still fit, cancel the rest, place what is missing
-    const tol = (nav * sPpm(st.requotePct)) / S_PPM, used = new Set(), place = []
-    for (const d of desired) {
-      const hit = v.orders.find((o) => !used.has(o.oid) && o.isBuy === d.isBuy && (o.px > d.px ? o.px - d.px : d.px - o.px) <= tol && o.sz * 2n >= d.sz && o.sz <= d.sz * 2n)
-      if (hit) used.add(hit.oid)
-      else place.push(d)
-    }
-    return { cancel: v.orders.filter((o) => !used.has(o.oid)).map((o) => o.oid), place: place.slice(0, Math.max(0, S_MAX_ORDERS - used.size)) }
+    return { trades }
   }
   // <<< strategy maths
 
   const ST_TEMPLATES = {
-    discount: { label: 'Discount buyer', hint: 'Bids below NAV, offers what it holds close to NAV. Takes offers that are already cheaper than its bids.', postOnly: false, maxInvestedPct: 80, requotePct: 0.1, intervalSec: 20, rules: [
+    discount: { label: 'Discount buyer', hint: 'Buys a quarter of the cash when the pool is 3% below NAV and another quarter at 6% below; sells everything once the pool is within 0.5% of NAV.', maxInvestedPct: 80, intervalSec: 20, rules: [
       { side: 'buy', offsetPct: -3, sizeMode: 'pctCash', size: 25, when: 'always', whenPct: 0 },
       { side: 'buy', offsetPct: -6, sizeMode: 'pctCash', size: 25, when: 'always', whenPct: 0 },
       { side: 'sell', offsetPct: -0.5, sizeMode: 'pctPosition', size: 100, when: 'always', whenPct: 0 }] },
-    maker: { label: 'Market maker', hint: 'A bid and an offer close around NAV, inside the fund\'s own 0.5% steps. Post-only: it never takes.', postOnly: true, maxInvestedPct: 50, requotePct: 0.02, intervalSec: 10, rules: [
-      { side: 'buy', offsetPct: -0.05, sizeMode: 'tokens', size: 250, when: 'always', whenPct: 0 },
-      { side: 'sell', offsetPct: 0.05, sizeMode: 'tokens', size: 250, when: 'always', whenPct: 0 }] },
-    grid: { label: 'Grid', hint: 'Three bids below NAV and three offers above, 0.5% apart. Post-only.', postOnly: true, maxInvestedPct: 60, requotePct: 0.1, intervalSec: 20, rules: [
+    anchor: { label: 'NAV anchor', hint: 'Pulls the pool toward NAV: buys 250 tokens while it is more than 1% below, sells 250 while it is more than 1% above. Each trade stops at NAV ±1%.', maxInvestedPct: 50, intervalSec: 10, rules: [
+      { side: 'buy', offsetPct: -1, sizeMode: 'tokens', size: 250, when: 'always', whenPct: 0 },
+      { side: 'sell', offsetPct: 1, sizeMode: 'tokens', size: 250, when: 'always', whenPct: 0 }] },
+    grid: { label: 'Grid', hint: 'Three buy levels below NAV and three sell levels above, 0.5% apart: the further the pool moves, the more trades fire.', maxInvestedPct: 60, intervalSec: 20, rules: [
       { side: 'buy', offsetPct: -0.5, sizeMode: 'tokens', size: 200, when: 'always', whenPct: 0 }, { side: 'buy', offsetPct: -1, sizeMode: 'tokens', size: 200, when: 'always', whenPct: 0 },
       { side: 'buy', offsetPct: -1.5, sizeMode: 'tokens', size: 200, when: 'always', whenPct: 0 }, { side: 'sell', offsetPct: 0.5, sizeMode: 'tokens', size: 200, when: 'always', whenPct: 0 },
       { side: 'sell', offsetPct: 1, sizeMode: 'tokens', size: 200, when: 'always', whenPct: 0 }, { side: 'sell', offsetPct: 1.5, sizeMode: 'tokens', size: 200, when: 'always', whenPct: 0 }] },
-    dip: { label: 'Dip only', hint: 'Buys only while the market is 5% or more below NAV; sells when it is back within 1%.', postOnly: false, maxInvestedPct: 90, requotePct: 0.1, intervalSec: 20, rules: [
+    dip: { label: 'Dip only', hint: 'Buys only while the market is 5% or more below NAV; sells when it is back within 1%.', maxInvestedPct: 90, intervalSec: 20, rules: [
       { side: 'buy', offsetPct: -5, sizeMode: 'pctCash', size: 50, when: 'marketBelow', whenPct: -5 },
       { side: 'sell', offsetPct: -1, sizeMode: 'pctPosition', size: 100, when: 'marketAbove', whenPct: -1.5 }] },
-    empty: { label: 'Empty', hint: 'Start from nothing.', postOnly: true, maxInvestedPct: 50, requotePct: 0.1, intervalSec: 20, rules: [] }
+    empty: { label: 'Empty', hint: 'Start from nothing.', maxInvestedPct: 50, intervalSec: 20, rules: [] }
   }
   const ST = { key: (v) => 'perma.st.' + CFG.chainId + '.' + v.addr.toLowerCase(), agentKey: (v) => 'perma.va.' + CFG.chainId + '.' + v.addr.toLowerCase(), cur: null, forVault: null, run: null, preview: '', io: '', agent: null, agentEth: null }
   const stClone = (t) => JSON.parse(JSON.stringify(t))
@@ -1122,15 +1100,14 @@
     const pk = store.get(ST.agentKey(v))
     ST.agent = pk ? new E.Wallet(pk) : null
   }
-  const stExport = () => JSON.stringify({ name: ST.cur.name, fund: ST.cur.fund, postOnly: !!ST.cur.postOnly, intervalSec: Number(ST.cur.intervalSec), maxInvestedPct: Number(ST.cur.maxInvestedPct), requotePct: Number(ST.cur.requotePct),
+  const stExport = () => JSON.stringify({ name: ST.cur.name, fund: ST.cur.fund, intervalSec: Number(ST.cur.intervalSec), maxInvestedPct: Number(ST.cur.maxInvestedPct),
     rules: ST.cur.rules.map((r) => ({ side: r.side, offsetPct: Number(r.offsetPct), sizeMode: r.sizeMode, size: Number(r.size), when: r.when, whenPct: Number(r.whenPct) })) }, null, 2)
   function stCheck(st) {
     const num = (x) => typeof x === 'number' && isFinite(x)
     if (!st || !Array.isArray(st.rules)) throw new Error('No rules found.')
-    if (st.rules.length > S_MAX_ORDERS) throw new Error('At most 8 rules: a vault can have 8 open orders.')
+    if (st.rules.length > S_MAX_RULES) throw new Error('At most 8 rules.')
     if (!state.funds.some((f) => f.symbol === st.fund)) throw new Error('Unknown fund ' + st.fund + '.')
     if (!(num(st.maxInvestedPct) && st.maxInvestedPct >= 0 && st.maxInvestedPct <= 100)) throw new Error('Max invested: 0 to 100%.')
-    if (!(num(st.requotePct) && st.requotePct >= 0 && st.requotePct <= 5)) throw new Error('Re-quote threshold: 0 to 5%.')
     if (!(num(st.intervalSec) && st.intervalSec >= 5)) throw new Error('Interval: at least 5 seconds.')
     st.rules.forEach((r, i) => {
       if (r.side !== 'buy' && r.side !== 'sell') throw new Error('Rule ' + (i + 1) + ': side is buy or sell.')
@@ -1146,33 +1123,17 @@
   async function stState(v, st) {
     const idx = state.funds.findIndex((f) => f.symbol === st.fund), f = state.funds[idx]
     return read(async (p) => {
-      const fund = new E.Contract(f.fund, ABI.fund, p), vc = new E.Contract(v.addr, ABI.vault, p), book = new E.Contract(f.book, ABI.book, p)
-      const [nav, mid, cash, tokens, vo, bo, lad, issue, issuable] = await Promise.all([fund.navPerToken(), fund.marketPrice(), vc.cashTotal(), vc.tokensTotal(idx), vc.openOrders(), book.openOrders(),
-        book.ladder(), fund.issuePrice(), fund.issuable()])
-      const orders = [...vo[0]].map((x, k) => ({ fund: Number(x), oid: vo[1][k], isBuy: vo[2][k], px: vo[3][k], sz: vo[4][k] })).filter((o) => o.fund === idx && o.sz > 0n)
-      const all = [...bo[0]].map((id, k) => ({ id, maker: bo[1][k], isBuy: bo[2][k], price: bo[3][k], tokens: bo[4][k] }))
-      // best prices of everyone else: the fund's ladder, approved new tokens, other makers' orders
-      let bestBid = 0n, bestAsk = issuable > 0n ? issue : 0n
-      const L = bookLadder(lad, issue, issuable, null)
-      for (let i = 0; i < L.prices.length; i++) {
-        if (bidSize(L.cash[i] + L.ext[i], L.prices[i]) > 0n && L.prices[i] > bestBid) bestBid = L.prices[i]
-        if (L.tokens[i] > 0n && (bestAsk === 0n || L.asks[i] < bestAsk)) bestAsk = L.asks[i]
-      }
-      for (const o of all) {
-        if (o.tokens === 0n || o.maker.toLowerCase() === v.addr.toLowerCase()) continue
-        if (o.isBuy && o.price > bestBid) bestBid = o.price
-        if (!o.isBuy && (bestAsk === 0n || o.price < bestAsk)) bestAsk = o.price
-      }
-      return { idx, f, nav, mid, cash, tokens, orders, all, bestBid, bestAsk }
+      const fund = new E.Contract(f.fund, ABI.fund, p), vc = new E.Contract(v.addr, ABI.vault, p)
+      const [nav, mid, cash, tokens] = await Promise.all([fund.navPerToken(), fund.marketPrice(), vc.cashTotal(), vc.tokensTotal(idx)])
+      return { idx, f, nav, mid, cash, tokens }
     })
   }
-  const stLine = (o, sym) => (o.isBuy ? 'buy ' : 'sell ') + amt(o.sz) + ' ' + sym + ' at ' + num(o.px).toFixed(4)
+  const stLine = (t, sym) => t.isBuy ? 'buy for up to ' + amt(t.amount) + ' mUSDC, stop at ' + num(t.px).toFixed(4) : 'sell up to ' + amt(t.amount) + ' ' + sym + ', stop at ' + num(t.px).toFixed(4)
   async function stPreview() {
     const v = curV(), st = stCheck(JSON.parse(stExport())), s = await stState(v, st), plan = planStrategy(st, s)
-    const out = ['NAV ' + num(s.nav).toFixed(4) + ' · market ' + num(s.mid).toFixed(4) + ' · vault: ' + amt(s.cash) + ' mUSDC, ' + amt(s.tokens) + ' ' + st.fund + ', ' + s.orders.length + ' open order(s) · best bid ' + (s.bestBid ? num(s.bestBid).toFixed(4) : '–') + ', best offer ' + (s.bestAsk ? num(s.bestAsk).toFixed(4) : '–')]
-    for (const id of plan.cancel) out.push('cancel #' + id)
-    for (const o of plan.place) out.push('place: ' + stLine(o, st.fund))
-    if (!plan.cancel.length && !plan.place.length) out.push('Nothing to do right now: the open orders already match the rules, no rule applies, or post-only holds a quote back.')
+    const out = ['NAV ' + num(s.nav).toFixed(4) + ' · pool ' + num(s.mid).toFixed(4) + ' · vault: ' + amt(s.cash) + ' mUSDC, ' + amt(s.tokens) + ' ' + st.fund]
+    for (const t of plan.trades) out.push('trade now: ' + stLine(t, st.fund))
+    if (!plan.trades.length) out.push('Nothing to do right now: the pool has not reached any rule\'s price, or the cash and position limits leave nothing to trade.')
     return out.join('\n')
   }
   async function stAgentSend(label, make) {
@@ -1194,15 +1155,13 @@
       if (!v || v.closed) throw new Error('The vault is closed or gone.')
       const s = await stState(v, run.st), plan = planStrategy(run.st, s)
       run.ticks += 1
-      if (plan.cancel.length || plan.place.length) log('Strategy "' + run.st.name + '" on ' + v.name + ': ' + plan.cancel.length + ' to cancel, ' + plan.place.length + ' to place (NAV ' + num(s.nav).toFixed(4) + ')')
-      for (const id of plan.cancel) await stAgentSend('cancelled #' + id, (a, o) => new E.Contract(v.addr, ABI.vault, a).cancel(s.idx, id, o))
-      for (const q of plan.place) {
-        const ids = bookHints(q.isBuy, s.all.filter((o) => o.maker.toLowerCase() !== v.addr.toLowerCase()), q.px).map((o) => o.id)
-        await stAgentSend(stLine(q, run.st.fund), (a, o) => new E.Contract(v.addr, ABI.vault, a)[q.isBuy ? 'limitBuy' : 'limitSell'](s.idx, q.sz, q.px, ids, o))
+      if (plan.trades.length) log('Strategy "' + run.st.name + '" on ' + v.name + ': ' + plan.trades.length + ' trade(s) (NAV ' + num(s.nav).toFixed(4) + ', pool ' + num(s.mid).toFixed(4) + ')')
+      for (const t of plan.trades) {
+        await stAgentSend(stLine(t, run.st.fund), (a, o) => new E.Contract(v.addr, ABI.vault, a)[t.isBuy ? 'buy' : 'sell'](s.idx, t.amount, 0n, t.px, o))
         run.orders += 1
       }
       run.err = 0
-      if (plan.cancel.length || plan.place.length) refresh(true)
+      if (plan.trades.length) refresh(true)
     } catch (e) {
       run.err = (run.err || 0) + 1
       log('Strategy: ' + reason(e), true)
@@ -1219,14 +1178,13 @@
     const opt = (val, label, cur) => '<option value="' + val + '"' + (val === cur ? ' selected' : '') + '>' + label + '</option>'
     const inp = (k, val, w) => '<input data-sk="' + k + '" value="' + esc(String(val)) + '" inputmode="decimal" autocomplete="off" style="width:' + (w || 64) + 'px"' + (running ? ' disabled' : '') + '>'
     const dis = running ? ' disabled' : ''
-    let h = '<div class="card stcard"><h3>Strategy builder</h3><p class="lead">Describe what the vault should quote, as rules relative to NAV. Preview shows the orders the rules give right now. ' +
+    let h = '<div class="card stcard"><h3>Strategy builder</h3><p class="lead">Describe when the vault should trade, as rules relative to NAV. A pool keeps no resting orders: at every check, each rule whose price the pool has reached trades at once, with that price as its limit. Preview shows the trades the rules give right now. ' +
       'Running it needs an agent key in this browser: it can only trade for this vault, and it runs only while this tab is open. The same rules run from the Python SDK (Export).</p>' +
       '<div class="strow"><label>Template <select data-sk="template"' + dis + '>' + Object.keys(ST_TEMPLATES).map((k) => opt(k, ST_TEMPLATES[k].label, st.template)).join('') + '</select></label>' +
       '<label>Name ' + '<input data-sk="name" value="' + esc(st.name) + '" style="width:150px"' + dis + '></label>' +
       '<label>Fund <select data-sk="fund"' + dis + '>' + state.funds.map((f) => opt(f.symbol, f.symbol, st.fund)).join('') + '</select></label>' +
-      '<label>Max invested ' + inp('maxInvestedPct', st.maxInvestedPct, 48) + ' %</label><label>Re-quote when off by ' + inp('requotePct', st.requotePct, 48) + ' % of NAV</label>' +
-      '<label>Check every ' + inp('intervalSec', st.intervalSec, 48) + ' s</label>' +
-      '<label><input type="checkbox" data-sk="postOnly"' + (st.postOnly ? ' checked' : '') + dis + '> Post-only (never take)</label></div>' +
+      '<label>Max invested ' + inp('maxInvestedPct', st.maxInvestedPct, 48) + ' %</label>' +
+      '<label>Check every ' + inp('intervalSec', st.intervalSec, 48) + ' s</label></div>' +
       '<p class="note">' + esc((ST_TEMPLATES[st.template] || {}).hint || '') + '</p>' +
       '<table class="tt sttab"><thead><tr><th class="l">#</th><th class="l">Side</th><th class="l">Price</th><th class="l">Size</th><th class="l">When</th><th></th></tr></thead><tbody>' +
       st.rules.map((r, i) => '<tr><td class="l">' + (i + 1) + '</td><td class="l"><select data-sk="r.' + i + '.side"' + dis + '>' + opt('buy', 'Buy', r.side) + opt('sell', 'Sell', r.side) + '</select></td>' +
@@ -1235,7 +1193,7 @@
         '<td class="l"><select data-sk="r.' + i + '.when"' + dis + '>' + opt('always', 'always', r.when) + opt('marketBelow', 'market below NAV', r.when) + opt('marketAbove', 'market above NAV', r.when) + '</select> ' + inp('r.' + i + '.whenPct', r.whenPct, 48) + ' %</td>' +
         '<td><button class="tlink" data-st="del" data-i="' + i + '"' + dis + '>remove</button></td></tr>').join('') +
       (st.rules.length ? '' : '<tr><td class="l" colspan="6">No rules yet.</td></tr>') + '</tbody></table>' +
-      '<div class="stbtns"><button class="btn ghost sm" data-st="add"' + (running || st.rules.length >= S_MAX_ORDERS ? ' disabled' : '') + '>Add rule</button>' +
+      '<div class="stbtns"><button class="btn ghost sm" data-st="add"' + (running || st.rules.length >= S_MAX_RULES ? ' disabled' : '') + '>Add rule</button>' +
       '<button class="btn sm" data-st="preview">Preview</button><button class="btn ghost sm" data-st="save"' + dis + '>Save</button>' +
       '<button class="btn ghost sm" data-st="export">Export</button><button class="btn ghost sm" data-st="import"' + dis + '>Import</button></div>'
     if (ST.preview) h += '<pre class="stpre" id="st-preview">' + esc(ST.preview) + '</pre>'
@@ -1243,9 +1201,9 @@
     h += '<div class="stagent"><b>Agent</b> '
     if (!ST.agent) h += 'none in this browser. <button class="btn ghost sm" data-st="agent"' + ((state.mm || {}).signer ? '' : ' disabled') + '>Create agent key</button><span class="note"> Two MetaMask confirmations: name the key as agent of this vault, send it ' + esc(CFG.tkGas || '0.002') + ' ETH for gas.</span>'
     else h += link(ST.agent.address) + ' · gas ' + (ST.agentEth === null ? '–' : Number(E.formatEther(ST.agentEth)).toFixed(5) + ' ETH') + ' ' +
-      (running ? '<span class="pill live">running</span> ' + ST.run.ticks + ' checks, ' + ST.run.orders + ' order(s) placed <button class="btn sm" data-st="stop">Stop</button>'
+      (running ? '<span class="pill live">running</span> ' + ST.run.ticks + ' checks, ' + ST.run.orders + ' trade(s) <button class="btn sm" data-st="stop">Stop</button>'
         : '<button class="btn sm" data-st="start">Start</button> <button class="btn ghost sm" data-st="unagent"' + ((state.mm || {}).signer ? '' : ' disabled') + '>Remove agent</button>')
-    h += '</div><p class="note">The rules are not stored on-chain and nothing forces the leader to follow them. Stopping leaves the open orders in the book; cancel them above if you want them gone.</p></div>'
+    h += '</div><p class="note">The rules are not stored on-chain and nothing forces the leader to follow them. Stopping leaves nothing open: every trade has already filled or come back.</p></div>'
     el.innerHTML = h
   }
   async function stAction(what, btn) {
@@ -1283,7 +1241,7 @@
         ST.run = { vault: v.addr, st: run, ticks: 0, orders: 0, busy: false, nonce: null, err: 0, timer: setInterval(stTick, run.intervalSec * 1000) }
         log('Strategy "' + run.name + '" started on ' + v.name + ': checks every ' + run.intervalSec + ' s while this tab is open.')
         stTick()
-      } else if (what === 'stop') { log('Strategy stopped. Open orders stay in the book.'); stStop(); return }
+      } else if (what === 'stop') { log('Strategy stopped.'); stStop(); return }
       if (ST.agent) { try { ST.agentEth = await read((p) => p.getBalance(ST.agent.address)) } catch (e) { /* shown as – */ } }
     } catch (e) { log('Strategy builder: ' + reason(e), true); if (what === 'preview') ST.preview = '' }
     renderStrat()
@@ -1297,7 +1255,7 @@
       const [, i, f] = k.split('.'), r = st.rules[Number(i)]
       r[f] = (f === 'side' || f === 'sizeMode' || f === 'when') ? el.value : numeric(el.value)
       if (f === 'side') { if (r.side === 'buy' && r.sizeMode === 'pctPosition') r.sizeMode = 'pctCash'; if (r.side === 'sell' && r.sizeMode === 'pctCash') r.sizeMode = 'pctPosition'; renderStrat() }
-    } else st[k] = k === 'postOnly' ? el.checked : (k === 'name' || k === 'fund') ? el.value : numeric(el.value)
+    } else st[k] = (k === 'name' || k === 'fund') ? el.value : numeric(el.value)
   }
 
   // ---------- Govern ----------
@@ -1326,7 +1284,7 @@
       (marks.length ? '<div class="list">' + marks.slice(-8).reverse().map((e) => '<div class="row"><span class="grow"><span class="t">' + esc(e.args[2] || 'Revaluation') + '</span><br><span class="d num">' + amt(e.args[0]) + ' → ' + amt(e.args[1]) +
         (e.args[0] > 0n ? ' (' + pcs(num(e.args[1]) / num(e.args[0]) - 1) + ')' : '') + '</span><br><span class="d">' + esc(sc.ts[e.block] !== undefined ? clock(sc.ts[e.block], true) : 'block ' + e.block) + ' · reported by the GP</span></span></div>').join('') + '</div>'
         : '<p class="note">The GP has not reported a valuation for this fund yet.</p>') +
-      '<p class="dq">In this version a valuation takes effect at once and cannot be disputed, and holders cannot replace the GP. What protects holders is the code: the outflow limit of the ladder, the age gap of the reference price, issuance never below NAV, and votes on issuance and the surplus.</p></section>' +
+      '<p class="dq">In this version a valuation takes effect at once and cannot be disputed, and holders cannot replace the GP. What protects holders is the code: liquidity the fund cannot take out, new tokens only after a vote and only while the pool is at or above NAV, buybacks only below NAV, and votes on issuance and the surplus. A valuation moves no price: the pool trades where buyers and sellers meet.</p></section>' +
       '<section class="sec"><div class="sechead"><h2>Managers</h2><small>one GP per sub-fund</small></div><div class="list">' +
       state.funds.map((x, i) => '<div class="row">' + badge(i) + '<span class="grow"><span class="t">' + esc(x.name) + '</span><br><span class="d">GP ' + link(x.gp) + '</span></span><span class="r"><span class="d">' +
         (!/^0x0+$/.test(x.pendingGP || '0x0') ? '<span class="pill live">key change</span>' : x.saleClosed ? 'trading' : 'sale open') + '</span></span></div>').join('') + '</div></section>'
@@ -1422,7 +1380,7 @@
 
   // ---------- fast trading: trading account + session key ----------
   // The investor's funds sit in a TradingAccount contract that only their wallet owns.
-  // A session key created in this browser may trade for it - only in this umbrella's order books
+  // A session key created in this browser may trade for it - only in this umbrella's pools
   // and primary sales, until an expiry, up to a volume cap and within price limits around
   // NAV - and may send funds back to the owner, never anywhere else. Like an agent key on
   // Hyperliquid: orders go out without a wallet pop-up. The key itself holds only gas.
@@ -1437,8 +1395,8 @@
     if (pk) { state.tk.wallet = new E.Wallet(pk); state.tk.on = store.get(TK + '.on') === '1'; state.tk.acct = store.get(TK + '.acct'); state.tk.owner = store.get(TK + '.owner') }
   } catch (e) { state.tk.wallet = null }
   const TK_LOW = E.parseEther(CFG.tkLow || '0.0002')
-  const SESSION_ONLY = { swapbuy: 1, sell: 1, limitbuy: 1, limitsell: 1, cancel: 1, buy: 1, faucet: 1, mint: 1 }      // routed through the trading account
-  const SESSION_DIRECT = { sweep: 1, fee: 1, close: 1, execute: 1, topup: 1 }          // need no funds: the key calls the fund itself
+  const SESSION_ONLY = { swapbuy: 1, sell: 1, limitbuy: 1, limitsell: 1, buy: 1, faucet: 1, mint: 1 }      // routed through the trading account
+  const SESSION_DIRECT = { poolfees: 1, fee: 1, close: 1, execute: 1 }          // need no funds: the key calls the fund itself
   const sessActive = () => !!(state.tk.sess && Number(state.tk.sess.expiry) > now())
   function tkOn() { return !!(state.tk.on && state.tk.wallet && state.tk.acct && sessActive()) }
   function keySigner() { if (!state.provider) state.provider = makeProvider(state.rpcIndex); return state.tk.wallet.connect(state.provider) }
@@ -1654,102 +1612,33 @@
   const vsNav = (price, nav) => gapText(Number(((price - nav) * 10000n) / nav))
   const U6 = 10n ** 6n
 
-  // >>> book maths
-  // The same walk and the same rounding as OrderBook._match, so a preview shows what the contract will do.
-  let BOOK_FEE_BPS = 7n // replaced by the contract's TAKER_FEE_BPS when a fund is loaded
-  const BOOK_REOFFER_BPS = 7500n // 75% of what the fund's rungs buy goes back on offer, 25% is kept
-  const bookFee = (cash) => (cash * BOOK_FEE_BPS + 9999n) / 10000n
-  const BOOK_NO_CAP = (1n << 128n) - 1n
-  const bidSize = (cash, price) => { if (price === 0n) return 0n; const s = (cash * U6) / price; return (s * price) / U6 === 0n ? 0n : s }
-  // lad: ref = the reference price (NAV minus the age gap); per rung its bid (prices), what it asks for the fund's
-  // tokens there (asks: the next rung's bid, the top rung the reference price), the fund's tokens and cash, and
-  // the depositors' cash (ext), which is used before the fund's; edge: where bids and offers meet; issue and
-  // issuable: price and amount of new tokens on offer; capLeft: fund bid cash still allowed out before the next mark.
-  // orders: open orders of the other side, best price first.
-  function bookMatch(buying, maxTokens, maxCash, limit, lad, orders) {
-    const n = lad.prices.length, tok = lad.tokens.slice(), cash = lad.cash.slice(), ext = (lad.ext || lad.cash.map(() => 0n)).slice()
-    const m = { tokens: 0n, cash: 0n, last: 0n, issued: 0n, retired: 0n, fundOut: 0n, fills: [] }
-    let i = buying ? lad.edge : lad.edge + 1, j = 0, lo = n
-    let cap = buying ? 0n : (lad.capLeft == null ? BOOK_NO_CAP : lad.capLeft)
-    const read = new Set(), see = (k) => { read.add(k); if (k < lo) lo = k; return k } // the rungs the contract would read
-    while (m.tokens < maxTokens) {
-      let rp = 0n, ra = 0n
-      if (buying) {
-        for (; i < n; i++) if (tok[see(i)] > 0n && lad.asks[i] > 0n) { rp = lad.asks[i]; ra = tok[i]; break }
-        if (ra === 0n && lad.issue > 0n && lad.issuable > m.issued) { rp = lad.issue; ra = lad.issuable - m.issued } // nothing left on the ladder: approved new tokens
-      } else {
-        for (; i > 0; i--) {
-          const f = cash[see(i - 1)] > cap ? cap : cash[i - 1], a = bidSize(ext[i - 1] + f, lad.prices[i - 1])
-          if (a > 0n) { rp = lad.prices[i - 1]; ra = a; break }
-          if (f < cash[i - 1]) cap = 0n // the outflow limit stopped the fund here: it does not bid further down
-        }
-      }
-      let op = 0n, oa = 0n
-      for (; j < orders.length; j++) { const o = orders[j]; if (o.tokens > 0n && (buying || (o.tokens * o.price) / U6 > 0n)) { op = o.price; oa = o.tokens; break } }
-      if (ra === 0n && oa === 0n) break
-      const useOrder = oa > 0n && (ra === 0n || (buying ? op <= rp : op >= rp))
-      const p = useOrder ? op : rp
-      if (buying ? p > limit : p < limit) break
-      let q = useOrder ? oa : ra, c
-      if (q > maxTokens - m.tokens) q = maxTokens - m.tokens
-      if (buying) { const afford = ((maxCash - m.cash) * U6) / p; if (q > afford) q = afford; if (q === 0n) break; c = (q * p + U6 - 1n) / U6 }
-      else { c = (q * p) / U6; if (c === 0n) break }
-      m.tokens += q; m.cash += c; m.last = p
-      if (useOrder) { m.fills.push({ id: orders[j].id, q }); j++ }
-      else if (buying && i === n) m.issued += q
-      else if (buying) { tok[i] -= q; cash[i] += c }
-      else {
-        // a sale into rung r: depositors' cash first, then the fund's, which re-offers 75% of what it buys
-        const r = i - 1, extUsed = c < ext[r] ? c : ext[r], fundUsed = c - extUsed
-        const extTok = fundUsed === 0n ? q : (q * extUsed) / c, fundTok = q - extTok, back = (fundTok * BOOK_REOFFER_BPS) / 10000n
-        ext[r] -= extUsed; cash[r] -= fundUsed; tok[r] += back
-        m.retired += fundTok - back; m.fundOut += fundUsed; cap -= fundUsed
-      }
-    }
-    // a depositors' round left with less than 1 mUSDC closes; the rest joins the fund's bid (OrderBook._writeLadder)
-    for (const k of read) if (ext[k] !== (lad.ext ? lad.ext[k] : 0n) && ext[k] < U6) { cash[k] += ext[k]; ext[k] = 0n }
-    // the lowest rung that holds tokens after the trade, found the way the contract finds it
-    let e = buying || lo > lad.edge ? lad.edge : lo
-    while (e < n && read.has(e) && tok[e] === 0n) e++
-    if (e >= n) e = n - 1; else if (!buying && !read.has(e)) e = lad.edge
-    m.fee = bookFee(m.cash)
-    m.ladder = Object.assign({}, lad, { tokens: tok, cash, ext, edge: e, issuable: lad.issuable - m.issued, capLeft: lad.capLeft == null ? null : (buying ? lad.capLeft : lad.capLeft - m.fundOut) })
-    return m
+  // >>> pool quotes
+  // The dashboard does not simulate the pool's concentrated liquidity: it asks FundPool.quote (an eth_call that runs
+  // the swap in the PoolManager and undoes it) and keeps the answer until the next block. Previews show
+  // "Quoting the pool…" until it arrives. undefined = asked, not answered yet; -1n = the pool refused.
+  const QC = new Map()
+  function poolQuote(buying, amount) {
+    const f = cur()
+    if (!f || !amount || amount <= 0n) return null
+    const k = f.pool + ':' + buying + ':' + amount + ':' + state.block
+    if (QC.has(k)) return QC.get(k)
+    if (QC.size > 300) QC.clear()
+    QC.set(k, undefined)
+    read((p) => new E.Contract(f.pool, ABI.pool, p).quote.staticCall(buying, amount))
+      .then((x) => { QC.set(k, x); updateActions() }, () => { QC.set(k, -1n); updateActions() })
+    return undefined
   }
-  const bookBuy = (usdcIn, lad, orders) => bookMatch(true, BOOK_NO_CAP, (usdcIn * 10000n) / (10000n + BOOK_FEE_BPS), (1n << 256n) - 1n, lad, orders)
-  const bookSell = (tokenIn, lad, orders) => bookMatch(false, tokenIn, BOOK_NO_CAP, 0n, lad, orders)
-  // Open orders a taker would name: the other side, best price first, at most `max`.
-  const bookHints = (buying, open, limit, max) => open.filter((o) => o.isBuy !== buying && o.tokens > 0n && (limit == null || (buying ? o.price <= limit : o.price >= limit)))
-    .sort((a, b) => (a.price === b.price ? (a.id < b.id ? -1 : 1) : (buying ? (a.price < b.price ? -1 : 1) : (a.price > b.price ? -1 : 1)))).slice(0, max || 40)
-  // The ladder as the contract returns it (ref, bids, tokens, cash, at, depositorCash), with each rung's ask added.
-  function bookLadder(l, issue, issuable, capLeft) {
-    const prices = [...l[1]], n = prices.length
-    return { ref: l[0], prices, asks: prices.map((p, i) => (i + 1 < n ? prices[i + 1] : l[0])), tokens: [...l[2]], cash: [...l[3]], edge: Number(l[4]), ext: [...l[5]], issue, issuable, capLeft }
-  }
-  // The ladder's own price, as OrderBook.spotPrice() computes it.
-  function bookSpot(lad) {
-    let ask = 0n, bid = 0n
-    const ext = lad.ext || lad.cash.map(() => 0n)
-    if (lad.tokens[lad.edge] > 0n) ask = lad.asks[lad.edge]; else if (lad.issuable > 0n) ask = lad.issue
-    for (let i = lad.edge + 1; i > 0; i--) if (bidSize(lad.cash[i - 1] + ext[i - 1], lad.prices[i - 1]) > 0n) { bid = lad.prices[i - 1]; break }
-    return bid === 0n ? ask : ask === 0n ? bid : (ask + bid) / 2n
-  }
-  // <<< book maths
+  const QUOTING = [['Quoting the pool…', '']]
+  // <<< pool quotes
 
   const myAddr = () => (state.account || '').toLowerCase()
-  const feeText = () => (Number(BOOK_FEE_BPS) / 100).toFixed(2) + '%'
-  // The resting orders a taker names: the other side, best price first, never its own.
-  const hintsFor = (d, buying, limit) => bookHints(buying, d.orders.filter((o) => o.maker.toLowerCase() !== myAddr()), limit)
-  // Rung number typed into a form, or null if there is no such rung.
-  const rungOf = (x) => { const r = Number(String(x == null ? '' : x).trim()); return Number.isInteger(r) && r >= 0 && r < 46 && String(x).trim() !== '' ? r : null }
-  const myBid = (d, x) => { const r = rungOf(x); return r == null || !d.myBids ? null : d.myBids.find((b) => b.i === r) || null }
-  const lpList = (d) => !d.myBids || !d.myBids.length ? '' : 'Your deposits: ' + d.myBids.map((b) => 'rung ' + b.i + ' ' + amt(b.cash) + ' mUSDC' + (b.due > 0n ? ', ' + amt(b.due) + ' ' + d.symbol + ' to collect' : '') +
-    (b.unlock ? (now() >= b.unlock ? ', unlocked' : ', unlocks in ' + dur(b.unlock - now())) : '')).join(' · ')
-  const ceilMul = (tokens, price) => (tokens * price + U6 - 1n) / U6
-  // What the ladder is short of 5% of net assets; its tokens count at NAV, as in the contract.
-  // What the ladder's bid cash is short of 5% of net assets (tokens it bought do not count).
-  const reserveGap = (d) => (d.netAssets * 500n) / 10000n - d.polCash
+  const POOL_FEE_TEXT = '0.30%'
+  const impact = (avg, d) => (d.marketPrice > 0n ? ((num(avg) / num(d.marketPrice) - 1) * 100).toFixed(2) + '% vs the pool price' : '–')
   const marketOpen = (d) => need(d.saleClosed, 'The market opens when the sale closes.')
+  const myPos = (d, x) => (d.myPositions || []).find((p) => String(p.pos) === String(x).trim()) || null
+  // A limit the pool has already passed would make it refuse the trade: say so before anything is sent.
+  const limitWhy = (d, v, buying) => !v || !v.p ? '' : buying ? need(d.marketPrice < v.p, 'The pool is already at or above your limit, so nothing would fill. A pool keeps no resting orders: to wait for a lower price, provide liquidity in a range below the market (Portfolio).')
+    : need(d.marketPrice > v.p, 'The pool is already at or below your limit, so nothing would fill. To wait for a higher price, provide liquidity with tokens in a range above the market (Portfolio).')
 
   const ACTIONS = [
     { id: 'faucet', title: 'Get test mUSDC', btn: 'Get 100,000 test mUSDC', fields: [],
@@ -1764,82 +1653,69 @@
       why: (d) => need(!d.saleClosed, 'The primary sale is closed.'),
       pre: (d, m, v) => 'Cost: ' + amt(v.a) + ' mUSDC' + (m ? ' · wallet holds ' + amt(m.usdc) : ''),
       steps: async (c, v) => [await approval(c, c.usdc, c.f.fund, v.a, 'mUSDC'), ['Buying in the primary sale', c.fund, 'buy', [v.a]]] },
-    { id: 'swapbuy', title: 'Buy in the order book', btn: 'Buy', term: 'buy', fields: [F.usdc('a')],
+    { id: 'swapbuy', title: 'Buy in the pool', btn: 'Buy', term: 'buy', fields: [F.usdc('a')],
       why: marketOpen,
       quote: (d, m, v) => {
-        const sim = bookBuy(v.a, d.lad, hintsFor(d, true))
-        if (sim.tokens === 0n) return [['Nothing on offer', 'no sell orders, and holders have approved no new tokens']]
-        const paid = sim.cash + sim.fee
-        return [['You pay', amt(paid) + ' mUSDC'], ['You receive about', amt(sim.tokens) + ' ' + d.symbol], ['Average price', usd((paid * U6) / sim.tokens)], ['Last fill at', usd(sim.last)],
-          ['Last fill vs NAV', vsNav(sim.last, d.navPerToken)], ['Taker fee (' + feeText() + ')', amt(sim.fee) + ' mUSDC'], ['Minimum received', amt((sim.tokens * 99n) / 100n) + ' ' + d.symbol]]
-          .concat(sim.issued > 0n ? [['Newly issued', amt(sim.issued) + ' ' + d.symbol + ' at ' + usd(d.lad.issue)]] : [])
-          .concat(v.a - paid > U6 ? [['Not filled', amt(v.a - paid) + ' mUSDC: nothing more is on offer']] : [])
+        const out = poolQuote(true, v.a)
+        if (out === null) return null
+        if (out === undefined) return QUOTING
+        if (out <= 0n) return [['Nothing to buy', 'the pool holds no tokens above the price']]
+        const avg = (v.a * U6) / out
+        return [['You pay', amt(v.a) + ' mUSDC'], ['You receive about', amt(out) + ' ' + d.symbol], ['Average price', usd(avg)], ['Price impact', impact(avg, d)],
+          ['Average vs NAV', vsNav(avg, d.navPerToken)], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included'], ['Minimum received', amt((out * 99n) / 100n) + ' ' + d.symbol]]
       },
       steps: async (c, v) => {
-        const ids = hintsFor(c.d, true).map((o) => o.id), q = await c.book.quoteBuy(v.a, ids)
-        return [await approval(c, c.usdc, c.f.book, v.a, 'mUSDC'), ['Buying in the order book', c.book, 'buy', [v.a, (q[0] * 99n) / 100n, ids]]]
+        const q = await c.pool.quote.staticCall(true, v.a)
+        return [await approval(c, c.usdc, c.f.pool, v.a, 'mUSDC'), ['Buying in the pool', c.pool, 'swap', [true, v.a, (q * 99n) / 100n, 0n, c.account]]]
       } },
-    { id: 'sell', title: 'Sell in the order book', btn: 'Sell', term: 'sell', fields: [F.tok('a')],
+    { id: 'sell', title: 'Sell in the pool', btn: 'Sell', term: 'sell', fields: [F.tok('a')],
       why: marketOpen,
       quote: (d, m, v) => {
-        const sim = bookSell(v.a, d.lad, hintsFor(d, false))
-        if (sim.tokens === 0n) return [['No bids', 'the book has no buy side right now']]
-        const out = sim.cash - sim.fee
-        return [['You sell', amt(sim.tokens) + ' ' + d.symbol], ['You receive about', amt(out) + ' mUSDC'], ['Average price', usd((out * U6) / sim.tokens)], ['Last fill at', usd(sim.last)],
-          ['Last fill vs NAV', vsNav(sim.last, d.navPerToken)], ['Taker fee (' + feeText() + ')', amt(sim.fee) + ' mUSDC'], ['Minimum received', amt((out * 99n) / 100n) + ' mUSDC']]
-          .concat(v.a - sim.tokens > 0n ? [['Not filled', amt(v.a - sim.tokens) + ' ' + d.symbol + ': the book bids for no more']] : [])
+        const out = poolQuote(false, v.a)
+        if (out === null) return null
+        if (out === undefined) return QUOTING
+        if (out <= 0n) return [['Nothing to sell into', 'the pool holds no mUSDC below the price']]
+        const avg = (out * U6) / v.a
+        return [['You sell', amt(v.a) + ' ' + d.symbol], ['You receive about', amt(out) + ' mUSDC'], ['Average price', usd(avg)], ['Price impact', impact(avg, d)],
+          ['Average vs NAV', vsNav(avg, d.navPerToken)], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included'], ['Minimum received', amt((out * 99n) / 100n) + ' mUSDC']]
       },
       steps: async (c, v) => {
-        const ids = hintsFor(c.d, false).map((o) => o.id), q = await c.book.quoteSell(v.a, ids)
-        return [await approval(c, c.token, c.f.book, v.a, c.d.symbol), ['Selling in the order book', c.book, 'sell', [v.a, (q[0] * 99n) / 100n, ids]]]
+        const q = await c.pool.quote.staticCall(false, v.a)
+        return [await approval(c, c.token, c.f.pool, v.a, c.d.symbol), ['Selling in the pool', c.pool, 'swap', [false, v.a, (q * 99n) / 100n, 0n, c.account]]]
       } },
     { id: 'limitbuy', title: 'Limit buy', btn: 'Buy', term: 'buy', otype: 'limit', fields: [F.usdc('p'), F.tok('a')],
       why: marketOpen,
       quote: (d, m, v) => {
         if (v.p <= 0n) return null
-        const sim = bookMatch(true, v.a, BOOK_NO_CAP, v.p, d.lad, hintsFor(d, true, v.p))
-        const rest = v.a - sim.tokens >= U6 ? v.a - sim.tokens : 0n
-        return [['Limit price', usd(v.p)], ['Vs NAV', vsNav(v.p, d.navPerToken)],
-          ['Fills at once', sim.tokens > 0n ? amt(sim.tokens) + ' ' + d.symbol + ' at avg ' + usd((sim.cash * U6) / sim.tokens) : 'nothing: below the cheapest offer'],
-          ['Rests in the book', rest > 0n ? amt(rest) + ' ' + d.symbol + ' at ' + usd(v.p) : 'nothing'],
-          ['mUSDC needed', amt(sim.cash + (sim.tokens > 0n ? sim.fee : 0n) + ceilMul(rest, v.p))],
-          ['Taker fee (' + feeText() + ')', sim.tokens > 0n ? amt(sim.fee) + ' mUSDC' : 'none while resting']]
+        const spend = (v.a * v.p) / U6, w = limitWhy(d, v, true)
+        if (w) return [['Limit price', usd(v.p)], ['Fills', 'nothing: the pool is already above your limit']]
+        return [['Limit price', usd(v.p)], ['Vs NAV', vsNav(v.p, d.navPerToken)], ['mUSDC at most', amt(spend)],
+          ['How it fills', 'now, as far as the pool goes before reaching ' + usd(v.p) + '; unspent mUSDC stays with you. Nothing rests.'], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included']]
       },
       steps: async (c, v) => {
-        const ids = hintsFor(c.d, true, v.p).map((o) => o.id), cost = ceilMul(v.a, v.p)
-        return [await approval(c, c.usdc, c.f.book, cost + cost / 100n + 1n, 'mUSDC'), ['Placing a limit buy at ' + usd(v.p), c.book, 'limitBuy', [v.a, v.p, ids]]]
+        const spend = (v.a * v.p) / U6, w = limitWhy(c.d, v, true); if (w) throw new Error(w)
+        return [await approval(c, c.usdc, c.f.pool, spend, 'mUSDC'), ['Buying up to ' + usd(v.p) + ' in the pool', c.pool, 'swap', [true, spend, 0n, v.p, c.account]]]
       } },
     { id: 'limitsell', title: 'Limit sell', btn: 'Sell', term: 'sell', otype: 'limit', fields: [F.usdc('p'), F.tok('a')],
       why: marketOpen,
       quote: (d, m, v) => {
         if (v.p <= 0n) return null
-        const sim = bookMatch(false, v.a, BOOK_NO_CAP, v.p, d.lad, hintsFor(d, false, v.p))
-        const rest = v.a - sim.tokens >= U6 ? v.a - sim.tokens : 0n
-        return [['Limit price', usd(v.p)], ['Vs NAV', vsNav(v.p, d.navPerToken)],
-          ['Fills at once', sim.tokens > 0n ? amt(sim.tokens) + ' ' + d.symbol + ' at avg ' + usd((sim.cash * U6) / sim.tokens) : 'nothing: no bid at or above your price'],
-          ['Rests in the book', rest > 0n ? amt(rest) + ' ' + d.symbol + ' at ' + usd(v.p) : 'nothing'],
-          ['mUSDC if all of it fills', amt(sim.cash - (sim.tokens > 0n ? sim.fee : 0n) + (rest * v.p) / U6)],
-          ['Taker fee (' + feeText() + ')', sim.tokens > 0n ? amt(sim.fee) + ' mUSDC' : 'none while resting']]
+        if (limitWhy(d, v, false)) return [['Limit price', usd(v.p)], ['Fills', 'nothing: the pool is already below your limit']]
+        return [['Limit price', usd(v.p)], ['Vs NAV', vsNav(v.p, d.navPerToken)], ['Tokens at most', amt(v.a) + ' ' + d.symbol],
+          ['How it fills', 'now, as far as the pool goes before falling to ' + usd(v.p) + '; unsold tokens stay with you. Nothing rests.'], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included']]
       },
       steps: async (c, v) => {
-        const ids = hintsFor(c.d, false, v.p).map((o) => o.id)
-        return [await approval(c, c.token, c.f.book, v.a, c.d.symbol), ['Placing a limit sell at ' + usd(v.p), c.book, 'limitSell', [v.a, v.p, ids]]]
+        const w = limitWhy(c.d, v, false); if (w) throw new Error(w)
+        return [await approval(c, c.token, c.f.pool, v.a, c.d.symbol), ['Selling down to ' + usd(v.p) + ' in the pool', c.pool, 'swap', [false, v.a, 0n, v.p, c.account]]]
       } },
-    { id: 'cancel', title: 'Cancel order', btn: 'Cancel', fields: [F.text('id')],
-      why: () => '',
-      steps: async (c, v) => [['Cancelling order #' + v.id, c.book, 'cancel', [BigInt(v.id)]]] },
     { id: 'close', inline: true, title: 'Close the sale and open the market', btn: 'Close sale, open market', fields: [],
       show: (d) => !d.saleClosed,
       why: (d, m) => d.saleClosed ? 'The sale is already closed.' : d.sold < 100n * U6 ? 'Sell at least 100 tokens first.' : (m && m.isGP) || d.sold === SALE_CAP ? '' : 'Only the GP can close before sell-out.',
       steps: async (c) => [['Closing the sale', c.fund, 'closeSale', []]] },
-    { id: 'sweep', inline: true, title: 'Move the ladder profit into the surplus pot', btn: 'Sweep ladder profit', fields: [],
+    { id: 'poolfees', inline: true, title: 'Collect the pool fees of the fund\'s liquidity', btn: 'Collect pool fees', fields: [],
       show: (d) => d.saleClosed,
       why: (d) => (!d.saleClosed ? 'Starts when the sale closes.' : ''),
-      steps: async (c) => [['Moving the ladder profit into the surplus pot', c.fund, 'sweepLadder', []]] },
-    { id: 'topup', inline: true, title: 'Top up the reserve', btn: 'Top up to 5%', fields: [],
-      show: (d) => d.saleClosed,
-      why: (d) => !d.saleClosed ? 'Starts when the sale closes.' : reserveGap(d) <= 0n ? 'The reserve is at 5% of net assets.' : d.vaultCash === 0n ? 'The vault holds no cash.' : '',
-      steps: async (c) => [['Topping up the reserve from the vault', c.fund, 'topUpReserve', []]] },
+      steps: async (c) => [['Collecting the fund\'s pool fees into the surplus pot', c.fund, 'collectFees', []]] },
     { id: 'fee', inline: true, title: 'Mint the yearly management fee', btn: 'Mint fee tranche', fields: [],
       show: (d) => d.saleClosed,
       why: (d) => !d.saleClosed ? 'Starts when the sale closes.' : d.feeTranchesMinted >= 10n ? 'Lifetime cap of 10 tranches reached.' :
@@ -1853,11 +1729,11 @@
     { id: 'mark', tab: 'gp', gp: true, title: 'Revalue the portfolio', lead: 'State what the off-chain investments are worth now. This is the oracle of the model.', btn: 'Report new value',
       fields: [F.usdc('val'), F.text('memo', 'Memo, e.g. Year-end valuation')],
       why: () => '',
-      pre: (d, m, v) => d.outstandingSupply === 0n ? '' : 'NAV per token after: about ' + usd(((d.vaultCash + d.polCash + v.val) * U6) / d.outstandingSupply) + ' (now ' + usd(d.navPerToken) + ')',
+      pre: (d, m, v) => d.outstandingSupply === 0n ? '' : 'NAV per token after: about ' + usd(((d.vaultCash - d.dividendsUnclaimed + d.polCash + v.val) * U6) / d.outstandingSupply) + ' (now ' + usd(d.navPerToken) + '). It moves no price: the pool trades where buyers and sellers meet.',
       steps: async (c, v) => [['Revaluing the portfolio', c.fund, 'markInvestments', [v.val, v.memo]]] },
-    { id: 'followon', tab: 'gp', gp: true, title: 'Propose new tokens', lead: 'Ask holders to approve an amount of new tokens. At most 10% of eligible supply per vote and 20% a year. Approved tokens are offered to everyone in the order book, or minted directly, at max(NAV, market average) +0.2%; the GP sets neither price nor buyer. An approval lapses after a quarter year.', btn: 'Start the vote', fields: [F.tok('a')],
+    { id: 'followon', tab: 'gp', gp: true, title: 'Propose new tokens', lead: 'Ask holders to approve an amount of new tokens. At most 10% of eligible supply per vote and 20% a year. Approved tokens are offered to everyone in the pool, in a range of about 6% just above the price, and only while the pool is at or above NAV; the GP sets neither price nor buyer. An approval lapses after a quarter year.', btn: 'Start the vote', fields: [F.tok('a')],
       why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A vote on new tokens is already running.' : '',
-      pre: (d) => 'Already approved and unsold: ' + amt(d.issuanceApproved) + ' (issuable now ' + amt(d.issuable) + ') · at most ' + amt(d.eligibleSupply / 10n) + ' per vote · issue price now ' + usd(d.lad.issue),
+      pre: (d) => 'Already approved, not offered yet: ' + amt(d.issuanceApproved) + ' (can be offered now ' + amt(d.issuable) + ') · at most ' + amt(d.eligibleSupply / 10n) + ' per vote',
       steps: async (c, v) => [['Proposing the issue of new tokens', c.fund, 'proposeIssuance', [v.a]]] },
     { id: 'pbuyback', tab: 'gp', gp: true, title: 'Propose a buyback', lead: 'Ask holders to release mUSDC from the surplus pot for buying tokens back and burning them.', btn: 'Start the vote', fields: [F.usdc('a')],
       why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A holder vote is already running.' : d.surplus === 0n ? 'The surplus pot is empty.' : '',
@@ -1867,11 +1743,20 @@
       why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A holder vote is already running.' : d.surplus === 0n ? 'The surplus pot is empty.' : '',
       pre: (d) => 'In the pot: ' + amt(d.surplus) + ' mUSDC · already approved: ' + amt(d.buybackApproved + d.dividendApproved),
       steps: async (c, v) => [['Proposing a dividend of ' + amt(v.a) + ' mUSDC', c.fund, 'proposeSurplusUse', [2, v.a]]] },
-    { id: 'buyback', tab: 'gp', gp: true, title: 'Buy back and burn', lead: 'Spends approved surplus on the cheapest offers in the book. Only while the market is below NAV.', btn: 'Buy back', fields: [F.usdc('a')],
+    { id: 'offer', tab: 'gp', gp: true, title: 'Offer approved new tokens', lead: 'Mints approved tokens into a range of about 6% that starts just above the pool price. Buyers take them only as they lift the price through it. Only while the pool is at or above NAV.', btn: 'Offer in the pool', fields: [F.tok('a')],
+      why: (d) => !d.saleClosed ? 'Opens with the market.' : d.issuable === 0n ? 'Nothing can be offered now (nothing approved, the approval lapsed, or the yearly limit is used up).' : d.marketPrice < d.navPerToken ? 'The pool is below NAV: new tokens would sell below what they are worth.' : '',
+      pre: (d) => 'Can be offered now: ' + amt(d.issuable) + ' ' + d.symbol + ' · pool ' + usd(d.marketPrice) + ' · NAV ' + usd(d.navPerToken),
+      steps: async (c, v) => [['Offering ' + amt(v.a) + ' new ' + c.d.symbol + ' in the pool', c.fund, 'offerNewTokens', [v.a]]] },
+    { id: 'harvest', tab: 'gp', title: 'Collect an issuance range', lead: 'Takes an issuance range out of the pool: the mUSDC it raised goes into the vault, unsold tokens are burned. The GP can do it at any time, anyone once the range is sold out.', btn: 'Collect', ghost: true, fields: [F.text('pos', 'Position number')],
+      show: (d) => (d.positions || []).some((p) => p.issue),
+      why: (d) => need((d.positions || []).some((p) => p.issue), 'No issuance range is open.'),
+      pre: (d) => 'Open issuance ranges: ' + d.positions.filter((p) => p.issue).map((p) => '#' + p.pos + ' ' + num(p.low).toFixed(4) + '–' + num(p.high).toFixed(4) + ': ' + amt(p.tokens) + ' unsold, ' + amt(p.usdc) + ' mUSDC raised').join(' · '),
+      steps: async (c, v) => [['Collecting issuance range #' + v.pos, c.fund, 'harvestNewTokens', [BigInt(v.pos)]]] },
+    { id: 'buyback', tab: 'gp', gp: true, title: 'Buy back and burn', lead: 'Spends approved surplus in the pool and burns what it buys. Only while the pool is below NAV, and at most NAV per token on average.', btn: 'Buy back', fields: [F.usdc('a')],
       why: (d) => !d.saleClosed ? 'Opens with the market.' : d.buybackApproved === 0n ? 'Holders have approved no buyback.' : d.marketPrice >= d.navPerToken ? 'The market is not below NAV.' : '',
       pre: (d) => 'Approved: ' + amt(d.buybackApproved) + ' mUSDC',
-      steps: async (c, v) => [['Buying back for ' + amt(v.a) + ' mUSDC', c.fund, 'buyback', [v.a, bookHints(true, c.d.orders, null).map((o) => o.id)]]] },
-    { id: 'paydiv', tab: 'gp', gp: true, title: 'Pay the dividend', lead: 'Pays approved surplus to every token in a wallet at this moment. Tokens in the order book or locked in a vote get nothing.', btn: 'Pay dividend', fields: [F.usdc('a')],
+      steps: async (c, v) => [['Buying back for ' + amt(v.a) + ' mUSDC', c.fund, 'buyback', [v.a]]] },
+    { id: 'paydiv', tab: 'gp', gp: true, title: 'Pay the dividend', lead: 'Pays approved surplus to every token in a wallet at this moment. Tokens in the pool or locked in a vote get nothing.', btn: 'Pay dividend', fields: [F.usdc('a')],
       why: (d) => !d.saleClosed ? 'Opens with the market.' : d.dividendApproved === 0n ? 'Holders have approved no dividend.' : '',
       pre: (d) => 'Approved: ' + amt(d.dividendApproved) + ' mUSDC',
       steps: async (c, v) => [['Paying a dividend of ' + amt(v.a) + ' mUSDC', c.fund, 'payDividend', [v.a]]] },
@@ -1903,39 +1788,26 @@
       steps: async (c) => [['Withdrawing locked votes', c.fund, 'withdrawIssuanceVotes', [c.d.issueProposalId]]] }
   ]
   ACTIONS.push(
-    { id: 'lpdeposit', tab: 'pf', title: 'Provide liquidity on the ladder', lead: 'Anyone can add mUSDC to a rung of the selected fund\'s ladder. Your cash bids before the fund\'s on that rung; the tokens it buys are yours to collect. Taking it out needs notice of one voting period.', btn: 'Add liquidity',
-      fields: [F.text('r', 'Rung: 45 = −0.5% … 6 = −20%, 0 = −50%'), F.usdc('a')], chips: [{ l: '1k', v: '1000' }, { l: '10k', v: '10000' }, { l: '50k', v: '50000' }],
+    { id: 'lpprovide', tab: 'pf', title: 'Provide liquidity in the pool', lead: 'Anyone can add liquidity to the selected fund\'s Uniswap v4 pool, next to the fund\'s own, in a price range of their choice, and earns the 0.30% fee on every trade through it. Below the price a range holds mUSDC and buys as the price falls; above it holds tokens and sells as the price rises. No notice period.', btn: 'Add liquidity',
+      fields: [F.usdc('lo', 'From price'), F.usdc('hi', 'To price'), F.usdc('a', 'mUSDC at most'), F.tok('b', 'Tokens at most')],
       why: (d) => marketOpen(d),
       pre: (d, m, v) => {
-        const r = rungOf(v.r); if (r == null) return 'Rungs 0 to 45. 45 bids 0.5% below the reference price, each core rung 0.5% lower, 5 to 0 are the emergency rungs down to −50%.'
-        return 'Rung ' + r + ' bids ' + usd(d.lad.prices[r]) + ' (' + vsNav(d.lad.prices[r], d.navPerToken) + ') · depositors there now ' + amt(d.lad.ext[r]) + ' mUSDC, the fund ' + amt(d.lad.cash[r]) + ' mUSDC' + (v.a > 0n ? ' · ' + amt(v.a) + ' mUSDC buy up to about ' + amt((v.a * U6) / d.lad.prices[r]) + ' ' + d.symbol : '')
+        if (!v.lo || !v.hi) return 'Pool price now ' + usd(d.marketPrice) + ' · NAV ' + usd(d.navPerToken) + '. A range entirely below the price takes only mUSDC, one above only tokens.'
+        if (v.hi <= v.lo) return 'The second price must be higher than the first.'
+        const side = v.hi <= d.marketPrice ? 'below the price: only mUSDC is used' : v.lo >= d.marketPrice ? 'above the price: only tokens are used' : 'around the price: both are used, in the pool\'s ratio'
+        return 'Range ' + usd(v.lo) + '–' + usd(v.hi) + ' (' + vsNav(v.lo, d.navPerToken) + ' to ' + vsNav(v.hi, d.navPerToken) + '), ' + side + '; what it does not need comes back.'
       },
-      steps: async (c, v) => { const r = rungOf(v.r); if (r == null) throw new Error('Choose a rung from 0 to 45.'); return [await approval(c, c.usdc, c.f.book, v.a, 'mUSDC'), ['Adding ' + amt(v.a) + ' mUSDC on rung ' + r, c.book, 'depositBid', [r, v.a]]] } },
-    { id: 'lpclaim', tab: 'pf', title: 'Liquidity: collect tokens', lead: 'Tokens your deposits have bought so far, on one rung.', btn: 'Collect', ghost: true, fields: [F.text('r', 'Rung')],
-      show: (d) => d.myBids && d.myBids.length > 0,
-      why: (d) => need(d.myBids.some((b) => b.due > 0n), 'Your deposits have bought nothing yet.'),
-      pre: (d) => lpList(d),
-      steps: async (c, v) => { const b = myBid(c.d, v.r); if (!b || b.due === 0n) throw new Error('Nothing to collect on that rung.'); return [['Collecting tokens from rung ' + b.i, c.book, 'claimBidTokens', [b.i]]] } },
-    { id: 'lprequest', tab: 'pf', title: 'Liquidity: give notice', lead: 'Starts the waiting period of one voting period. Your cash keeps bidding until you withdraw.', btn: 'Give notice', ghost: true, fields: [F.text('r', 'Rung')],
-      show: (d) => d.myBids && d.myBids.length > 0,
-      why: (d) => need(d.myBids.some((b) => b.shares > 0n), 'You have no open deposit.'),
-      pre: (d) => lpList(d),
-      steps: async (c, v) => { const b = myBid(c.d, v.r); if (!b || b.shares === 0n) throw new Error('No open deposit on that rung.'); return [['Giving notice on rung ' + b.i, c.book, 'requestWithdraw', [b.i]]] } },
-    { id: 'lpwithdraw', tab: 'pf', title: 'Liquidity: withdraw', lead: 'After the notice period: your share of the rung\'s cash and the tokens it bought.', btn: 'Withdraw', ghost: true, fields: [F.text('r', 'Rung')],
-      show: (d) => d.myBids && d.myBids.length > 0,
-      why: (d) => need(d.myBids.some((b) => b.shares === 0n || (b.unlock > 0 && now() >= b.unlock)), 'Give notice first; a deposit unlocks one voting period later.'),
-      pre: (d) => lpList(d),
       steps: async (c, v) => {
-        const b = myBid(c.d, v.r); if (!b) throw new Error('No deposit on that rung.')
-        if (b.shares > 0n && (b.unlock === 0 || now() < b.unlock)) throw new Error(b.unlock === 0 ? 'Give notice on rung ' + b.i + ' first.' : 'Rung ' + b.i + ' unlocks in ' + dur(b.unlock - now()) + '.')
-        return [['Withdrawing from rung ' + b.i, c.book, 'withdrawBid', [b.i]]]
+        if (!v.lo || !v.hi || v.hi <= v.lo) throw new Error('Give a range: from a lower to a higher price.')
+        return [v.a > 0n ? await approval(c, c.usdc, c.f.pool, v.a, 'mUSDC') : null, v.b > 0n ? await approval(c, c.token, c.f.pool, v.b, c.d.symbol) : null,
+          ['Adding liquidity from ' + usd(v.lo) + ' to ' + usd(v.hi), c.pool, 'provide', [v.a, v.b, v.lo, v.hi]]]
       } },
-    { id: 'directmint', tab: 'pf', title: 'Buy new tokens from the fund', lead: 'At max(NAV, market average) +0.2%, within what holders approved. Off while the fund still offers cheaper tokens it bought back in the book.', btn: 'Mint',
-      fields: [F.usdc('a')],
-      why: (d) => marketOpen(d) || need(d.issuable > 0n, 'No new tokens can be issued now (nothing approved, the approval lapsed, a valuation was made less than a day ago, or the yearly limit is used up).') ||
-        need(!d.lad.tokens.some((t) => t > 0n), 'Off: the fund still offers cheaper tokens it bought back. Buy those in the order book.'),
-      pre: (d, m, v) => 'Price ' + usd(d.lad.issue) + ' · issuable now ' + amt(d.issuable) + ' ' + d.symbol + (v.a > 0n ? ' · about ' + amt((v.a * U6) / d.lad.issue) + ' ' + d.symbol : ''),
-      steps: async (c, v) => { const out = (v.a * U6) / c.d.lad.issue; return [await approval(c, c.usdc, c.f.fund, v.a, 'mUSDC'), ['Minting new ' + c.d.symbol, c.fund, 'mint', [v.a, (out * 99n) / 100n]]] } },
+    { id: 'lpcollect', title: 'Collect fees', btn: 'Collect fees', fields: [F.text('pos')],
+      why: (d) => need((d.myPositions || []).length > 0, 'No position of this wallet.'),
+      steps: async (c, v) => { const p = myPos(c.d, v.pos); if (!p) throw new Error('Not your position.'); return [['Collecting the fees of position #' + p.pos, c.pool, 'collect', [BigInt(p.pos)]]] } },
+    { id: 'lpremove', title: 'Remove liquidity', btn: 'Remove', fields: [F.text('pos')],
+      why: (d) => need((d.myPositions || []).length > 0, 'No position of this wallet.'),
+      steps: async (c, v) => { const p = myPos(c.d, v.pos); if (!p) throw new Error('Not your position.'); return [['Removing position #' + p.pos + ' (' + amt(p.usdc) + ' mUSDC, ' + amt(p.tokens) + ' ' + c.d.symbol + ' and its fees)', c.pool, 'remove', [BigInt(p.pos), p.liq]]] } },
     { id: 'gpkey', tab: 'gp', gp: true, title: 'Move the GP role to a new wallet', lead: 'Step 1 of 2. The new wallet then accepts; until then nothing changes.', btn: 'Propose new key', fields: [F.address('to', 'New GP wallet')],
       why: () => '',
       steps: async (c, v) => [['Proposing ' + short(v.to) + ' as the GP wallet', c.fund, 'proposeGPKey', [v.to]]] },
@@ -1976,7 +1848,7 @@
         return 'About ' + amt(sh) + ' shares at ' + num(v.issue).toFixed(4) + ' · redeemable ' + dur(v.lock) + ' after the deposit'
       },
       steps: async (c, x) => { const v = curV(); return [await approval(c, c.usdc, v.addr, x.a, 'mUSDC'), ['Depositing into ' + v.name, c.vault, 'deposit', [x.a, (((x.a * U6) / v.issue) * 99n) / 100n]]] } },
-    { id: 'vredeem', tab: 'vault', title: 'Withdraw', lead: 'Paid in mUSDC: your fraction of the cash, plus what the sale of your fraction of each position brings at market.', btn: 'Withdraw', fields: [SHARES('a')],
+    { id: 'vredeem', tab: 'vault', title: 'Withdraw', lead: 'Paid in mUSDC: your fraction of the cash, plus what the sale of your fraction of each position brings in the pool (down to NAV −55%; what the pool does not take comes as tokens).', btn: 'Withdraw', fields: [SHARES('a')],
       chips: [25, 50, 100].map((p) => ({ l: p + '%', get: () => { const v = curV(); return v && v.me ? E.formatUnits((v.me.shares * BigInt(p)) / 100n, D) : '' } })),
       show: () => !!curV(),
       why: () => { const v = curV(); if (!v) return 'Choose a vault above.'
@@ -1985,49 +1857,39 @@
       pre: (d, m, x) => {
         const v = curV(), r = v && redeemParts(v, x.a)
         if (!r) return v && v.me && x.a > v.me.shares ? 'More than this wallet holds (' + amt(v.me.shares) + ' shares).' : ''
-        return 'You receive ' + amt(r.cash) + ' mUSDC in cash' + r.tokens.map((t) => ' plus the market sale of ' + amt(t[1]) + ' ' + t[0]).join('') +
+        return 'You receive ' + amt(r.cash) + ' mUSDC in cash' + r.tokens.map((t) => ' plus the pool sale of ' + amt(t[1]) + ' ' + t[0]).join('') +
           (r.feeShares > 0n ? ' · ' + amt(r.feeShares) + ' shares go to the leader (10% of your profit)' : '') +
           (isLeader() && !v.closed ? ' · you must keep 5% of the vault' : '')
       },
       steps: async (c, x) => {
-        const v = curV(), ids = v.pos.map((p) => (p.fund === state.selected ? hintsFor(c.d, false).map((o) => o.id) : []))
-        const out = await c.vault.redeem.staticCall(x.a, 0, ids).catch((e) => { throw new Error('Blocked by the contract: ' + reason(e)) })
-        return [['Withdrawing ' + amt(x.a) + ' shares of ' + v.name + ' for about ' + amt(out) + ' mUSDC', c.vault, 'redeem', [x.a, (out * 99n) / 100n, ids]]]
+        const v = curV()
+        const out = await c.vault.redeem.staticCall(x.a, 0).catch((e) => { throw new Error('Blocked by the contract: ' + reason(e)) })
+        return [['Withdrawing ' + amt(x.a) + ' shares of ' + v.name + ' for about ' + amt(out) + ' mUSDC', c.vault, 'redeem', [x.a, (out * 99n) / 100n]]]
       } },
     { id: 'vagent', tab: 'vault', title: 'Leader: agent', lead: 'Let another address trade for the vault. It can do nothing else. Send the same address with 0 in the second field to end it.', btn: 'Set agent', fields: [F.address('g', 'Agent address'), F.text('on', '1 = allow, 0 = end')],
       show: isLeader, why: (d) => vaultOpen(d) || need(isLeader(), 'Only the leader can name agents.'),
       steps: async (c, x) => [[(x.on === '0' ? 'Ending' : 'Allowing') + ' agent ' + short(x.g), c.vault, 'setAgent', [x.g, x.on !== '0']]] },
-    { id: 'vbuy', tab: 'vault', title: 'Leader: buy for the vault', btn: 'Buy at market', fields: [F.usdc('a')],
+    { id: 'vbuy', tab: 'vault', title: 'Leader: buy for the vault', btn: 'Buy now', fields: [F.usdc('a'), F.usdc('p', 'Stop at price (optional)')],
       show: isLeader, why: leaderWhy,
-      pre: (d, m, x) => { const sim = bookBuy(x.a, d.lad, hintsFor(d, true)); return sim.tokens === 0n ? 'Nothing on offer in ' + d.symbol + ' right now.' : 'About ' + amt(sim.tokens) + ' ' + d.symbol + ' at avg ' + usd(((sim.cash + sim.fee) * U6) / sim.tokens) + ' · the vault holds ' + amt(curV().cash) + ' mUSDC' },
-      steps: async (c, x) => { const ids = hintsFor(c.d, true).map((o) => o.id), q = await c.book.quoteBuy(x.a, ids); return [['Buying ' + c.d.symbol + ' for ' + curV().name, c.vault, 'buy', [state.selected, x.a, (q[0] * 99n) / 100n, ids]]] } },
-    { id: 'vsell', tab: 'vault', title: 'Leader: sell for the vault', btn: 'Sell at market', fields: [F.tok('a')],
+      pre: (d, m, x) => { const out = poolQuote(true, x.a); return out === null ? 'The vault holds ' + amt(curV().cash) + ' mUSDC. The pool stops at NAV +5% in any case.' : out === undefined ? 'Quoting the pool…' : out <= 0n ? 'Nothing to buy in ' + d.symbol + ' right now.'
+        : 'Without a stop: about ' + amt(out) + ' ' + d.symbol + ' at avg ' + usd((x.a * U6) / out) + ' · the pool stops at ' + (x.p > 0n ? usd(x.p) + ' or ' : '') + 'NAV +5% (' + usd((d.navPerToken * 105n) / 100n) + '), unspent mUSDC stays in the vault' },
+      steps: async (c, x) => [['Buying ' + c.d.symbol + ' for ' + curV().name, c.vault, 'buy', [state.selected, x.a, 0n, x.p || 0n]]] },
+    { id: 'vsell', tab: 'vault', title: 'Leader: sell for the vault', btn: 'Sell now', fields: [F.tok('a'), F.usdc('p', 'Stop at price (optional)')],
       show: isLeader, why: leaderWhy,
-      pre: (d, m, x) => { const sim = bookSell(x.a, d.lad, hintsFor(d, false)); return sim.tokens === 0n ? 'No bids in ' + d.symbol + ' right now.' : 'About ' + amt(sim.cash - sim.fee) + ' mUSDC at avg ' + usd(((sim.cash - sim.fee) * U6) / sim.tokens) },
-      steps: async (c, x) => { const ids = hintsFor(c.d, false).map((o) => o.id), q = await c.book.quoteSell(x.a, ids); return [['Selling ' + c.d.symbol + ' for ' + curV().name, c.vault, 'sell', [state.selected, x.a, (q[0] * 99n) / 100n, ids]]] } },
-    { id: 'vlimitbuy', tab: 'vault', title: 'Leader: limit buy', btn: 'Place buy order', fields: [F.usdc('p', 'Limit price'), F.tok('a', 'Size')],
-      show: isLeader, why: leaderWhy,
-      pre: (d, m, x) => (x.p > 0n ? vsNav(x.p, d.navPerToken) + ' · up to ' + amt((x.a * x.p) / U6) + ' mUSDC · at most 8 open orders per vault' : ''),
-      steps: async (c, x) => [['Placing a limit buy at ' + usd(x.p) + ' for ' + curV().name, c.vault, 'limitBuy', [state.selected, x.a, x.p, hintsFor(c.d, true, x.p).map((o) => o.id)]]] },
-    { id: 'vlimitsell', tab: 'vault', title: 'Leader: limit sell', btn: 'Place sell order', fields: [F.usdc('p', 'Limit price'), F.tok('a', 'Size')],
-      show: isLeader, why: leaderWhy,
-      pre: (d, m, x) => (x.p > 0n ? vsNav(x.p, d.navPerToken) + ' · ' + amt((x.a * x.p) / U6) + ' mUSDC if filled' : ''),
-      steps: async (c, x) => [['Placing a limit sell at ' + usd(x.p) + ' for ' + curV().name, c.vault, 'limitSell', [state.selected, x.a, x.p, hintsFor(c.d, false, x.p).map((o) => o.id)]]] },
-    { id: 'vcancel', title: 'Cancel a vault order', btn: 'Cancel', fields: [F.text('fi'), F.text('id')],
-      why: () => need(isLeader(), 'Only the leader can cancel.'),
-      steps: async (c, v) => [['Cancelling order #' + v.id + ' of ' + curV().name, c.vault, 'cancel', [BigInt(v.fi), BigInt(v.id)]]] },
-    { id: 'vclose', tab: 'vault', title: 'Leader: close the vault', lead: 'Possible once every position is sold. Cancels open orders and ends trading and deposits; everyone, you included, then withdraws without a lock. This cannot be undone.', btn: 'Close the vault', ghost: true, fields: [],
+      pre: (d, m, x) => { const out = poolQuote(false, x.a); return out === null ? 'The pool stops at NAV −55% in any case.' : out === undefined ? 'Quoting the pool…' : out <= 0n ? 'Nothing to sell into in ' + d.symbol + ' right now.'
+        : 'Without a stop: about ' + amt(out) + ' mUSDC at avg ' + usd((out * U6) / x.a) + ' · the pool stops at ' + (x.p > 0n ? usd(x.p) + ' or ' : '') + 'NAV −55% (' + usd((d.navPerToken * 45n) / 100n) + '), unsold tokens stay in the vault' },
+      steps: async (c, x) => [['Selling ' + c.d.symbol + ' for ' + curV().name, c.vault, 'sell', [state.selected, x.a, 0n, x.p || 0n]]] },
+    { id: 'vclose', tab: 'vault', title: 'Leader: close the vault', lead: 'Possible once every position is sold. Ends trading and deposits; everyone, you included, then withdraws without a lock. This cannot be undone.', btn: 'Close the vault', ghost: true, fields: [],
       show: () => isLeader() && !curV().closed, why: (d) => vaultOpen(d) || need(isLeader(), 'Only the leader can close it.') || need(curV().pos.every((p) => p.tokens < U6), 'Sell all positions first.'),
       steps: async (c) => [['Closing ' + curV().name, c.vault, 'close', []]] }
   )
   const ACT = Object.fromEntries(ACTIONS.map((a) => [a.id, a]))
   // With a session key, trades go through the trading account; the key holds no funds.
   const SESSION_STEPS = {
-    swapbuy: async (c, v) => { const ids = hintsFor(c.d, true).map((o) => o.id), q = await c.book.quoteBuy(v.a, ids); return [['Buying in the order book via the trading account', c.acct, 'buyInBook', [state.selected, v.a, (q[0] * 99n) / 100n, ids]]] },
-    sell: async (c, v) => { const ids = hintsFor(c.d, false).map((o) => o.id), q = await c.book.quoteSell(v.a, ids); return [['Selling in the order book via the trading account', c.acct, 'sellInBook', [state.selected, v.a, (q[0] * 99n) / 100n, ids]]] },
-    limitbuy: async (c, v) => [['Placing a limit buy at ' + usd(v.p) + ' via the trading account', c.acct, 'limitBuyInBook', [state.selected, v.a, v.p, hintsFor(c.d, true, v.p).map((o) => o.id)]]],
-    limitsell: async (c, v) => [['Placing a limit sell at ' + usd(v.p) + ' via the trading account', c.acct, 'limitSellInBook', [state.selected, v.a, v.p, hintsFor(c.d, false, v.p).map((o) => o.id)]]],
-    cancel: async (c, v) => [['Cancelling order #' + v.id + ' via the trading account', c.acct, 'cancelInBook', [state.selected, BigInt(v.id)]]],
+    swapbuy: async (c, v) => { const q = await c.pool.quote.staticCall(true, v.a); return [['Buying in the pool via the trading account', c.acct, 'buyInPool', [state.selected, v.a, (q * 99n) / 100n, 0n]]] },
+    sell: async (c, v) => { const q = await c.pool.quote.staticCall(false, v.a); return [['Selling in the pool via the trading account', c.acct, 'sellInPool', [state.selected, v.a, (q * 99n) / 100n, 0n]]] },
+    limitbuy: async (c, v) => { const w = limitWhy(c.d, v, true); if (w) throw new Error(w); return [['Buying up to ' + usd(v.p) + ' via the trading account', c.acct, 'buyInPool', [state.selected, (v.a * v.p) / U6, 0n, v.p]]] },
+    limitsell: async (c, v) => { const w = limitWhy(c.d, v, false); if (w) throw new Error(w); return [['Selling down to ' + usd(v.p) + ' via the trading account', c.acct, 'sellInPool', [state.selected, v.a, 0n, v.p]]] },
     buy: async (c, v) => [['Buying in the primary sale via the trading account', c.acct, 'buyPrimary', [state.selected, v.a]]],
     faucet: async (c) => [['Minting 100,000 test mUSDC to the trading account', c.usdc, 'mint', [c.account, 100000n * U6]]],
     mint: async (c, v) => [['Minting test mUSDC to the trading account', c.usdc, 'mint', [c.account, v.a]]]
@@ -2163,7 +2025,7 @@
     const c = {
       account: state.account, f, d: state.detail,
       fund: new E.Contract(f.fund, ABI.fund, s), token: new E.Contract(f.token, ABI.erc20, s),
-      book: new E.Contract(f.book, ABI.book, s), vesting: new E.Contract(f.vesting, ABI.vesting, s),
+      pool: new E.Contract(f.pool, ABI.pool, s), vesting: new E.Contract(f.vesting, ABI.vesting, s),
       usdc: new E.Contract(CFG.usdc, ABI.erc20, s),
       vault: curV() ? new E.Contract(curV().addr, ABI.vault, s) : null, vf: CFG.vaults ? new E.Contract(CFG.vaults, ABI.vaults, s) : null,
       acct: tkOn() ? new E.Contract(state.tk.acct, ABI.account, s) : null
@@ -2177,8 +2039,9 @@
         log((steps.length > 1 ? 'Step ' + (i + 1) + '/' + steps.length + ': ' : '') + label + (tkOn() ? ' – signed by the session key…' : ' – confirm in your wallet…'))
         const opts = feeOverrides(), k = tkOn() ? await tkNonce() : null
         if (k !== null) opts.nonce = k
-        // 30% headroom over the estimate: trades through depositors' rungs can be underestimated, and a revert costs gas too
-        try { opts.gasLimit = ((await fn.estimateGas(...args)) * 13n) / 10n } catch (e) { /* let the wallet estimate */ }
+        // headroom over the estimate: a trade runs PoolManager -> FundPool -> token transfer, and nested calls are
+        // estimated too low (63/64 rule); +50%, at least +250,000. A revert costs gas too.
+        try { const g = await fn.estimateGas(...args), g2 = (g * 15n) / 10n; opts.gasLimit = g2 > g + 250000n ? g2 : g + 250000n } catch (e) { /* let the wallet estimate */ }
         const tx = k !== null ? await fn(...args, opts) : await walletSend((sg) => (sg ? contract.connect(sg) : contract).getFunction(method)(...args, opts))
         if (k !== null) state.tk.nonce = k + 1
         const t0 = Date.now()
@@ -2256,11 +2119,11 @@
   function setPct(row, p) {
     let av = available()
     if (row.dataset.a === 'limitbuy') {
-      // a limit buy is sized in tokens: what the available mUSDC buys at the limit price, fee included
+      // a limit buy is sized in tokens: what the available mUSDC buys at the limit price
       prefillLimit()
       let price = 0n
       try { price = E.parseUnits(row.querySelector('[data-k="p"]').value.trim() || '0', D) } catch (e) { price = 0n }
-      av = price > 0n ? (((av * 10000n) / (10000n + BOOK_FEE_BPS)) * U6) / price : 0n
+      av = price > 0n ? (av * U6) / price : 0n
     }
     row.querySelector('[data-k="a"]').value = av > 0n && p > 0 ? E.formatUnits((av * BigInt(p)) / 100n, D) : ''
     const r = row.querySelector('.orange'); if (r) r.value = p
