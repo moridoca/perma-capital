@@ -240,6 +240,78 @@ const YEAR = 31536000, VOTE = 604800
     ok('the GP moves his role to a new wallet in two steps (propose, accept); the old key loses every right at once')
   }
 
+  // ---------- 13. audit H-01: capital leaves only after a waiting period, at most 25% at a time ----------
+  await reset()
+  const TARGET = '0x000000000000000000000000000000000000dEaD'
+  {
+    const na = await fund.netAssets()
+    await fails(fund.connect(gp).deployCapital(TARGET, (na * 2501n) / 10000n, 'too big'), 'Fund: above 25% of net assets')
+    await fails(fund.connect(alice).deployCapital(TARGET, U(1000), 'x'), 'Fund: only GP')
+    await send(fund.connect(gp).deployCapital(TARGET, U(200000), 'deal 1'))
+    assert.strictEqual(await bal(usdc, TARGET), 0n, 'no cash moved when queued')
+    await fails(fund.connect(gp).deployCapital(TARGET, U(1000), 'second'), 'Fund: deployment pending')
+    await fails(fund.connect(gp).executeDeployment(), 'Fund: not ready')
+    await later(VOTE + 1)
+    await send(fund.connect(gp).executeDeployment())
+    assert.strictEqual(await bal(usdc, TARGET), U(200000))
+    assert.strictEqual(await fund.investedValue(), U(200000))
+    ok('deployCapital only queues: max 25% of net assets, one at a time, the cash leaves after one voting period (audit H-01)')
+  }
+
+  // ---------- 14. audit H-01: holders with more than half the eligible supply veto a deployment ----------
+  await reset()
+  {
+    await send(fund.connect(gp).deployCapital(TARGET, U(100000), 'deal 2'))
+    await fails(fund.connect(gp).vetoDeployment(U(1)), 'Fund: invalid veto')
+    const a0 = await bal(token, alice)
+    await send(fund.connect(alice).vetoDeployment(U(600000)))
+    await fails(fund.connect(alice).withdrawVeto(1), 'Fund: veto still running')
+    await later(VOTE + 1)
+    await fails(fund.connect(alice).vetoDeployment(U(1)), 'Fund: nothing to veto')
+    await send(fund.connect(gp).executeDeployment())
+    assert.strictEqual(await bal(usdc, TARGET), 0n, 'vetoed: nothing sent')
+    assert.strictEqual(await fund.deployAmount(), 0n)
+    await send(fund.connect(alice).withdrawVeto(1))
+    assert.strictEqual(await bal(token, alice), a0, 'veto tokens returned')
+    // a smaller veto does not stop the next one
+    await send(fund.connect(gp).deployCapital(TARGET, U(100000), 'deal 3'))
+    await send(fund.connect(bob).vetoDeployment(U(300000)))
+    await later(VOTE + 1)
+    await send(fund.connect(gp).executeDeployment())
+    assert.strictEqual(await bal(usdc, TARGET), U(100000), '30% veto is not enough')
+    await send(fund.connect(bob).withdrawVeto(2))
+    await send(fund.connect(gp).deployCapital(TARGET, U(100000), 'deal 4'))
+    await send(fund.connect(bob).vetoDeployment(U(300000)))
+    await send(fund.connect(carol).vetoDeployment(U(40000)))
+    await later(VOTE + 1)
+    await send(fund.connect(gp).executeDeployment())
+    assert.strictEqual(await bal(usdc, TARGET), U(100000), '34% veto blocks')
+    ok('a veto with more than a third of eligible supply drops the deployment and the tokens come back; 30% does not block it, 34% does')
+  }
+
+  // ---------- 15. audit M-01: marks move the portfolio value by at most 20% of net assets per period ----------
+  await reset()
+  {
+    await send(fund.connect(gp).deployCapital(TARGET, U(200000), 'deal'))
+    await later(VOTE + 1)
+    await send(fund.connect(gp).executeDeployment())
+    await later(VOTE + 1)
+    const na = await fund.netAssets()
+    const limit = (na * 2000n) / 10000n
+    await send(fund.connect(gp).markInvestments(U(200000) + limit / 2n, 'up half the limit'))
+    await fails(fund.connect(gp).markInvestments(0, 'write-off'), 'Fund: mark above 20% per period')
+    await send(fund.connect(gp).markInvestments(U(200000), 'back down'))
+    await fails(fund.connect(gp).markInvestments(U(200000) + U(1000), 'again'), 'Fund: mark above 20% per period')
+    // proceeds that reduce the portfolio by the cash received are not a mark
+    await send(usdc.connect(alice).transfer(gp.address, U(50000)))
+    await send(usdc.connect(gp).approve(fundAddr, U(50000)))
+    await send(fund.connect(gp).returnProceeds(U(50000), U(150000)))
+    await fails(fund.connect(gp).returnProceeds(0, 0), 'Fund: mark above 20% per period')
+    await later(VOTE + 1)
+    await send(fund.connect(gp).markInvestments(U(150000) - limit / 2n, 'new period'))
+    ok('marks and stated proceeds move the portfolio value by at most 20% of net assets per voting period, the sum over the period counts (audit M-01)')
+  }
+
   console.log('all ' + n + ' passed')
   process.exit(0)
 })().catch((e) => { console.error('FAIL', e); process.exit(1) })
