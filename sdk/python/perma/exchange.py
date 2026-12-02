@@ -73,6 +73,10 @@ class Exchange:
             tx["gas"] = self.pipeline_gas  # an estimate would not see the transactions still on their way
         try:
             built = fn.build_transaction(tx)
+            if wait:
+                # headroom over the node's estimate: trades that touch depositors' rungs or the moving
+                # average are underestimated by some nodes (ganache), and a reverted trade still costs gas
+                built["gas"] = int(built["gas"] * 13 // 10)
         except Exception as e:  # the contract refuses: nothing was sent, the nonce is still free
             return {"status": "err", "response": _reason(e)}
         raw = self.wallet.sign_transaction(built)
@@ -313,6 +317,32 @@ class Exchange:
     def mint_test_usdc(self, amount: int, to: Optional[str] = None) -> Dict[str, Any]:
         """Test money: MockUSDC lets anyone mint."""
         return self._send(self.info.usdc.functions.mint(Web3.to_checksum_address(to or self.wallet.address), amount), force_wait=True)
+
+    # ---- the ladder as a liquidity pool: anyone adds cash to a rung -----
+    def deposit_bid(self, name: str, rung: int, usd: int) -> Dict[str, Any]:
+        """Add mUSDC (6 decimals) to rung `rung` (0 = NAV -50%, 45 = -0.5%). It buys before the fund's cash there."""
+        b = self.info.fund(name)["bookC"]
+        self._approve(self.info.usdc, b.address)
+        return self._send(b.functions.depositBid(rung, usd), force_wait=True)
+
+    def request_withdraw_bid(self, name: str, rung: int) -> Dict[str, Any]:
+        """Give notice on a deposit; it can be taken out one voting period later."""
+        return self._send(self.info.fund(name)["bookC"].functions.requestWithdraw(rung), force_wait=True)
+
+    def withdraw_bid(self, name: str, rung: int) -> Dict[str, Any]:
+        """After the notice: your share of the rung's depositor cash and the tokens it bought."""
+        return self._send(self.info.fund(name)["bookC"].functions.withdrawBid(rung), force_wait=True)
+
+    def claim_bid_tokens(self, name: str, rung: int) -> Dict[str, Any]:
+        """Collect the tokens your deposit on a rung has bought so far."""
+        return self._send(self.info.fund(name)["bookC"].functions.claimBidTokens(rung), force_wait=True)
+
+    def mint_from_fund(self, name: str, usd: int, slippage: float = 0.01) -> Dict[str, Any]:
+        """Buy new tokens directly from the fund at its issue price, within what holders approved."""
+        f = self.info.fund(name)["fundC"]
+        price = f.functions.issuePrice().call()
+        self._approve(self.info.usdc, f.address)
+        return self._send(f.functions.mint(usd, int(usd * ONE // price * (1 - slippage))), force_wait=True)
 
     def claim_dividend(self, name: str, holder: Optional[str] = None) -> Dict[str, Any]:
         return self._send(self.info.fund(name)["fundC"].functions.claimDividend(Web3.to_checksum_address(holder or self.address)), force_wait=True)

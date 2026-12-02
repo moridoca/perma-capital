@@ -12,9 +12,10 @@ Prototype for the Remix VM and testnets. mUSDC is play money.
 | File | Role |
 |---|---|
 | UmbrellaFactory.sol | The umbrella. Launches sub-funds and lists them. One call, overview(i), returns addresses, NAV, market price and premium/discount. |
-| SubFund.sol | One sub-fund: primary sale, vault, NAV, fee, surplus pot with buyback and dividend, holder votes, GP removal vote. |
+| SubFund.sol | One sub-fund: primary sale, vault, NAV, fee, surplus pot with buyback and dividend, holder votes on issuance and the surplus, direct mint, two-step GP key change. |
 | FundToken.sol | The sub-fund's share token. Freely transferable ERC-20; only the sub-fund can mint. |
-| OrderBook.sol | Secondary market. Below NAV the fund's cash on a ladder of 250 bid rungs in 0.2% steps down to NAV -50%, each reselling 0.1% higher; above NAV new issuance at NAV +0.2%; plus holders' limit orders. 0.07% taker fee, paid to the fund. |
+| OrderBook.sol | Secondary market and the fund's liquidity pool. Below the reference price (NAV minus an age gap) a ladder of 46 bid rungs: 40 in 0.5% steps to -20%, 6 emergency rungs to -50%. Anyone can add cash to a rung (depositBid) and is filled before the fund. Of what a fund rung buys, 75% is offered one step higher, 25% kept. The fund pays out at most 25% of its bid cash between two marks. Above NAV new issuance; plus holders' limit orders. 0.07% taker fee, paid to the fund. |
+| Placement.sol | A subscription window for approved new tokens: one price at the close, pro rata if oversubscribed. |
 | GPVesting.sol | Holds the manager's fee tokens until they vest. |
 | Vault.sol | Leader-run vaults, as on Hyperliquid: anyone opens one, trades it in the order books, others deposit. Separate from the funds' ladders. With VaultFactory. |
 | TradingAccount.sol | Trading account with session keys (fast trading without wallet prompts) and batch(): several orders or cancels in one transaction. With TradingAccountFactory. |
@@ -30,18 +31,21 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 |---|---|---|
 | Primary sale price | $1.00, fixed | SubFund.buy |
 | Sale cap | 9,500,000 tokens | SALE_CAP |
-| Fund-owned liquidity | 5% of the sale proceeds at the close; cannot be withdrawn. Later anyone can bring it back to 5% of net assets from vault cash (tokens on the ladder count at NAV) | closeSale, topUpReserve, RESERVE_BPS |
-| Ladder | 250 bid rungs from NAV -0.2% to NAV -50% in 0.2% steps; 40% of the cash down to -10%, 30% from there to -20%, 20% to -40%, 10% to -50%; a rung offers what it bought 0.1% of NAV higher; prices follow NAV | OrderBook.seed, _weight, ladder |
-| New issuance | only the amount holders approved by vote (GP proposes, more than 50% of eligible supply says yes); sold only in the order book, to anyone, at NAV +0.2% once nothing cheaper is on offer; payment goes to the vault | proposeIssuance, voteIssuance, executeIssuance, OrderBook.issuePrice |
+| Fund-owned liquidity | 5% of the sale proceeds at the close; cannot be withdrawn. Later anyone can bring the bid cash back to 5% of net assets from vault cash, at most 2% of net assets per voting period (tokens the ladder bought do not count); earnings stay on the ladder up to 10% | closeSale, topUpReserve, sweepLadder, RESERVE_BPS |
+| Ladder | 46 bid rungs below the reference price: 40 core rungs in 0.5% steps to -20% (80% of the cash), 6 emergency rungs in 5% steps to -50% (20%); of what a fund rung buys, 75% is offered at the next rung's bid (the top rung at the reference price) and 25% kept as treasury stock; prices follow the reference price | OrderBook.seed, _weight, _depth, ladder, REOFFER_BPS |
+| Reference price | NAV minus 0.5% per month since the last mark, at most 5% | ageBps, referencePrice |
+| Outflow limit | the fund's rungs pay out at most 25% of their bid cash between two marks; a mark resets it; depositors and holders' orders still trade | MAX_OUT_BPS, outflowLeft, onMark |
+| Outside depositors | anyone deposits mUSDC on any rung (at least 1 mUSDC); filled before the fund's cash on that rung, pro rata between depositors; tokens claimable at any time; cash out after one voting period's notice; a round used up to less than 1 mUSDC closes and the rest joins the fund's bid | depositBid, claimBidTokens, requestWithdraw, withdrawBid, bidOf |
+| New issuance | only the amount holders approved by vote (GP proposes, more than 50% of eligible supply says yes), at most 10% of eligible supply per vote and 20% of outstanding supply per year; an approval lapses after a quarter year and pauses for a seventh of a voting period after each mark; price max(NAV, moving average of fills) +0.2%, never below NAV; sold in the order book once nothing cheaper is on offer, or minted directly while the fund offers no cheaper bought-back tokens | proposeIssuance, voteIssuance, executeIssuance, issuable, issuePrice, mint, Placement |
 | Taker fee | 0.07% of the mUSDC traded, paid to the fund's vault; resting orders pay nothing | TAKER_FEE_BPS |
 | Total supply at launch | 9,500,000 if sold out | initialSupply |
 | Management fee | 2% of initial supply per year, paid in new tokens (190,000) | mintManagementFee |
 | Fee lifetime cap | 10 tranches (1,900,000 tokens), then never again | FEE_YEARS_CAP |
 | Fee lock-up | each tranche unlocks one year after minting | GPVesting |
 | Surplus pot | the 0.07% taker fees, and what the ladder's rungs hold above their share of 5% of net assets once anyone calls sweepLadder(); part of vault cash and of NAV, but the GP cannot invest it | surplus, fee, sweepLadder, freeCash |
-| Buyback | only from the surplus pot, only the amount holders approved (GP proposes, more than 50% of eligible supply says yes), carried out by the GP, only while the market is below NAV; tokens are burned | proposeSurplusUse, buyback |
+| Buyback | only from the surplus pot, only the amount holders approved (GP proposes, more than 50% of eligible supply says yes), carried out by the GP, only while the market is below NAV, buying at most at NAV; tokens are burned | proposeSurplusUse, buyback, OrderBook.buyUpTo |
 | Dividend | only from the surplus pot, same vote; the GP pays it as mUSDC per token to every token in a wallet at that moment; holders collect it; a declared dividend leaves NAV | proposeSurplusUse, payDividend, claimDividend |
-| GP removal | more than 50% of eligible supply votes yes; unvested fee tokens are burned | executeRemoveGP |
+| Manager | holders cannot replace the GP (decision of 2 Dec 2026); he can move his role to a new wallet in two steps | proposeGPKey, acceptGPKey |
 | Eligible supply | total supply minus unvested fee tokens, the fund's own tokens on the ladder and the GP's wallet | eligibleSupply |
 
 ## NAV
@@ -54,58 +58,40 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 - Outstanding supply excludes the fund's own tokens on the ladder (treasury stock).
 
 Market price and NAV are two separate numbers, but the fund keeps them close:
-above NAV it issues new tokens at NAV +0.2% in the amount holders approved,
-so the market cannot run away upwards while approved tokens last; below NAV its ladder bids down to NAV -50%.
+above NAV it issues new tokens at max(NAV, market average) +0.2% in the amount holders approved;
+below NAV its ladder and anyone who adds cash to it bid down to NAV -50%, within the outflow limit.
 Below the ladder only holders' orders trade. A buyback is a decision of GP and holders, paid from the surplus pot.
 
 ## The order book
 
-The fund is its own market maker.
+The fund is its own market maker, and anyone can add to its pool.
 
-    NAV +0.2%          new tokens, as many as holders approved, money to the vault
-    NAV                (nothing: the fund never trades at NAV itself)
-    NAV -0.2% ... -10% 50 bids, 40% of the cash (0.8% on each)
-    ... -20%           50 bids, 30% (0.6% on each)
-    ... -40%           100 bids, 20% (0.2% on each)
-    ... -50%           50 bids, 10% (0.2% on each)
+    max(NAV, average) +0.2%   new tokens, as many as holders approved, money to the vault
+    reference price            what the top rung bought is offered here
+    -0.5% ... -20%             40 core rungs, 80% of the fund's cash (2% on each)
+    -25% ... -50%              6 emergency rungs, 20% (3.3% on each)
 
-- Rung prices are computed from navPerToken() at the moment of a trade. When
-  NAV changes, the whole ladder and the issue price move; nobody re-quotes.
-- The split of the cash over the four zones is one function, _weight, and a
-  first setting: there is no trading data yet to calibrate it. Changing it
-  means a new deployment.
-- A trade reads and writes only the rungs it touches. The book remembers the
-  rung where the market stands (edge), so a small order costs the same gas
-  with 250 rungs as with 50 (about 186,000 for a market buy in the tests).
-  ladder() returns all 250 rungs for the dashboard and is a view call.
-- topUpReserve() places vault cash on the bids from the market downwards,
-  each rung up to its share of the target, until the fund's liquidity is 5%
-  of net assets again. Anyone can call it; it does nothing when the reserve
-  is at its target.
-- A rung that bought tokens offers them again 0.1% of NAV above its bid. A
-  round trip therefore leaves the fund 0.1% plus the fee twice, and the profit
-  stays on the rung as more cash to bid with.
-- Buyers get the cheapest offer first: holders' sell orders and the rungs'
-  resale offers, all below NAV +0.2%, and only then new tokens. Issuing above
-  NAV raises NAV per token; it never dilutes holders.
-- Holders place limit orders at any fixed price (limitBuy, limitSell, cancel).
-  A limit order first takes whatever the book offers at its price or better,
-  the rest waits in the book. The smallest resting order is 1 token. A sell
-  order above the issue price will not be reached while the fund issues below it.
-- Market orders are buy(usdcIn, minTokenOut, ids) and sell(tokenIn,
-  minUSDCOut, ids). ids are the resting orders to trade against, best price
-  first; the book takes the better price at every step, and a holder's order
-  goes first at the same price. quoteBuy and quoteSell return what a market
-  order would do.
-- marketPrice() is the middle between the ladder's best bid and the fund's
-  best offer. Holders' orders do not count, so posting an order cannot move it.
-
-Compared with the constant-product pool this replaces: an order of 1% of the
-fund moved the pool price by about 19%. Now a buy costs NAV +0.2% as long as
-approved tokens last,
-and a sale of 1% of the fund goes through 25 rungs and ends 5% below NAV
-(average price 2.6% below NAV) with the reserve at its 5% start; a sale of 2.6% of
-the fund ends 13% below NAV.
+- Rung prices are computed from the reference price at the moment of a trade
+  (NAV minus the age gap). When NAV changes, the whole ladder moves; nobody re-quotes.
+- Depositors' cash on a rung buys before the fund's. Their tokens accrue per share
+  and are collected with claimBidTokens; withdrawBid needs requestWithdraw one
+  voting period earlier.
+- The fund's own cash may pay out at most 25% between two marks; after that the
+  fund stops bidding until the next mark, and only depositors and limit orders buy.
+- A trade reads and writes only the rungs it touches; ladder() returns all 46 rungs
+  with the depositors' cash for the dashboard and is a view call.
+- topUpReserve() places vault cash on the bids from the market downwards, each rung
+  up to its share of the target, at most 2% of net assets per voting period.
+- Buyers get the cheapest offer first: holders' sell orders and the rungs' re-offers,
+  and only then new tokens.
+- Holders place limit orders at any fixed price (limitBuy, limitSell, cancel). The
+  smallest resting order is 1 token.
+- Market orders are buy(usdcIn, minTokenOut, ids) and sell(tokenIn, minUSDCOut, ids).
+  ids are the resting orders to trade against, best price first. quoteBuy and
+  quoteSell return what a market order would do; buyUpTo adds a price limit.
+- marketPrice() is the middle between the best bid (fund or depositors) and the
+  fund's best offer. Holders' orders do not count, so posting an order cannot move it.
+- contracts/hook/PermaLadderHook.sol routes Uniswap v4 swaps into the ladder (see test/v2).
 
 ## Vaults
 
@@ -202,11 +188,23 @@ the order book before trading.
   is too high lets holders sell to the fund's bids at too high a price; what is
   exposed there is the cash in the book. A valuation that is too low lets
   buyers have new tokens too cheaply; what is exposed there is the amount
-  holders approved and the book has not sold yet. An approval does not expire.
+  holders approved and the book has not sold yet. The outflow limit caps the first
+  case at 25% of the fund's bid cash per mark; the second is capped by 10% per vote,
+  20% per year and the lapse of an approval after a quarter year.
+- Holders cannot replace the GP, so the two GP powers over money are limited in
+  code (security audit, issue #1). deployCapital only queues a deployment: at most
+  25% of net assets, one at a time; executeDeployment sends it after one voting
+  period unless holders with more than a third of eligible supply lock tokens
+  against it (vetoDeployment, withdrawVeto afterwards); the GP can cancel it.
+  markInvestments and returnProceeds share a rolling limit: marks move the
+  portfolio value by at most 20% of net assets per voting period (returnProceeds
+  lowering the value by exactly the cash returned is not a mark), so a large
+  write-down or write-up shows over several periods. GPVesting.forfeit was removed:
+  without GP removal nothing called it.
 - With nothing approved and no holder selling, there is nothing to buy, and
   the market price shown is the ladder's top bid.
-- The issuance vote needs more than 50% of eligible supply, as the GP removal
-  does. With widely spread holders that is a high bar for a routine decision.
+- The issuance vote needs more than 50% of eligible supply, as the surplus votes
+  do. With widely spread holders that is a high bar for a routine decision.
 - Whoever sees a revaluation first can trade against orders that are still
   priced for the old NAV. For the ladder this is harmless (it moves in the same
   transaction); for holders' resting orders it is the usual risk of a limit
@@ -214,9 +212,11 @@ the order book before trading.
 - There is no matching engine. Two resting orders that cross are not matched
   until a taker trades against them, and a taker who names no orders trades
   with the ladder only.
-- The reserve is 5% of the fund spread over 50% of price. It slows a fall and
-  earns on every bounce; it cannot hold a price against sellers of more than
-  about 5% of the fund.
+- The fund's reserve is 5% of the fund spread over 50% of price, of which at most a
+  quarter goes out between two marks. It slows a fall; it cannot hold a price against
+  sellers of more than about 1-2% of the fund unless depositors add cash.
+- In a sell-off with the outflow limit used up, a vault's withdrawal is paid partly
+  in tokens (the vault already does this when the book has no bids).
 - A sale into the book right before the GP's buyback() can profit from it
   (MEV); the approved amount bounds the damage.
 - Dividends go to tokens in wallets only. Tokens resting in a sell order or

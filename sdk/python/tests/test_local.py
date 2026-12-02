@@ -31,9 +31,9 @@ alice, bob, dave, eve = key(1), key(2), key(4), key(5)  # alice and bob hold pBU
 
 # ---- reading
 assert [u["name"] for u in info.meta()["universe"]] == ["pBUY", "pGRO"]
-assert info.all_mids() == {"pBUY": "1"}, info.all_mids()  # pGRO is still in its sale
+assert info.all_mids() == {"pBUY": "0.9985"}, info.all_mids()  # middle of 0.995 and 1.002; pGRO is still in its sale
 book = info.l2_snapshot("pBUY", 5)
-assert book["levels"][0][0]["px"] == "0.998" and book["levels"][1][0] == {"px": "1.002", "sz": "500000", "n": 1, "fund": "500000"}
+assert book["levels"][0][0]["px"] == "0.995" and book["levels"][1][0] == {"px": "1.002", "sz": "100000", "n": 1, "fund": "100000"}, book
 st = info.user_state(alice.address)
 assert st["assetPositions"][0]["coin"] == "pBUY" and st["assetPositions"][0]["szi"] == "600000"
 ok("Info: meta, all_mids, l2_snapshot (ladder bids, approved issuance as the offer), user_state")
@@ -58,6 +58,19 @@ assert "filled" in r["response"]["data"]["statuses"][0]
 fills = info.user_fills(alice.address)
 assert fills[-1]["side"] == "A" and fills[-1]["sz"] == "300"
 ok("wallet mode: resting limit order, taker buy against it, modify, cancel, refused cancel reported, market sell, user_fills")
+
+# ---- the ladder is a liquidity pool anyone can add to
+lp = Exchange(eve, NET, info=info)
+good(lp.deposit_bid("pBUY", 45, 2_000 * ONE))
+assert info.bid_of("pBUY", 45, eve.address)["cash"] == "2000"
+assert info.raw_book("pBUY")["depositorCash"][45] == 2_000 * ONE
+good(Exchange(bob, NET, info=info).market_open("pBUY", False, 1000))  # the depositor's cash buys before the fund's
+due = float(info.bid_of("pBUY", 45, eve.address)["tokensDue"])
+assert 999 < due <= 1000, due
+good(lp.claim_bid_tokens("pBUY", 45))
+good(lp.request_withdraw_bid("pBUY", 45))
+assert lp.withdraw_bid("pBUY", 45)["status"] == "err"  # one voting period's notice
+ok("liquidity: deposit_bid on a rung, a sale fills the depositor before the fund, claim_bid_tokens, notice before withdraw_bid")
 
 # ---- pipelining: transactions go out without waiting for each other
 t0 = time.time()

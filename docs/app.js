@@ -38,11 +38,6 @@
       'function issueYes() view returns (uint256)',
       'function issuanceVoteActive() view returns (bool)',
       'function issueEscrow(uint256 id, address voter) view returns (uint256)',
-      'function proposalId() view returns (uint256)',
-      'function proposedGP() view returns (address)',
-      'function voteDeadline() view returns (uint256)',
-      'function yesVotes() view returns (uint256)',
-      'function escrowed(uint256 id, address voter) view returns (uint256)',
       'function vaultCash() view returns (uint256)',
       'function ownedLiquidity() view returns (uint256 tokens, uint256 cash)',
       'function netAssets() view returns (uint256)',
@@ -52,10 +47,19 @@
       'function premiumBps() view returns (int256)',
       'function feePerYear() view returns (uint256)',
       'function eligibleSupply() view returns (uint256)',
-      'function voteActive() view returns (bool)',
       'function buy(uint256 tokenAmount)',
       'function closeSale()',
       'function deployCapital(address to, uint256 amount, string memo)',
+      'function executeDeployment()',
+      'function cancelDeployment()',
+      'function vetoDeployment(uint256 tokenAmount)',
+      'function withdrawVeto(uint256 id)',
+      'function deployId() view returns (uint256)',
+      'function deployTo() view returns (address)',
+      'function deployAmount() view returns (uint256)',
+      'function deployReadyAt() view returns (uint256)',
+      'function deployVeto() view returns (uint256)',
+      'function vetoEscrow(uint256 id, address holder) view returns (uint256)',
       'function markInvestments(uint256 newValue, string memo)',
       'function returnProceeds(uint256 amount, uint256 newInvestedValue)',
       'function mintManagementFee()',
@@ -69,10 +73,6 @@
       'function voteIssuance(uint256 tokenAmount)',
       'function executeIssuance()',
       'function withdrawIssuanceVotes(uint256 id)',
-      'function proposeRemoveGP(address newGP)',
-      'function vote(uint256 tokenAmount)',
-      'function executeRemoveGP()',
-      'function withdrawVotes(uint256 id)',
       'event Purchased(address indexed investor, uint256 tokens)',
       'event SaleClosed(uint256 sold, uint256 liquidityTokens, uint256 liquidityUSDC)',
       'event CapitalDeployed(address indexed to, uint256 amount, string memo)',
@@ -87,13 +87,32 @@
       'event IssuanceProposed(uint256 indexed id, uint256 tokens, uint256 deadline)',
       'event IssuanceVoted(uint256 indexed id, address indexed voter, uint256 tokens)',
       'event IssuanceApproved(uint256 indexed id, uint256 tokens, uint256 approvedNow)',
-      'event RemovalProposed(uint256 indexed id, address indexed proposer, address newGP, uint256 deadline)',
-      'event Voted(uint256 indexed id, address indexed voter, uint256 tokens)',
-      'event GPRemoved(uint256 indexed id, address oldGP, address newGP, uint256 burnedUnvested)'
+      'function pendingGP() view returns (address)',
+      'function issuable() view returns (uint256)',
+      'function issuePrice() view returns (uint256)',
+      'function proposeGPKey(address next)',
+      'function acceptGPKey()',
+      'function mint(uint256 usdcIn, uint256 minTokensOut) returns (uint256 tokensOut, uint256 usdcSpent)',
+      'event Minted(address indexed buyer, uint256 tokens, uint256 usdc, uint256 price)',
+      'event GPKeyProposed(address indexed current, address indexed next)',
+      'event GPKeyChanged(address indexed oldKey, address indexed newKey)'
     ],
     book: [
       'function TAKER_FEE_BPS() view returns (uint256)',
-      'function ladder() view returns (uint256 nav, uint256[] bids, uint256[] asks, uint256[] tokens, uint256[] cash, uint256 at)',
+      'function ladder() view returns (uint256 ref, uint256[] bids, uint256[] tokens, uint256[] cash, uint256 at, uint256[] depositorCash)',
+      'function outflowLeft() view returns (uint256)',
+      'function ageBps() view returns (uint256)',
+      'function reofferTokens() view returns (uint256)',
+      'function retiredTokens() view returns (uint256)',
+      'function withdrawDelay() view returns (uint256)',
+      'function bidOf(uint256 i, address who) view returns (uint256 shares, uint256 cash, uint256 tokensDue, uint256 unlockAt)',
+      'function depositBid(uint256 i, uint256 amount) returns (uint256 shares)',
+      'function requestWithdraw(uint256 i)',
+      'function withdrawBid(uint256 i) returns (uint256 cashOut, uint256 tokensOut)',
+      'function claimBidTokens(uint256 i) returns (uint256 tokensOut)',
+      'event BidDeposited(uint256 indexed rung, address indexed who, uint256 usdc, uint256 shares)',
+      'event BidWithdrawn(uint256 indexed rung, address indexed who, uint256 usdc, uint256 tokens)',
+      'event BidTokensClaimed(uint256 indexed rung, address indexed who, uint256 tokens)',
       'function issuePrice() view returns (uint256)',
       'function openOrders() view returns (uint256[] ids, address[] makers, bool[] isBuy, uint256[] prices, uint256[] tokens)',
       'function quoteBuy(uint256 usdcIn, uint256[] ids) view returns (uint256 tokenOut, uint256 usdcSpent, uint256 priceAtEnd)',
@@ -262,7 +281,7 @@
       nav: o[5], price: o[6], premiumBps: o[7], netAssets: o[8]
     }))
     // Per fund: who manages it, whether it trades, and the state of its vote. Token symbols never change.
-    const LITE = ['gp', 'saleClosed', 'voteActive', 'proposalId', 'proposedGP', 'voteDeadline', 'yesVotes', 'eligibleSupply']
+    const LITE = ['gp', 'saleClosed', 'pendingGP', 'eligibleSupply']
     const lite = await Promise.all(funds.flatMap((f) => {
       const c = new E.Contract(f.fund, ABI.fund, p)
       return [...LITE.map((k) => c[k]()), state.sym[f.token] ? Promise.resolve(state.sym[f.token]) : new E.Contract(f.token, ABI.erc20, p).symbol()]
@@ -294,9 +313,9 @@
   }
 
   const FUND_KEYS = ['gp', 'saleClosed', 'sold', 'initialSupply', 'investedValue', 'feeTranchesMinted', 'lastFeeMint',
-    'surplus', 'buybackApproved', 'dividendApproved', 'dividendsUnclaimed', 'issueKind', 'freeCash', 'issuanceApproved', 'issueProposalId', 'issueProposed', 'issueDeadline', 'issueYes', 'issuanceVoteActive', 'proposalId', 'proposedGP', 'voteDeadline', 'yesVotes', 'vaultCash', 'netAssets',
+    'surplus', 'buybackApproved', 'dividendApproved', 'dividendsUnclaimed', 'issueKind', 'freeCash', 'issuanceApproved', 'issueProposalId', 'issueProposed', 'issueDeadline', 'issueYes', 'issuanceVoteActive', 'pendingGP', 'issuable', 'vaultCash', 'netAssets',
     'outstandingSupply', 'navPerToken', 'marketPrice', 'premiumBps', 'feePerYear',
-    'eligibleSupply', 'voteActive']
+    'eligibleSupply', 'deployId', 'deployTo', 'deployAmount', 'deployReadyAt', 'deployVeto']
 
   // Contracts deployed before the order book answer none of its calls: say so instead of a bare read error.
   const oldDeployment = (e) => {
@@ -313,7 +332,8 @@
       ...FUND_KEYS.map((k) => fund[k]()),
       fund.ownedLiquidity(), token.totalSupply(), token.symbol(),
       book.ladder().catch(oldDeployment), book.openOrders(), vesting.unvested(), vesting.claimable(), vesting.trancheCount(),
-      state.fee[f.book] ? Promise.resolve(state.fee[f.book]) : book.TAKER_FEE_BPS(), book.issuePrice()
+      state.fee[f.book] ? Promise.resolve(state.fee[f.book]) : book.TAKER_FEE_BPS(), fund.issuePrice(), book.outflowLeft(), book.ageBps(), book.retiredTokens(),
+      state.account ? Promise.all(Array.from({ length: 46 }, (_, i) => book.bidOf(i, state.account))) : null
     ])
     const d = {}
     FUND_KEYS.forEach((k, i) => { d[k] = res[i] })
@@ -321,7 +341,10 @@
     d.polTokens = res[n][0]; d.polCash = res[n][1]
     d.totalSupply = res[n + 1]; d.symbol = res[n + 2]
     const l = res[n + 3], o = res[n + 4]
-    d.lad = { prices: [...l[1]], asks: [...l[2]], tokens: [...l[3]], cash: [...l[4]], edge: Number(l[5]), issue: res[n + 9], issuable: d.issuanceApproved }
+    d.lad = bookLadder(l, res[n + 9], d.issuable, res[n + 10])
+    d.ageBps = res[n + 11]; d.retired = res[n + 12]
+    // the connected wallet's deposits on the rungs: [rung, shares, cash, tokens to collect, unlock time]
+    d.myBids = res[n + 13] ? res[n + 13].map((b, i) => ({ i, shares: b[0], cash: b[1], due: b[2], unlock: Number(b[3]) })).filter((b) => b.shares > 0n || b.due > 0n) : []
     d.orders = [...o[0]].map((id, k) => ({ id, maker: o[1][k], isBuy: o[2][k], price: o[3][k], tokens: o[4][k] }))
     d.unvested = res[n + 5]; d.claimable = res[n + 6]; d.tranches = res[n + 7]
     BOOK_FEE_BPS = state.fee[f.book] = res[n + 8]
@@ -332,11 +355,11 @@
     if (!state.account) return null
     const me = state.account
     const res = await Promise.all([new E.Contract(CFG.usdc, ABI.erc20, p).balanceOf(me),
-      ...funds.flatMap((f) => [new E.Contract(f.token, ABI.erc20, p).balanceOf(me), new E.Contract(f.fund, ABI.fund, p).escrowed(f.proposalId, me)])])
-    const by = funds.map((f, i) => ({ token: res[1 + i * 2], escrowed: res[2 + i * 2], isGP: f.gp.toLowerCase() === me.toLowerCase() }))
+      ...funds.map((f) => new E.Contract(f.token, ABI.erc20, p).balanceOf(me))])
+    const by = funds.map((f, i) => ({ token: res[1 + i], escrowed: 0n, isGP: f.gp.toLowerCase() === me.toLowerCase() }))
     const fc = new E.Contract(funds[idx].fund, ABI.fund, p)
-    const [issueLocked, dividend] = await Promise.all([d.issueProposalId > 0n ? fc.issueEscrow(d.issueProposalId, me) : 0n, fc.dividendOf(me)])
-    return { dividend, usdc: res[0], token: by[idx].token, escrowed: by[idx].escrowed, issueLocked, isGP: d.gp.toLowerCase() === me.toLowerCase(), by }
+    const [issueLocked, dividend, vetoLocked] = await Promise.all([d.issueProposalId > 0n ? fc.issueEscrow(d.issueProposalId, me) : 0n, fc.dividendOf(me), d.deployId > 0n ? fc.vetoEscrow(d.deployId, me) : 0n])
+    return { dividend, usdc: res[0], token: by[idx].token, escrowed: by[idx].escrowed, issueLocked, vetoLocked, isGP: d.gp.toLowerCase() === me.toLowerCase(), by }
   }
 
   // Event history of one sub-fund, read in block chunks and kept in memory.
@@ -591,7 +614,7 @@
         '<li><b>Primary sale.</b> Investors buy new tokens from the fund at a fixed $1.00. The money goes into the vault.</li>' +
         '<li><b>Close.</b> The GP closes the sale, or it sells out. 5% of the sale cash becomes fund-owned liquidity' +
         (d.sold > 0n ? ': at today\'s level ' + amt(pol) + ' mUSDC of bids below NAV.' : '.') + '</li>' +
-        '<li><b>Market.</b> The order book opens around $1.00: the fund bids in 0.2% steps from NAV down to NAV −50% and, in the amount holders approve, issues new tokens just above it; holders add limit orders. Candles from on-chain trades and the NAV line appear here.</li></ol></div>'
+        '<li><b>Market.</b> The order book opens around $1.00: the fund bids on 46 rungs from NAV −0.5% down to NAV −50%, anyone can add cash to a rung, and in the amount holders approve the fund issues new tokens just above NAV; holders add limit orders. Candles from on-chain trades and the NAV line appear here.</li></ol></div>'
       return
     }
     if (!cd) { PUT('chartBox').h = '<p class="note">Loading price history…</p>'; return }
@@ -677,7 +700,7 @@
     const levels = (bid) => {
       const by = new Map()
       const add = (price, q, own) => { const k = price.toString(), r = by.get(k) || { price, q: 0n, fund: false, own: false }; r.q += q; if (own === null) r.fund = true; else if (own) r.own = true; by.set(k, r) }
-      d.lad.prices.forEach((bp, i) => { const price = bid ? bp : d.lad.asks[i], q = bid ? bidSize(d.lad.cash[i], bp) : d.lad.tokens[i]; if (q > 0n && price > 0n) add(price, q, null) })
+      d.lad.prices.forEach((bp, i) => { const price = bid ? bp : d.lad.asks[i], q = bid ? bidSize(d.lad.cash[i] + d.lad.ext[i], bp) : d.lad.tokens[i]; if (q > 0n && price > 0n) add(price, q, null) })
       for (const o of d.orders) if (o.isBuy === bid && o.tokens > 0n && (bid || o.price <= d.lad.issue)) add(o.price, o.tokens, o.maker.toLowerCase() === mine)
       const rows = [...by.values()].sort((x, y) => (x.price === y.price ? 0 : (x.price < y.price) === bid ? 1 : -1)).slice(0, 8)
       let cum = 0
@@ -696,8 +719,9 @@
       (issueRow || asks.length ? issueRow + asks.slice().reverse().map((r) => row(r, 'ask')).join('') : '<div class="bempty">No offers: holders have approved no new tokens</div>') + '</div>' +
       '<div class="bspread"><span>Market</span><span>' + P0.toFixed(4) + '</span><span>' +
       '</span><span class="bnav">NAV ' + nav.toFixed(4) + '</span></div>' +
-      '<div class="bbids">' + (bidHtml || '<div class="bempty">No bids: the ladder\'s cash is used up</div>') + '</div><p class="bfoot">Unmarked rows are the fund\'s own ladder: its cash in 0.2% steps from NAV down to NAV −50%, moving with NAV and not withdrawable. What a rung bought it offers again 0.1% higher. ' +
-      'Above NAV the fund issues new tokens at NAV +0.2%, as many as holders approved by vote; the money goes into the vault. Marked rows are holders\' limit orders. Taking costs ' + feeText() + ', resting orders pay nothing.</p>'
+      '<div class="bbids">' + (bidHtml || '<div class="bempty">No bids: the ladder\'s cash is used up</div>') + '</div><p class="bfoot">Unmarked rows are the ladder, the fund\'s liquidity pool: 46 rungs below the reference price (NAV' + (d.ageBps > 0n ? ' −' + (Number(d.ageBps) / 100).toFixed(2) + '% because the last valuation is getting old' : '') + '), 40 in 0.5% steps to −20% and 6 emergency rungs to −50%. ' +
+      'Anyone can add cash to a rung (Portfolio → Provide liquidity); depositors\' cash buys before the fund\'s. The fund pays out at most ' + amt(d.lad.capLeft) + ' mUSDC more of its own bid cash before the next valuation. What a fund rung buys, 75% is offered again one step higher and 25% is kept. ' +
+      'New tokens are issued at max(NAV, market average) +0.2%, only as many as holders approved. Marked rows are holders\' limit orders. Taking costs ' + feeText() + ', resting orders pay nothing.</p>'
   }
 
   function renderBottom() {
@@ -787,12 +811,13 @@
   const voteWhat = (d) => amt(d.issueProposed) + (Number(d.issueKind) === 1 ? ' mUSDC from the surplus for a buyback' : Number(d.issueKind) === 2 ? ' mUSDC from the surplus as a dividend' : ' new ' + d.symbol)
   const RULES = [
     { k: 'sale', t: 'Primary sale', p: 'Fixed $1.00 per token, hard cap of 9,500,000 tokens.', act: 'close' },
-    { k: 'pol', t: 'Fund-owned liquidity', p: '5% of the sale cash goes into the order book as bids in 0.2% steps from NAV down to NAV −50% (40% of it down to −10%, 30% to −20%, 20% to −40%, 10% below); a rung resells what it bought 0.1% higher. The fund cannot withdraw it. Anyone can top it up to 5% of net assets from the vault.', act: 'topup' },
+    { k: 'pol', t: 'The ladder: the fund\'s liquidity pool', p: '5% of the sale cash goes into the order book as bids on 46 rungs below the reference price: 80% on 40 rungs in 0.5% steps to −20%, 20% on 6 emergency rungs to −50%. Anyone can add cash to any rung and is filled before the fund. Between two valuations the fund pays out at most 25% of its bid cash, and the reference price falls 0.5% per month since the last valuation (at most 5%). Of what a fund rung buys, 75% is offered one step higher and 25% kept. The fund cannot withdraw its cash; anyone can top it up by at most 2% of net assets per voting period.', act: 'topup' },
     { k: 'buyback', t: 'Surplus pot: buyback and dividend', p: 'Trading fees and what the ladder earns collect in a pot apart from the money the GP invests. It pays for buybacks (only below NAV, tokens are burned) and dividends (mUSDC per token in a wallet). Both need a proposal by the GP and a yes from more than 50% of eligible supply.', act: 'sweep' },
-    { k: 'followon', t: 'New issuance', p: 'New tokens only in the amount holders approved by vote, only through the open order book, only at NAV +0.2%. No placement with chosen buyers, and new money never dilutes holders.' },
+    { k: 'followon', t: 'New issuance', p: 'New tokens only in the amount holders approved by vote, at most 10% of eligible supply per vote and 20% per year, at max(NAV, market average) +0.2%, never below NAV. An approval lapses after a quarter year and pauses for a day after each valuation. Sold in the order book or minted directly, but not while the fund still offers cheaper tokens it bought back.' },
     { k: 'fee', t: 'Management fee', p: '2% of initial supply per year, paid in new tokens. Ten tranches at most, each locked for one year.', act: 'fee' },
-    { k: 'gov', t: 'GP removal', p: 'More than 50% of eligible supply replaces the GP. Unvested fee tokens are burned.' },
-    { k: 'trust', t: 'Trust assumption', p: 'The value of off-chain investments is reported by the GP. It is the one input that is not verified on-chain.' }
+    { k: 'gov', t: 'Manager', p: 'The GP manages the fund for good; holders cannot replace him (decision of 2 Dec 2026). He can move his role to a new wallet in two steps: propose, then accept from the new wallet.' },
+    { k: 'deploy', t: 'Capital deployment', p: 'The GP announces each investment first: at most 25% of net assets, one at a time. The cash leaves after one voting period; holders with more than a third of eligible supply can veto it in that time and get their tokens back afterwards (security audit, issue #1).' },
+    { k: 'trust', t: 'Trust assumption', p: 'The value of off-chain investments is reported by the GP. It is the one input that is not verified on-chain. Valuations move it by at most 20% of net assets per voting period, so a large write-down or write-up shows over several periods (security audit, issue #1).' }
   ]
   function ruleStatus(k) {
     const d = state.detail, t = now(), s = esc(d.symbol)
@@ -804,9 +829,11 @@
     }
     if (k === 'pol') {
       if (!d.saleClosed) return ['idle', 'Created when the sale closes']
-      const gap = reserveGap(d), have = d.polCash + (d.polTokens * d.navPerToken) / U6
-      return [gap > 0n ? 'off' : 'ok', '<span class="num">' + amt(d.polCash) + '</span> mUSDC + <span class="num">' + amt(d.polTokens) + '</span> ' + s + ' on the ladder = ' +
-        (d.netAssets > 0n ? (Number((have * 10000n) / d.netAssets) / 100).toFixed(2) : '0') + '% of net assets' + (gap > 0n ? ' · <span class="num">' + amt(gap) + '</span> mUSDC short of 5%' : '')]
+      const gap = reserveGap(d), ext = d.lad.ext.reduce((a, b) => a + b, 0n)
+      return [gap > 0n ? 'off' : 'ok', 'Fund: <span class="num">' + amt(d.polCash) + '</span> mUSDC bid cash = ' + (d.netAssets > 0n ? (Number((d.polCash * 10000n) / d.netAssets) / 100).toFixed(2) : '0') + '% of net assets' +
+        (gap > 0n ? ' · <span class="num">' + amt(gap) + '</span> mUSDC short of 5%' : '') + ' · <span class="num">' + amt(d.polTokens) + '</span> ' + s + ' bought (' + amt(d.retired) + ' kept)' +
+        '<br>Depositors: <span class="num">' + amt(ext) + '</span> mUSDC · fund cash that may still go out before the next valuation: <span class="num">' + amt(d.lad.capLeft) + '</span>' +
+        (d.ageBps > 0n ? ' · reference price ' + (Number(d.ageBps) / 100).toFixed(2) + '% below NAV (valuation getting old)' : '')]
     }
     if (k === 'buyback') {
       if (!d.saleClosed) return ['idle', 'Opens with the market']
@@ -817,8 +844,9 @@
       if (!d.saleClosed) return ['idle', 'Possible after the sale closes']
       const price = ' at <span class="num">' + usd(d.lad.issue) + '</span>'
       if (d.issuanceVoteActive) return ['off', '<span class="pill live">vote running</span> on ' + esc(voteWhat(d)) + ': ' + (Number((d.issueYes * 10000n) / (d.eligibleSupply || 1n)) / 100).toFixed(1) + '% of eligible supply says yes, ' + dur(Math.max(0, Number(d.issueDeadline) - t)) + ' left']
-      return d.issuanceApproved > 0n ? ['ok', '<span class="pill live">approved</span> <span class="num">' + amt(d.issuanceApproved) + '</span> ' + s + ' on offer in the order book' + price]
-        : ['ok', 'Nothing approved: no new tokens can be issued · the price would be' + price]
+      if (d.issuanceApproved === 0n) return ['ok', 'Nothing approved: no new tokens can be issued · the price would be' + price]
+      return d.issuable > 0n ? ['ok', '<span class="pill live">approved</span> <span class="num">' + amt(d.issuable) + '</span> ' + s + ' can be issued now' + price]
+        : ['off', '<span class="num">' + amt(d.issuanceApproved) + '</span> ' + s + ' approved but paused: the approval lapsed, a valuation was made less than a day ago, or the yearly limit of 20% is used up']
     }
     if (k === 'fee') {
       if (!d.saleClosed) return ['idle', 'Starts when the sale closes']
@@ -829,11 +857,12 @@
         '<br>Locked in vesting: <span class="num">' + amt(d.unvested) + '</span> · claimable by GP: <span class="num">' + amt(d.claimable) + '</span> · demo year: ' + dur(state.year)]
     }
     if (k === 'gov') {
-      if (!d.voteActive) return ['ok', 'GP ' + link(d.gp) + ' · no vote running · voting period ' + dur(state.voting)]
-      const share = d.eligibleSupply > 0n ? Number((d.yesVotes * 10000n) / d.eligibleSupply) / 100 : 0
-      return ['off', '<span class="pill live">vote #' + d.proposalId + '</span> replace GP with ' + link(d.proposedGP) +
-        '<br>Yes: <span class="num">' + amt(d.yesVotes) + '</span> of <span class="num">' + amt(d.eligibleSupply) + '</span> eligible (' + share.toFixed(1) + '%) · closes in ' + dur(Number(d.voteDeadline) - t) +
-        '<div class="meter"><i style="width:' + Math.min(100, share) + '%"></i><b style="left:50%"></b></div>']
+      return /^0x0+$/.test(d.pendingGP) ? ['ok', 'GP ' + link(d.gp)] : ['off', 'GP ' + link(d.gp) + ' · <span class="pill live">key change</span> to ' + link(d.pendingGP) + ' waits for acceptance from the new wallet']
+    }
+    if (k === 'deploy') {
+      if (d.deployAmount === 0n) return ['ok', 'Nothing queued · limit ' + amt((d.netAssets * 2500n) / 10000n) + ' mUSDC per deployment · waiting period ' + dur(state.voting)]
+      const left = Number(d.deployReadyAt) - t, share = d.eligibleSupply > 0n ? Number((d.deployVeto * 10000n) / d.eligibleSupply) / 100 : 0
+      return ['off', '<span class="pill live">queued</span> <span class="num">' + amt(d.deployAmount) + '</span> mUSDC to ' + link(d.deployTo) + ' · veto ' + share.toFixed(1) + '% of eligible supply (more than 33.3% blocks) · ' + (left > 0 ? dur(left) + ' left' : 'ready to send')]
     }
     const share = d.netAssets > 0n ? Number((d.investedValue * 10000n) / d.netAssets) / 100 : 0
     return d.investedValue > 0n ? ['off', '<span class="pill warn">GP-reported</span> <span class="num">' + amt(d.investedValue) + '</span> mUSDC = ' + share.toFixed(1) + '% of net assets']
@@ -868,9 +897,12 @@
       case 'IssuanceVoted': return short(a[1]) + ' locked ' + amt(a[2]) + ' ' + s + ' as yes votes for the issuance'
       case 'IssuanceApproved': return 'Holders approved ' + amt(a[1]) + ' new ' + s + '; ' + amt(a[2]) + ' can now be issued in the order book'
       case 'Issued': return 'Issued ' + amt(a[1]) + ' new ' + s + ' to ' + short(a[0]) + ' in the order book for ' + amt(a[2]) + ' mUSDC'
-      case 'RemovalProposed': return 'Vote #' + a[0] + ': ' + short(a[1]) + ' proposed ' + short(a[2]) + ' as new GP'
-      case 'Voted': return short(a[1]) + ' locked ' + amt(a[2]) + ' ' + s + ' as yes votes'
-      case 'GPRemoved': return 'GP replaced: ' + short(a[1]) + ' → ' + short(a[2]) + '; ' + amt(a[3]) + ' unvested fee tokens burned'
+      case 'GPKeyProposed': return 'GP ' + short(a[0]) + ' proposed to move the role to ' + short(a[1])
+      case 'GPKeyChanged': return 'GP role moved: ' + short(a[0]) + ' → ' + short(a[1])
+      case 'Minted': return short(a[0]) + ' minted ' + amt(a[1]) + ' new ' + s + ' from the fund for ' + amt(a[2]) + ' mUSDC at ' + usd(a[3])
+      case 'BidDeposited': return short(a[1]) + ' added ' + amt(a[2]) + ' mUSDC of liquidity on rung ' + a[0]
+      case 'BidWithdrawn': return short(a[1]) + ' took ' + amt(a[2]) + ' mUSDC and ' + amt(a[3]) + ' ' + s + ' off rung ' + a[0]
+      case 'BidTokensClaimed': return short(a[1]) + ' collected ' + amt(a[2]) + ' ' + s + ' bought by their bid on rung ' + a[0]
       case 'Trade': return a[1]
         ? 'Market: ' + short(a[0]) + ' bought ' + amt(a[3]) + ' ' + s + ' for ' + amt(a[2]) + ' mUSDC, price now ' + usd(a[4])
         : 'Market: ' + short(a[0]) + ' sold ' + amt(a[2]) + ' ' + s + ' for ' + amt(a[3]) + ' mUSDC, price now ' + usd(a[4])
@@ -1083,7 +1115,7 @@
       { side: 'buy', offsetPct: -3, sizeMode: 'pctCash', size: 25, when: 'always', whenPct: 0 },
       { side: 'buy', offsetPct: -6, sizeMode: 'pctCash', size: 25, when: 'always', whenPct: 0 },
       { side: 'sell', offsetPct: -0.5, sizeMode: 'pctPosition', size: 100, when: 'always', whenPct: 0 }] },
-    maker: { label: 'Market maker', hint: 'A bid and an offer close around NAV, inside the fund\'s own 0.2% steps. Post-only: it never takes.', postOnly: true, maxInvestedPct: 50, requotePct: 0.02, intervalSec: 10, rules: [
+    maker: { label: 'Market maker', hint: 'A bid and an offer close around NAV, inside the fund\'s own 0.5% steps. Post-only: it never takes.', postOnly: true, maxInvestedPct: 50, requotePct: 0.02, intervalSec: 10, rules: [
       { side: 'buy', offsetPct: -0.05, sizeMode: 'tokens', size: 250, when: 'always', whenPct: 0 },
       { side: 'sell', offsetPct: 0.05, sizeMode: 'tokens', size: 250, when: 'always', whenPct: 0 }] },
     grid: { label: 'Grid', hint: 'Three bids below NAV and three offers above, 0.5% apart. Post-only.', postOnly: true, maxInvestedPct: 60, requotePct: 0.1, intervalSec: 20, rules: [
@@ -1132,14 +1164,15 @@
     return read(async (p) => {
       const fund = new E.Contract(f.fund, ABI.fund, p), vc = new E.Contract(v.addr, ABI.vault, p), book = new E.Contract(f.book, ABI.book, p)
       const [nav, mid, cash, tokens, vo, bo, lad, issue, issuable] = await Promise.all([fund.navPerToken(), fund.marketPrice(), vc.cashTotal(), vc.tokensTotal(idx), vc.openOrders(), book.openOrders(),
-        book.ladder(), book.issuePrice(), fund.issuanceApproved()])
+        book.ladder(), fund.issuePrice(), fund.issuable()])
       const orders = [...vo[0]].map((x, k) => ({ fund: Number(x), oid: vo[1][k], isBuy: vo[2][k], px: vo[3][k], sz: vo[4][k] })).filter((o) => o.fund === idx && o.sz > 0n)
       const all = [...bo[0]].map((id, k) => ({ id, maker: bo[1][k], isBuy: bo[2][k], price: bo[3][k], tokens: bo[4][k] }))
       // best prices of everyone else: the fund's ladder, approved new tokens, other makers' orders
       let bestBid = 0n, bestAsk = issuable > 0n ? issue : 0n
-      for (let i = 0; i < lad[1].length; i++) {
-        if (lad[4][i] > 0n && lad[1][i] > bestBid) bestBid = lad[1][i]
-        if (lad[3][i] > 0n && (bestAsk === 0n || lad[2][i] < bestAsk)) bestAsk = lad[2][i]
+      const L = bookLadder(lad, issue, issuable, null)
+      for (let i = 0; i < L.prices.length; i++) {
+        if (bidSize(L.cash[i] + L.ext[i], L.prices[i]) > 0n && L.prices[i] > bestBid) bestBid = L.prices[i]
+        if (L.tokens[i] > 0n && (bestAsk === 0n || L.asks[i] < bestAsk)) bestAsk = L.asks[i]
       }
       for (const o of all) {
         if (o.tokens === 0n || o.maker.toLowerCase() === v.addr.toLowerCase()) continue
@@ -1287,16 +1320,19 @@
   function renderGovern() {
     const d = state.detail, f = cur(), t = now()
     let h = '<section class="sec"><h2>Open decisions</h2>', n = 0
-    state.funds.forEach((x, i) => {
-      if (!x.voteActive) return
+    if (d && d.issuanceVoteActive) {
       n++
-      const share = x.eligibleSupply > 0n ? Number((x.yesVotes * 10000n) / x.eligibleSupply) / 100 : 0
-      h += '<div class="card' + (i === state.selected ? ' hi' : '') + '"><div class="sechead"><h3>' + esc(x.symbol) + ': replace the GP with ' + esc(short(x.proposedGP)) + '</h3><span class="pill live">vote #' + x.proposalId + '</span></div>' +
-        '<dl class="kv"><dt>Current GP</dt><dd>' + link(x.gp) + '</dd><dt>Yes votes</dt><dd>' + amt(x.yesVotes) + ' of ' + amt(x.eligibleSupply) + ' eligible (' + share.toFixed(1) + '%)</dd><dt>Closes in</dt><dd>' + dur(Number(x.voteDeadline) - t) + '</dd></dl>' +
-        '<div class="meter"><i style="width:' + Math.min(100, share) + '%"></i><b style="left:50%"></b></div><p class="note">The marker is the threshold: more than 50% of eligible supply. ' +
-        (i === state.selected ? 'Vote and execute below.' : '<button class="tlink" data-fund="' + i + '">Select this fund to vote</button>') + '</p></div>'
+      const share = d.eligibleSupply > 0n ? Number((d.issueYes * 10000n) / d.eligibleSupply) / 100 : 0
+      h += '<div class="card hi"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': ' + esc(voteWhat(d)) + '</h3><span class="pill live">vote #' + d.issueProposalId + '</span></div>' +
+        '<dl class="kv"><dt>Yes votes</dt><dd>' + amt(d.issueYes) + ' of ' + amt(d.eligibleSupply) + ' eligible (' + share.toFixed(1) + '%)</dd><dt>Closes in</dt><dd>' + dur(Math.max(0, Number(d.issueDeadline) - t)) + '</dd></dl>' +
+        '<div class="meter"><i style="width:' + Math.min(100, share) + '%"></i><b style="left:50%"></b></div><p class="note">The marker is the threshold: more than 50% of eligible supply. Vote and approve below.</p></div>'
+    }
+    state.funds.forEach((x, i) => {
+      if (/^0x0+$/.test(x.pendingGP || '0x0')) return
+      n++
+      h += '<div class="card"><div class="sechead"><h3>' + esc(x.symbol) + ': GP key change</h3><span class="pill live">pending</span></div><p class="note">' + link(x.gp) + ' proposed to move the GP role to ' + link(x.pendingGP) + '. It takes effect when that wallet accepts.</p></div>'
     })
-    if (!n) h += '<p class="note">Nothing is waiting. A vote appears here as soon as a token holder proposes a new GP.</p>'
+    if (!n) h += '<p class="note">Nothing is waiting. A holder vote appears here when the GP asks for new tokens, a buyback or a dividend.</p>'
     h += '</section>'
     PUT('gov').h = h
 
@@ -1306,10 +1342,10 @@
       (marks.length ? '<div class="list">' + marks.slice(-8).reverse().map((e) => '<div class="row"><span class="grow"><span class="t">' + esc(e.args[2] || 'Revaluation') + '</span><br><span class="d num">' + amt(e.args[0]) + ' → ' + amt(e.args[1]) +
         (e.args[0] > 0n ? ' (' + pcs(num(e.args[1]) / num(e.args[0]) - 1) + ')' : '') + '</span><br><span class="d">' + esc(sc.ts[e.block] !== undefined ? clock(sc.ts[e.block], true) : 'block ' + e.block) + ' · reported by the GP</span></span></div>').join('') + '</div>'
         : '<p class="note">The GP has not reported a valuation for this fund yet.</p>') +
-      '<p class="dq">In this prototype a valuation takes effect at once and cannot be disputed. The only check on the GP is removal by vote.</p></section>' +
+      '<p class="dq">In this version a valuation takes effect at once and cannot be disputed, and holders cannot replace the GP. What protects holders is the code: the outflow limit of the ladder, the age gap of the reference price, issuance never below NAV, and votes on issuance and the surplus.</p></section>' +
       '<section class="sec"><div class="sechead"><h2>Managers</h2><small>one GP per sub-fund</small></div><div class="list">' +
       state.funds.map((x, i) => '<div class="row">' + badge(i) + '<span class="grow"><span class="t">' + esc(x.name) + '</span><br><span class="d">GP ' + link(x.gp) + '</span></span><span class="r"><span class="d">' +
-        (x.voteActive ? '<span class="pill live">vote running</span>' : x.saleClosed ? 'no vote' : 'sale open') + '</span></span></div>').join('') + '</div></section>'
+        (!/^0x0+$/.test(x.pendingGP || '0x0') ? '<span class="pill live">key change</span>' : x.saleClosed ? 'trading' : 'sale open') + '</span></span></div>').join('') + '</div></section>'
     PUT('gov2').h = g
     PUT('gpHint').h = d ? (state.me && state.me.isGP ? '<span class="pill warn">you are the GP</span>' : 'GP is ' + link(d.gp)) : ''
   }
@@ -1637,22 +1673,33 @@
   // >>> book maths
   // The same walk and the same rounding as OrderBook._match, so a preview shows what the contract will do.
   let BOOK_FEE_BPS = 7n // replaced by the contract's TAKER_FEE_BPS when a fund is loaded
+  const BOOK_REOFFER_BPS = 7500n // 75% of what the fund's rungs buy goes back on offer, 25% is kept
   const bookFee = (cash) => (cash * BOOK_FEE_BPS + 9999n) / 10000n
   const BOOK_NO_CAP = (1n << 128n) - 1n
   const bidSize = (cash, price) => { if (price === 0n) return 0n; const s = (cash * U6) / price; return (s * price) / U6 === 0n ? 0n : s }
-  // lad: per rung below NAV its bid price (prices), its ask price (asks), tokens and cash; edge: the rung where bids
-  // and offers meet, where the contract starts reading; issue: the price of new tokens; issuable: how many are approved.
+  // lad: ref = the reference price (NAV minus the age gap); per rung its bid (prices), what it asks for the fund's
+  // tokens there (asks: the next rung's bid, the top rung the reference price), the fund's tokens and cash, and
+  // the depositors' cash (ext), which is used before the fund's; edge: where bids and offers meet; issue and
+  // issuable: price and amount of new tokens on offer; capLeft: fund bid cash still allowed out before the next mark.
   // orders: open orders of the other side, best price first.
   function bookMatch(buying, maxTokens, maxCash, limit, lad, orders) {
-    const n = lad.prices.length, tok = lad.tokens.slice(), cash = lad.cash.slice()
-    const m = { tokens: 0n, cash: 0n, last: 0n, issued: 0n, fills: [] }
+    const n = lad.prices.length, tok = lad.tokens.slice(), cash = lad.cash.slice(), ext = (lad.ext || lad.cash.map(() => 0n)).slice()
+    const m = { tokens: 0n, cash: 0n, last: 0n, issued: 0n, retired: 0n, fundOut: 0n, fills: [] }
     let i = buying ? lad.edge : lad.edge + 1, j = 0, lo = n
+    let cap = buying ? 0n : (lad.capLeft == null ? BOOK_NO_CAP : lad.capLeft)
     const read = new Set(), see = (k) => { read.add(k); if (k < lo) lo = k; return k } // the rungs the contract would read
     while (m.tokens < maxTokens) {
       let rp = 0n, ra = 0n
-      if (buying) { for (; i < n; i++) if (tok[see(i)] > 0n && lad.asks[i] > 0n) { rp = lad.asks[i]; ra = tok[i]; break }
-        if (ra === 0n && lad.issue > 0n && lad.issuable > m.issued) { rp = lad.issue; ra = lad.issuable - m.issued } } // nothing left on the ladder: approved new issuance
-      else { for (; i > 0; i--) { const a = bidSize(cash[see(i - 1)], lad.prices[i - 1]); if (a > 0n) { rp = lad.prices[i - 1]; ra = a; break } } }
+      if (buying) {
+        for (; i < n; i++) if (tok[see(i)] > 0n && lad.asks[i] > 0n) { rp = lad.asks[i]; ra = tok[i]; break }
+        if (ra === 0n && lad.issue > 0n && lad.issuable > m.issued) { rp = lad.issue; ra = lad.issuable - m.issued } // nothing left on the ladder: approved new tokens
+      } else {
+        for (; i > 0; i--) {
+          const f = cash[see(i - 1)] > cap ? cap : cash[i - 1], a = bidSize(ext[i - 1] + f, lad.prices[i - 1])
+          if (a > 0n) { rp = lad.prices[i - 1]; ra = a; break }
+          if (f < cash[i - 1]) cap = 0n // the outflow limit stopped the fund here: it does not bid further down
+        }
+      }
       let op = 0n, oa = 0n
       for (; j < orders.length; j++) { const o = orders[j]; if (o.tokens > 0n && (buying || (o.tokens * o.price) / U6 > 0n)) { op = o.price; oa = o.tokens; break } }
       if (ra === 0n && oa === 0n) break
@@ -1667,14 +1714,22 @@
       if (useOrder) { m.fills.push({ id: orders[j].id, q }); j++ }
       else if (buying && i === n) m.issued += q
       else if (buying) { tok[i] -= q; cash[i] += c }
-      else { cash[i - 1] -= c; tok[i - 1] += q }
+      else {
+        // a sale into rung r: depositors' cash first, then the fund's, which re-offers 75% of what it buys
+        const r = i - 1, extUsed = c < ext[r] ? c : ext[r], fundUsed = c - extUsed
+        const extTok = fundUsed === 0n ? q : (q * extUsed) / c, fundTok = q - extTok, back = (fundTok * BOOK_REOFFER_BPS) / 10000n
+        ext[r] -= extUsed; cash[r] -= fundUsed; tok[r] += back
+        m.retired += fundTok - back; m.fundOut += fundUsed; cap -= fundUsed
+      }
     }
+    // a depositors' round left with less than 1 mUSDC closes; the rest joins the fund's bid (OrderBook._writeLadder)
+    for (const k of read) if (ext[k] !== (lad.ext ? lad.ext[k] : 0n) && ext[k] < U6) { cash[k] += ext[k]; ext[k] = 0n }
     // the lowest rung that holds tokens after the trade, found the way the contract finds it
     let e = buying || lo > lad.edge ? lad.edge : lo
     while (e < n && read.has(e) && tok[e] === 0n) e++
     if (e >= n) e = n - 1; else if (!buying && !read.has(e)) e = lad.edge
     m.fee = bookFee(m.cash)
-    m.ladder = { prices: lad.prices, asks: lad.asks, tokens: tok, cash, edge: e, issue: lad.issue, issuable: lad.issuable - m.issued }
+    m.ladder = Object.assign({}, lad, { tokens: tok, cash, ext, edge: e, issuable: lad.issuable - m.issued, capLeft: lad.capLeft == null ? null : (buying ? lad.capLeft : lad.capLeft - m.fundOut) })
     return m
   }
   const bookBuy = (usdcIn, lad, orders) => bookMatch(true, BOOK_NO_CAP, (usdcIn * 10000n) / (10000n + BOOK_FEE_BPS), (1n << 256n) - 1n, lad, orders)
@@ -1682,11 +1737,17 @@
   // Open orders a taker would name: the other side, best price first, at most `max`.
   const bookHints = (buying, open, limit, max) => open.filter((o) => o.isBuy !== buying && o.tokens > 0n && (limit == null || (buying ? o.price <= limit : o.price >= limit)))
     .sort((a, b) => (a.price === b.price ? (a.id < b.id ? -1 : 1) : (buying ? (a.price < b.price ? -1 : 1) : (a.price > b.price ? -1 : 1)))).slice(0, max || 40)
+  // The ladder as the contract returns it (ref, bids, tokens, cash, at, depositorCash), with each rung's ask added.
+  function bookLadder(l, issue, issuable, capLeft) {
+    const prices = [...l[1]], n = prices.length
+    return { ref: l[0], prices, asks: prices.map((p, i) => (i + 1 < n ? prices[i + 1] : l[0])), tokens: [...l[2]], cash: [...l[3]], edge: Number(l[4]), ext: [...l[5]], issue, issuable, capLeft }
+  }
   // The ladder's own price, as OrderBook.spotPrice() computes it.
   function bookSpot(lad) {
     let ask = 0n, bid = 0n
+    const ext = lad.ext || lad.cash.map(() => 0n)
     if (lad.tokens[lad.edge] > 0n) ask = lad.asks[lad.edge]; else if (lad.issuable > 0n) ask = lad.issue
-    for (let i = lad.edge + 1; i > 0; i--) if (bidSize(lad.cash[i - 1], lad.prices[i - 1]) > 0n) { bid = lad.prices[i - 1]; break }
+    for (let i = lad.edge + 1; i > 0; i--) if (bidSize(lad.cash[i - 1] + ext[i - 1], lad.prices[i - 1]) > 0n) { bid = lad.prices[i - 1]; break }
     return bid === 0n ? ask : ask === 0n ? bid : (ask + bid) / 2n
   }
   // <<< book maths
@@ -1695,9 +1756,15 @@
   const feeText = () => (Number(BOOK_FEE_BPS) / 100).toFixed(2) + '%'
   // The resting orders a taker names: the other side, best price first, never its own.
   const hintsFor = (d, buying, limit) => bookHints(buying, d.orders.filter((o) => o.maker.toLowerCase() !== myAddr()), limit)
+  // Rung number typed into a form, or null if there is no such rung.
+  const rungOf = (x) => { const r = Number(String(x == null ? '' : x).trim()); return Number.isInteger(r) && r >= 0 && r < 46 && String(x).trim() !== '' ? r : null }
+  const myBid = (d, x) => { const r = rungOf(x); return r == null || !d.myBids ? null : d.myBids.find((b) => b.i === r) || null }
+  const lpList = (d) => !d.myBids || !d.myBids.length ? '' : 'Your deposits: ' + d.myBids.map((b) => 'rung ' + b.i + ' ' + amt(b.cash) + ' mUSDC' + (b.due > 0n ? ', ' + amt(b.due) + ' ' + d.symbol + ' to collect' : '') +
+    (b.unlock ? (now() >= b.unlock ? ', unlocked' : ', unlocks in ' + dur(b.unlock - now())) : '')).join(' · ')
   const ceilMul = (tokens, price) => (tokens * price + U6 - 1n) / U6
   // What the ladder is short of 5% of net assets; its tokens count at NAV, as in the contract.
-  const reserveGap = (d) => (d.netAssets * 500n) / 10000n - (d.polCash + (d.polTokens * d.navPerToken) / U6)
+  // What the ladder's bid cash is short of 5% of net assets (tokens it bought do not count).
+  const reserveGap = (d) => (d.netAssets * 500n) / 10000n - d.polCash
   const marketOpen = (d) => need(d.saleClosed, 'The market opens when the sale closes.')
 
   const ACTIONS = [
@@ -1794,19 +1861,28 @@
       why: (d) => !d.saleClosed ? 'Starts when the sale closes.' : d.feeTranchesMinted >= 10n ? 'Lifetime cap of 10 tranches reached.' :
         Number(d.lastFeeMint) + state.year > now() ? 'Not due yet: ' + dur(Number(d.lastFeeMint) + state.year - now()) + '.' : '',
       steps: async (c) => [['Minting the management fee', c.fund, 'mintManagementFee', []]] },
-    { id: 'deploy', tab: 'gp', gp: true, title: 'Deploy capital', lead: 'Send vault cash to an investment. It is booked at cost.', btn: 'Deploy capital',
+    { id: 'deploy', tab: 'gp', gp: true, title: 'Announce a deployment', lead: 'Queue vault cash for an investment: at most 25% of net assets, one at a time. It leaves after one voting period unless holders with more than a third of eligible supply veto it, and is booked at cost.', btn: 'Announce deployment',
       fields: [F.usdc('a'), F.address('to', 'Recipient address (the investment)'), F.text('memo', 'Memo, e.g. Acquisition: PortCo A')],
-      why: (d) => need(d.saleClosed, 'Possible after the sale closes.'),
-      pre: (d, m, v) => 'Vault cash after: ' + amt(d.vaultCash > v.a ? d.vaultCash - v.a : 0n) + ' mUSDC',
-      steps: async (c, v) => [['Deploying capital', c.fund, 'deployCapital', [v.to, v.a, v.memo]]] },
+      why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.deployAmount > 0n ? 'A deployment is already queued.' : '',
+      pre: (d, m, v) => 'Limit: ' + amt((d.netAssets * 2500n) / 10000n) + ' mUSDC (25% of net assets) · free vault cash ' + amt(d.freeCash) + ' mUSDC · leaves after ' + dur(state.voting),
+      steps: async (c, v) => [['Announcing the deployment', c.fund, 'deployCapital', [v.to, v.a, v.memo]]] },
+    { id: 'dexec', tab: 'gp', gp: true, title: 'Send the queued deployment', lead: 'After the waiting period the cash goes to the investment, unless the veto passed: then it is dropped.', btn: 'Send', fields: [],
+      show: (d) => d.deployAmount > 0n,
+      why: (d) => d.deployAmount === 0n ? 'Nothing is queued.' : Number(d.deployReadyAt) > now() ? 'Holders can veto for another ' + dur(Number(d.deployReadyAt) - now()) + '.' : '',
+      pre: (d) => amt(d.deployAmount) + ' mUSDC to ' + short(d.deployTo) + ' · veto ' + amt(d.deployVeto) + ' of ' + amt(d.eligibleSupply) + ' eligible' + (d.deployVeto * 10000n > d.eligibleSupply * 3333n ? ' (passed: it will be dropped)' : ''),
+      steps: async (c) => [['Sending the deployment', c.fund, 'executeDeployment', []]] },
+    { id: 'dcancel', tab: 'gp', gp: true, title: 'Cancel the queued deployment', lead: 'Withdraw the announcement; no cash moves.', btn: 'Cancel', ghost: true, fields: [],
+      show: (d) => d.deployAmount > 0n,
+      why: (d) => need(d.deployAmount > 0n, 'Nothing is queued.'),
+      steps: async (c) => [['Cancelling the deployment', c.fund, 'cancelDeployment', []]] },
     { id: 'mark', tab: 'gp', gp: true, title: 'Revalue the portfolio', lead: 'State what the off-chain investments are worth now. This is the oracle of the model.', btn: 'Report new value',
       fields: [F.usdc('val'), F.text('memo', 'Memo, e.g. Year-end valuation')],
       why: () => '',
       pre: (d, m, v) => d.outstandingSupply === 0n ? '' : 'NAV per token after: about ' + usd(((d.vaultCash + d.polCash + v.val) * U6) / d.outstandingSupply) + ' (now ' + usd(d.navPerToken) + ')',
       steps: async (c, v) => [['Revaluing the portfolio', c.fund, 'markInvestments', [v.val, v.memo]]] },
-    { id: 'followon', tab: 'gp', gp: true, title: 'Propose new tokens', lead: 'Ask holders to approve an amount of new tokens. Approved tokens are offered to everyone in the order book at NAV +0.2%; the GP sets neither price nor buyer.', btn: 'Start the vote', fields: [F.tok('a')],
+    { id: 'followon', tab: 'gp', gp: true, title: 'Propose new tokens', lead: 'Ask holders to approve an amount of new tokens. At most 10% of eligible supply per vote and 20% a year. Approved tokens are offered to everyone in the order book, or minted directly, at max(NAV, market average) +0.2%; the GP sets neither price nor buyer. An approval lapses after a quarter year.', btn: 'Start the vote', fields: [F.tok('a')],
       why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A vote on new tokens is already running.' : '',
-      pre: (d) => 'Already approved and unsold: ' + amt(d.issuanceApproved) + ' · issue price now ' + usd(d.lad.issue),
+      pre: (d) => 'Already approved and unsold: ' + amt(d.issuanceApproved) + ' (issuable now ' + amt(d.issuable) + ') · at most ' + amt(d.eligibleSupply / 10n) + ' per vote · issue price now ' + usd(d.lad.issue),
       steps: async (c, v) => [['Proposing the issue of new tokens', c.fund, 'proposeIssuance', [v.a]]] },
     { id: 'pbuyback', tab: 'gp', gp: true, title: 'Propose a buyback', lead: 'Ask holders to release mUSDC from the surplus pot for buying tokens back and burning them.', btn: 'Start the vote', fields: [F.usdc('a')],
       why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A holder vote is already running.' : d.surplus === 0n ? 'The surplus pot is empty.' : '',
@@ -1831,19 +1907,6 @@
     { id: 'claim', tab: 'gp', gp: true, title: 'Claim vested fee tokens', lead: 'Fee tokens unlock one year after they were minted.', btn: 'Claim', ghost: true, fields: [],
       why: (d) => need(d.claimable > 0n, 'Nothing has vested yet.'),
       steps: async (c) => [['Claiming vested fee tokens', c.vesting, 'claim', []]] },
-    { id: 'propose', tab: 'govern', title: 'Propose a new GP', lead: 'Any holder of the selected fund can start a vote.', btn: 'Start the vote', fields: [F.address('to', 'Address of the new GP')],
-      show: (d) => !d.voteActive,
-      why: (d, m) => !d.saleClosed ? 'Possible after the sale closes.' : d.voteActive ? 'A vote is already running.' : m && m.token === 0n ? 'Token holders only.' : '',
-      steps: async (c, v) => [['Proposing a new GP', c.fund, 'proposeRemoveGP', [v.to]]] },
-    { id: 'vote', tab: 'govern', title: 'Vote yes', lead: 'Your tokens are locked in the fund until the vote ends, so no token votes twice.', btn: 'Lock tokens and vote yes',
-      fields: [F.tok('a')], chips: [{ l: '50%', pct: 50, of: 'token' }, { l: 'Max', pct: 100, of: 'token' }],
-      show: (d) => d.voteActive,
-      why: (d, m) => !d.voteActive ? 'No vote is running.' : m && m.isGP ? 'The GP cannot vote on his own removal.' : '',
-      steps: async (c, v) => [await approval(c, c.token, c.f.fund, v.a, c.d.symbol), ['Voting yes', c.fund, 'vote', [v.a]]] },
-    { id: 'execute', tab: 'govern', title: 'Execute the removal', lead: 'Anyone can execute once more than 50% of eligible supply has voted yes.', btn: 'Replace the GP', fields: [],
-      show: (d) => d.voteActive,
-      why: (d) => !d.voteActive ? 'No vote is running.' : d.yesVotes * 10000n > d.eligibleSupply * 5000n ? '' : 'Threshold of more than 50% not reached.',
-      steps: async (c) => [['Executing the GP removal', c.fund, 'executeRemoveGP', []]] },
     { id: 'claimdiv', tab: 'govern', title: 'Collect your dividend', lead: 'Dividends stay with whoever held the tokens when they were paid.', btn: 'Collect', fields: [],
       show: (d, m) => !!m && m.dividend > 0n,
       why: (d, m) => (m && m.dividend > 0n ? '' : 'Nothing to collect.'),
@@ -1863,11 +1926,59 @@
       show: (d, m) => !!m && m.issueLocked > 0n,
       why: (d, m) => m && m.issueLocked === 0n ? 'You have no tokens locked.' : d.issuanceVoteActive ? 'The vote is still running.' : '',
       steps: async (c) => [['Withdrawing locked votes', c.fund, 'withdrawIssuanceVotes', [c.d.issueProposalId]]] },
-    { id: 'withdraw', tab: 'govern', title: 'Withdraw locked votes', lead: 'Get your tokens back after the vote.', btn: 'Withdraw', ghost: true, fields: [],
-      show: (d, m) => !!m && m.escrowed > 0n,
-      why: (d, m) => m && m.escrowed === 0n ? 'You have no tokens locked.' : d.voteActive ? 'The vote is still running.' : '',
-      steps: async (c) => [['Withdrawing locked votes', c.fund, 'withdrawVotes', [c.d.proposalId]]] }
+    { id: 'dveto', tab: 'govern', title: 'Veto the queued deployment', lead: 'The GP cannot be replaced; this is the holders\' brake on capital leaving the fund. Lock tokens against it: with more than a third of eligible supply it is dropped. Your tokens come back when it is settled.', btn: 'Lock tokens and veto',
+      fields: [F.tok('a')], chips: [{ l: '50%', pct: 50, of: 'token' }, { l: 'Max', pct: 100, of: 'token' }],
+      show: (d) => d.deployAmount > 0n && Number(d.deployReadyAt) > now(),
+      why: (d, m) => d.deployAmount === 0n ? 'No deployment is queued.' : Number(d.deployReadyAt) <= now() ? 'The waiting period is over.' : m && m.isGP ? 'The GP cannot veto his own deployment.' : '',
+      pre: (d) => amt(d.deployAmount) + ' mUSDC to ' + short(d.deployTo) + ' · veto so far ' + amt(d.deployVeto) + ' of ' + amt(d.eligibleSupply) + ' eligible, more than a third blocks · ' + dur(Math.max(0, Number(d.deployReadyAt) - now())) + ' left',
+      steps: async (c, v) => [await approval(c, c.token, c.f.fund, v.a, c.d.symbol), ['Vetoing the deployment', c.fund, 'vetoDeployment', [v.a]]] },
+    { id: 'dvwithdraw', tab: 'govern', title: 'Withdraw veto tokens', lead: 'Get your tokens back once the deployment is settled or its waiting period is over.', btn: 'Withdraw', ghost: true, fields: [],
+      show: (d, m) => !!m && m.vetoLocked > 0n,
+      why: (d, m) => m && m.vetoLocked === 0n ? 'You have no tokens locked.' : d.deployAmount > 0n && Number(d.deployReadyAt) > now() ? 'The waiting period is still running.' : '',
+      steps: async (c) => [['Withdrawing veto tokens', c.fund, 'withdrawVeto', [c.d.deployId]]] }
   ]
+  ACTIONS.push(
+    { id: 'lpdeposit', tab: 'pf', title: 'Provide liquidity on the ladder', lead: 'Anyone can add mUSDC to a rung of the selected fund\'s ladder. Your cash bids before the fund\'s on that rung; the tokens it buys are yours to collect. Taking it out needs notice of one voting period.', btn: 'Add liquidity',
+      fields: [F.text('r', 'Rung: 45 = −0.5% … 6 = −20%, 0 = −50%'), F.usdc('a')], chips: [{ l: '1k', v: '1000' }, { l: '10k', v: '10000' }, { l: '50k', v: '50000' }],
+      why: (d) => marketOpen(d),
+      pre: (d, m, v) => {
+        const r = rungOf(v.r); if (r == null) return 'Rungs 0 to 45. 45 bids 0.5% below the reference price, each core rung 0.5% lower, 5 to 0 are the emergency rungs down to −50%.'
+        return 'Rung ' + r + ' bids ' + usd(d.lad.prices[r]) + ' (' + vsNav(d.lad.prices[r], d.navPerToken) + ') · depositors there now ' + amt(d.lad.ext[r]) + ' mUSDC, the fund ' + amt(d.lad.cash[r]) + ' mUSDC' + (v.a > 0n ? ' · ' + amt(v.a) + ' mUSDC buy up to about ' + amt((v.a * U6) / d.lad.prices[r]) + ' ' + d.symbol : '')
+      },
+      steps: async (c, v) => { const r = rungOf(v.r); if (r == null) throw new Error('Choose a rung from 0 to 45.'); return [await approval(c, c.usdc, c.f.book, v.a, 'mUSDC'), ['Adding ' + amt(v.a) + ' mUSDC on rung ' + r, c.book, 'depositBid', [r, v.a]]] } },
+    { id: 'lpclaim', tab: 'pf', title: 'Liquidity: collect tokens', lead: 'Tokens your deposits have bought so far, on one rung.', btn: 'Collect', ghost: true, fields: [F.text('r', 'Rung')],
+      show: (d) => d.myBids && d.myBids.length > 0,
+      why: (d) => need(d.myBids.some((b) => b.due > 0n), 'Your deposits have bought nothing yet.'),
+      pre: (d) => lpList(d),
+      steps: async (c, v) => { const b = myBid(c.d, v.r); if (!b || b.due === 0n) throw new Error('Nothing to collect on that rung.'); return [['Collecting tokens from rung ' + b.i, c.book, 'claimBidTokens', [b.i]]] } },
+    { id: 'lprequest', tab: 'pf', title: 'Liquidity: give notice', lead: 'Starts the waiting period of one voting period. Your cash keeps bidding until you withdraw.', btn: 'Give notice', ghost: true, fields: [F.text('r', 'Rung')],
+      show: (d) => d.myBids && d.myBids.length > 0,
+      why: (d) => need(d.myBids.some((b) => b.shares > 0n), 'You have no open deposit.'),
+      pre: (d) => lpList(d),
+      steps: async (c, v) => { const b = myBid(c.d, v.r); if (!b || b.shares === 0n) throw new Error('No open deposit on that rung.'); return [['Giving notice on rung ' + b.i, c.book, 'requestWithdraw', [b.i]]] } },
+    { id: 'lpwithdraw', tab: 'pf', title: 'Liquidity: withdraw', lead: 'After the notice period: your share of the rung\'s cash and the tokens it bought.', btn: 'Withdraw', ghost: true, fields: [F.text('r', 'Rung')],
+      show: (d) => d.myBids && d.myBids.length > 0,
+      why: (d) => need(d.myBids.some((b) => b.shares === 0n || (b.unlock > 0 && now() >= b.unlock)), 'Give notice first; a deposit unlocks one voting period later.'),
+      pre: (d) => lpList(d),
+      steps: async (c, v) => {
+        const b = myBid(c.d, v.r); if (!b) throw new Error('No deposit on that rung.')
+        if (b.shares > 0n && (b.unlock === 0 || now() < b.unlock)) throw new Error(b.unlock === 0 ? 'Give notice on rung ' + b.i + ' first.' : 'Rung ' + b.i + ' unlocks in ' + dur(b.unlock - now()) + '.')
+        return [['Withdrawing from rung ' + b.i, c.book, 'withdrawBid', [b.i]]]
+      } },
+    { id: 'directmint', tab: 'pf', title: 'Buy new tokens from the fund', lead: 'At max(NAV, market average) +0.2%, within what holders approved. Off while the fund still offers cheaper tokens it bought back in the book.', btn: 'Mint',
+      fields: [F.usdc('a')],
+      why: (d) => marketOpen(d) || need(d.issuable > 0n, 'No new tokens can be issued now (nothing approved, the approval lapsed, a valuation was made less than a day ago, or the yearly limit is used up).') ||
+        need(!d.lad.tokens.some((t) => t > 0n), 'Off: the fund still offers cheaper tokens it bought back. Buy those in the order book.'),
+      pre: (d, m, v) => 'Price ' + usd(d.lad.issue) + ' · issuable now ' + amt(d.issuable) + ' ' + d.symbol + (v.a > 0n ? ' · about ' + amt((v.a * U6) / d.lad.issue) + ' ' + d.symbol : ''),
+      steps: async (c, v) => { const out = (v.a * U6) / c.d.lad.issue; return [await approval(c, c.usdc, c.f.fund, v.a, 'mUSDC'), ['Minting new ' + c.d.symbol, c.fund, 'mint', [v.a, (out * 99n) / 100n]]] } },
+    { id: 'gpkey', tab: 'gp', gp: true, title: 'Move the GP role to a new wallet', lead: 'Step 1 of 2. The new wallet then accepts; until then nothing changes.', btn: 'Propose new key', fields: [F.address('to', 'New GP wallet')],
+      why: () => '',
+      steps: async (c, v) => [['Proposing ' + short(v.to) + ' as the GP wallet', c.fund, 'proposeGPKey', [v.to]]] },
+    { id: 'gpaccept', tab: 'gp', title: 'Accept the GP role', lead: 'Step 2 of 2, from the wallet the GP proposed. The old key loses every right at once.', btn: 'Accept', fields: [],
+      show: (d) => !/^0x0+$/.test(d.pendingGP || '0x0'),
+      why: (d) => need(!!state.account && (d.pendingGP || '').toLowerCase() === myAddr(), 'Only the proposed wallet can accept.'),
+      steps: async (c) => [['Accepting the GP role', c.fund, 'acceptGPKey', []]] }
+  )
   // Vault actions. The leader trades in the sub-fund chosen in the top bar.
   const SHARES = (k) => ({ k, ph: '0', type: 'amount', unit: 'shares' })
   const vaultOpen = (d) => { const v = curV(); return !v ? 'Choose a vault above.' : v.closed ? 'This vault is closed.' : '' }
@@ -2101,6 +2212,8 @@
         log((steps.length > 1 ? 'Step ' + (i + 1) + '/' + steps.length + ': ' : '') + label + (tkOn() ? ' – signed by the session key…' : ' – confirm in your wallet…'))
         const opts = feeOverrides(), k = tkOn() ? await tkNonce() : null
         if (k !== null) opts.nonce = k
+        // 30% headroom over the estimate: trades through depositors' rungs can be underestimated, and a revert costs gas too
+        try { opts.gasLimit = ((await fn.estimateGas(...args)) * 13n) / 10n } catch (e) { /* let the wallet estimate */ }
         const tx = k !== null ? await fn(...args, opts) : await walletSend((sg) => (sg ? contract.connect(sg) : contract).getFunction(method)(...args, opts))
         if (k !== null) state.tk.nonce = k + 1
         const t0 = Date.now()

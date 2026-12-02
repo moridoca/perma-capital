@@ -20,7 +20,44 @@ async function boot(opts = {}) {
   const snap = () => gp.request({ method: 'evm_snapshot', params: [] })
   const revert = (id) => gp.request({ method: 'evm_revert', params: [id] })
   const warp = async (s) => { await gp.request({ method: 'evm_increaseTime', params: [s] }); await gp.request({ method: 'evm_mine', params: [] }) }
-  return { gp, provider, accts, deploy, at, usdc, components, fundDeployer, umbrella, accounts, fund, token, book, vesting, send, snap, revert, warp, o, ART }
+  // ganache sometimes swallows the first increaseTime after a run of transactions:
+  // repeat until the chain's clock has really moved by s seconds
+  const now = async () => Number((await gp.request({ method: 'eth_getBlockByNumber', params: ['latest', false] })).timestamp)
+  const warpAtLeast = async (s) => {
+    const t0 = await now()
+    for (let i = 0; i < 5 && (await now()) < t0 + s; i++) await warp(s)
+  }
+  const voting = opts.voting || 180
+  // audit H-01: capital leaves in queued deployments of at most 25% of net assets, each after one voting period
+  const deployNow = async (to, amount, memo = 'deal') => {
+    while (amount > 0n) {
+      const cap = ((await fund.netAssets()) * 2500n) / 10000n
+      const part = amount > cap ? cap : amount
+      await send(fund.deployCapital(to, part, memo))
+      await warpAtLeast(voting + 1)
+      await send(fund.executeDeployment())
+      amount -= part
+    }
+  }
+  // audit M-01: marks move the portfolio value by at most 20% of net assets per voting period;
+  // step to the target, opening a new window when this one's budget is used up
+  const markLeft = async () => {
+    if ((await now()) >= Number(await fund.markWindowStart()) + voting) return ((await fund.netAssets()) * 2000n) / 10000n
+    return ((await fund.markBase()) * 2000n) / 10000n - (await fund.markUsed())
+  }
+  const markTo = async (target, memo = 'mark') => {
+    for (let i = 0; i < 50; i++) {
+      const cur = await fund.investedValue()
+      if (cur === target) return
+      const diff = target > cur ? target - cur : cur - target
+      const left = await markLeft()
+      if (left <= 0n) { await warpAtLeast(voting + 1); continue }
+      const next = diff <= left ? target : target > cur ? cur + left : cur - left
+      await send(fund.markInvestments(next, memo))
+    }
+    throw new Error('markTo did not reach the target')
+  }
+  return { gp, provider, warpAtLeast, accts, deploy, at, usdc, components, fundDeployer, umbrella, accounts, fund, token, book, vesting, send, snap, revert, warp, o, ART, deployNow, markTo }
 }
 // Primary sale of `sold` tokens split over the buyers, then close: the book is seeded with sold/19.
 async function openMarket(w, sold = 1000000) {

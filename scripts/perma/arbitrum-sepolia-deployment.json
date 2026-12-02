@@ -1,38 +1,30 @@
 {
   "network": "arbitrum-sepolia",
   "chainId": 421614,
-  "deployBlock": 331747291,
+  "deployed": "2026-12-03",
+  "note": "ladder-as-pool (PR #9) with the audit fixes of issue #1; compiled with solc 0.8.34, optimizer 200 runs, EVM cancun",
+  "deployBlock": 334568202,
   "gp": "0x4541C852aDdC826ea6D4A1fF6d55e855490FaCc7",
-  "yearSeconds": 300,
+  "yearSeconds": 3600,
   "votingSeconds": 180,
-  "usdc": "0x9944f1A0bd3C616eB09C694A90b4930384A6479A",
-  "components": "0x53402325d9d534EF22D2A2cD7DD63830d7c0D67c",
-  "fundDeployer": "0xaCAE8Bda0977E1C98ADE3C11dB3efc3db0CbE5D4",
-  "umbrella": "0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00",
-  "tradingAccounts": "0xfB32e73a3dE3F0e3c057695D18cf6f58cAC57a6a",
-  "vaults": "0x4A171285495bB9AE8b9f3E004b202205647a1a73",
-  "vaultLockSeconds": 120,
+  "usdc": "0x3AF9887aF2331958bE8513d145cffDA6dE942Cb6",
+  "components": "0xd3b2daa68a9b8db46bf4b20876bc5e70e85875dc",
+  "fundDeployer": "0x870227ec9b43deadf7d927d52153625e2406f9e7",
+  "umbrella": "0xba7af44966831cebc39317776d575228957d6fd8",
+  "tradingAccounts": "",
+  "vaults": "",
   "subFunds": [
     {
       "name": "Perma Buyout",
-      "fund": "0x0E3CEd8EE6C925F9A9c2B60f6710A22b1D75A816",
-      "token": "0x342885442Ff4b5C6d4af67609908AaA1EC0d308c",
-      "book": "0x052EC21E9ca768f3BfA430D62779256a0783AEC0",
-      "vesting": "0x91cF255aA9Be65960C356e6DD8963c0701298A56"
-    },
-    {
-      "name": "Perma Growth",
-      "fund": "0x1a742ac2c5416A6d01A9D1C5b6A039bAC7EC1192",
-      "token": "0x4d658d4CF62f7974998ba795AA8D8C07e8473250",
-      "book": "0x3E9BD3d0d6a22E8273c647F8aE4E9B4c84e67ec7",
-      "vesting": "0xbfC574169921083AEa25E27A4D7aa7F8EA53D49b"
-    },
-    {
-      "name": "Perma Agriculture",
-      "fund": "0xF1C0EB10E6841F24575C05c6cDB5E8CccE765a37",
-      "token": "0x9D767c505e2212E6B5c1FC2e0BD6Ab73911b4742",
-      "book": "0xDf5111fC73E77bA269334992a3F051D490Bd64ea",
-      "vesting": "0x9603fae6a7078dfe5D2e7419422220B4E1bB7f73"
+      "fund": "0x1ffc3bb1de6d41196cf3ba91c41f0343eb2ba7fb",
+      "token": "0xba1d32cbec10d76e19d7dc0a9a15f47e4fbe62d9",
+      "book": "0xa9acb5e1df6707d51328b98aeeeddb65655d0be0",
+      "vesting": "0xb6667b9f2d40e8cb39fe313cfe25d4502fa667cf"
     }
-  ]
+  ],
+  "uniswapV4": {
+    "poolManager": "0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317",
+    "poolSwapTest": "0xf3a39c86dbd13c45365e57fb90fe413371f65af8",
+    "hook": ""
+  }
 }

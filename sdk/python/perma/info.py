@@ -77,17 +77,20 @@ class Info:
         return {"coin": name, "saleClosed": c.saleClosed().call(), "nav": px(nav), "mid": px(mkt), "premiumBps": c.premiumBps().call(),
                 "netAssets": px(c.netAssets().call()), "vaultCash": px(c.vaultCash().call()), "freeCash": px(c.freeCash().call()),
                 "surplus": px(c.surplus().call()), "investedValue": px(c.investedValue().call()),
-                "issuanceApproved": px(c.issuanceApproved().call()), "buybackApproved": px(c.buybackApproved().call()),
+                "issuanceApproved": px(c.issuanceApproved().call()), "issuable": px(c.issuable().call()), "issuePrice": px(c.issuePrice().call()), "buybackApproved": px(c.buybackApproved().call()),
                 "dividendApproved": px(c.dividendApproved().call())}
 
     def raw_book(self, name: str) -> Dict[str, Any]:
         """Ladder and resting orders as integers; what the hint and quote logic works on."""
         f = self.fund(name)
-        nav, bids, asks, tokens, cash, edge = f["bookC"].functions.ladder().call()
+        # ref = NAV minus the age gap; a rung offers the fund's tokens at the next rung's bid, the top rung at ref
+        ref, bids, tokens, cash, edge, ext = f["bookC"].functions.ladder().call()
+        asks = [bids[i + 1] if i + 1 < len(bids) else ref for i in range(len(bids))]
         ids, makers, is_buy, prices, sizes = f["bookC"].functions.openOrders().call()
         orders = [{"oid": ids[k], "maker": makers[k], "isBuy": is_buy[k], "px": prices[k], "sz": sizes[k]} for k in range(len(ids))]
-        return {"nav": nav, "bids": bids, "asks": asks, "tokens": tokens, "cash": cash, "edge": edge, "orders": orders,
-                "issue": f["bookC"].functions.issuePrice().call(), "issuable": f["fundC"].functions.issuanceApproved().call()}
+        return {"nav": f["fundC"].functions.navPerToken().call(), "ref": ref, "bids": bids, "asks": asks, "tokens": tokens, "cash": cash,
+                "depositorCash": ext, "edge": edge, "orders": orders, "outflowLeft": f["bookC"].functions.outflowLeft().call(),
+                "issue": f["fundC"].functions.issuePrice().call(), "issuable": f["fundC"].functions.issuable().call()}
 
     def l2_snapshot(self, name: str, depth: int = 20) -> Dict[str, Any]:
         """Aggregated book: levels[0] bids (best first), levels[1] asks (best first). n = number of orders, fund = part that is the fund's ladder."""
@@ -104,8 +107,9 @@ class Info:
                 lv["fund"] += size
 
         for i in range(len(b["bids"])):
-            if b["cash"][i] > 0 and b["bids"][i] > 0:
-                add(bid, b["bids"][i], b["cash"][i] * ONE // b["bids"][i], True)
+            c = b["cash"][i] + b["depositorCash"][i]
+            if c > 0 and b["bids"][i] > 0:
+                add(bid, b["bids"][i], c * ONE // b["bids"][i], True)
             if b["tokens"][i] > 0:
                 add(ask, b["asks"][i], b["tokens"][i], True)
         if b["issuable"] > 0:
@@ -114,6 +118,11 @@ class Info:
             add(bid if o["isBuy"] else ask, o["px"], o["sz"], False)
         fmt = lambda side, rev: [{"px": px(p), "sz": px(v["sz"]), "n": v["n"], "fund": px(v["fund"])} for p, v in sorted(side.items(), reverse=rev)[:depth]]
         return {"coin": name, "time": int(time.time() * 1000), "block": self.w3.eth.block_number, "nav": px(b["nav"]), "levels": [fmt(bid, True), fmt(ask, False)]}
+
+    def bid_of(self, name: str, rung: int, user: str) -> Dict[str, Any]:
+        """A depositor's position on one rung of the ladder: shares, cash still bidding, tokens to collect, unlock time."""
+        sh, cash, due, unlock = self.fund(name)["bookC"].functions.bidOf(rung, Web3.to_checksum_address(user)).call()
+        return {"rung": rung, "shares": sh, "cash": px(cash), "tokensDue": px(due), "unlockAt": unlock}
 
     def hints(self, name: str, is_buy: bool, limit_px: Optional[int] = None, exclude: Optional[str] = None, book: Optional[Dict[str, Any]] = None) -> List[int]:
         """Resting orders a taker should name, best price first (the book has no matching engine of its own)."""

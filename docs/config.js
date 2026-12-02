@@ -46,11 +46,12 @@ window.PERMA_NETWORKS = {
       'https://arbitrum-sepolia.gateway.tenderly.co'
     ],
     explorer: 'https://sepolia.arbiscan.io',
-    // Order-book contracts with vaults, deployed 22 Nov 2026 with deploy_arbitrum_sepolia.ts.
-    // Record: scripts/perma/arbitrum-sepolia-deployment.json
-    umbrella: '0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00',
-    usdc: '0x9944f1A0bd3C616eB09C694A90b4930384A6479A',
-    deployBlock: 331747291,
+    // Ladder-as-pool contracts with the audit fixes of issue #1, deployed 3 Dec 2026
+    // (year 3600 s, voting period 180 s). Record: scripts/perma/arbitrum-sepolia-deployment.json
+    // The deployment of 22 Nov 2026 (umbrella 0x6a45…dC00) is kept in arbitrum-sepolia-deployment-2026-11-22.json.
+    umbrella: '0xba7af44966831cebc39317776d575228957d6fd8',
+    usdc: '0x3AF9887aF2331958bE8513d145cffDA6dE942Cb6',
+    deployBlock: 334568202,
     logChunk: 50000,
     batch: 10,
     pollMs: 2000,
@@ -58,9 +59,10 @@ window.PERMA_NETWORKS = {
     // Arbitrum ignores the tip and charges only the base fee (0.02 gwei on 21 Nov 2026).
     // The cap only has to stay above it; a lower cap means less gas has to sit in the trading key.
     fees: { priorityGwei: '0', maxGwei: '0.2' },
-    tradingAccounts: '0xfB32e73a3dE3F0e3c057695D18cf6f58cAC57a6a',
-    // VaultFactory; deposits lock for 120 seconds here.
-    vaults: '0x4A171285495bB9AE8b9f3E004b202205647a1a73',
+    // TradingAccountFactory and VaultFactory are bound to an umbrella; the ones of 22 Nov
+    // serve the old one. Empty until they are deployed for the new umbrella.
+    tradingAccounts: '',
+    vaults: '',
     tkGas: '0.002',
     // Lets MetaMask add the network if it does not know it yet.
     addChain: {

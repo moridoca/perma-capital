@@ -8,12 +8,15 @@
 //
 // The script plays the full life of one sub-fund in about three minutes:
 // launch -> primary sale -> market opens -> capital deployed -> limit order
-// next to the fund's ladder -> sell-off, surplus pot, buyback and dividend by holder vote -> revaluation -> management fee and
-// vesting -> token holders replace the GP -> exit proceeds compound.
+// next to the fund's ladder -> a holder adds liquidity to the ladder -> sell-off with the outflow limit, surplus pot, buyback
+// and dividend by holder vote -> revaluation -> management fee and vesting -> the GP moves his role to a new wallet ->
+// exit proceeds compound.
 
 import { ethers } from 'ethers'
 
 // Demo clock. Production values would be 31536000 (365 days) and 604800 (7 days).
+// With a 60-second year a "month" is 5 seconds: the ladder's reference price slides 0.5% below NAV
+// every 5 seconds without a new mark, at most 5%. The demo marks in step 6, which resets it.
 const YEAR_SECONDS = 60
 const VOTING_SECONDS = 90
 
@@ -124,36 +127,52 @@ const artifact = async (name: string) => {
     await send(fund.connect(carol).closeSale())
     const closedAt = await now()
     console.log('  sale closed; 475,000 mUSDC (5% of the sale cash) locked as fund-owned liquidity:')
-    console.log('  bids in the order book in 0.2% steps from NAV down to NAV -50%; new tokens need a holder vote')
+    console.log('  46 bid rungs below NAV: 40 in 0.5% steps to -20%, 6 emergency rungs to -50%; new tokens need a holder vote')
     await status('market open')
 
     console.log('=== 3. Capital goes to work ===')
-    await send(fund.deployCapital(await A(portfolioCo), units(6000000), 'Acquisition: PortCo A'))
-    await status('6.0M invested at cost')
+    await mustFail('deploying more than 25% of net assets at once', fund, 'deployCapital', [await A(portfolioCo), units(3000000), 'too big'])
+    // each deployment is queued, at most 25% of net assets, and leaves after one voting period unless a third of holders veto
+    for (const part of [units(2300000), units(2300000), units(1400000)]) {
+      await send(fund.deployCapital(await A(portfolioCo), part, 'Acquisition: PortCo A'))
+      await mustFail('sending before the waiting period is over', fund, 'executeDeployment', [])
+      await waitUntil((await now()) + VOTING_SECONDS + 1, 'waiting period for holder vetoes')
+      await send(fund.executeDeployment())
+    }
+    await status('6.0M invested at cost, in three queued deployments')
 
     console.log('=== 4. Order book: a limit order of a holder next to the ladder of the fund ===')
     await mustFail('buying when nobody sells and no new tokens are approved', book.connect(carol), 'buy', [units(1000), 0, []])
     await mustFail('anyone but the GP proposing new tokens', fund.connect(carol), 'proposeIssuance', [units(1)])
-    await send(fund.proposeIssuance(units(1000000)))
+    await mustFail('asking for more than 10% of eligible supply', fund, 'proposeIssuance', [units(1000000)])
+    await send(fund.proposeIssuance(units(900000)))
     await send(fund.connect(alice).voteIssuance(units(5000000)))
     await send(fund.connect(carol).executeIssuance())
     await send(fund.connect(alice).withdrawIssuanceVotes(1))
-    console.log('  holders approved 1,000,000 new pBUY: on offer in the book at NAV +0.2%, to anyone')
+    console.log('  holders approved 900,000 new pBUY: on offer in the book at max(NAV, market average) +0.2%, to anyone')
     await send(book.connect(alice).limitSell(units(100000), units(1.001), []))
-    console.log('  Alice offers 100,000 pBUY at $1.001, below the price of new tokens (NAV +0.2%)')
+    console.log('  Alice offers 100,000 pBUY at $1.001, below the price of new tokens (' + fmt(await book.issuePrice()) + ')')
     const open = await book.openOrders()
     const quote = await book.quoteBuy(units(150000), [...open.ids])
     await send(book.connect(carol).buy(units(150000), quote.tokenOut, [...open.ids]))
-    console.log('  Carol bought ' + fmt(quote.tokenOut) + ' pBUY for ' + fmt(quote.usdcSpent) + ' mUSDC: Alice first at $1.001, the rest newly issued at NAV +0.2%')
+    console.log('  Carol bought ' + fmt(quote.tokenOut) + ' pBUY for ' + fmt(quote.usdcSpent) + ' mUSDC: Alice first at $1.001, the rest newly issued')
     await mustFail('cancelling a filled order', book.connect(alice), 'cancel', [0])
     await status('after the first trades')
 
     console.log('=== 5. Sell-off, surplus pot, buyback and dividend by holder vote ===')
     await mustFail('buyback that holders have not approved', fund, 'buyback', [units(1000), []])
+    // the ladder is a liquidity pool anyone can add to: Carol's cash on the top rung buys before the fund's
+    await mustFail('a deposit on a rung that does not exist', book.connect(carol), 'depositBid', [46, units(1000)])
+    await send(book.connect(carol).depositBid(45, units(50000)))
+    console.log('  Carol adds 50,000 mUSDC of liquidity on the top rung (NAV -0.5%)')
     const bobBefore = await token.balanceOf(await A(bob))
     await send(book.connect(bob).sell(units(250000), 0, []))
     const bobAfter = await token.balanceOf(await A(bob))
-    console.log('  Bob sold ' + fmt(v6 ? bobBefore - bobAfter : bobBefore.sub(bobAfter)) + ' pBUY: the ladder took it on its way down')
+    console.log('  Bob sold ' + fmt(v6 ? bobBefore - bobAfter : bobBefore.sub(bobAfter)) + ' pBUY: Carol\'s bid first, then the fund\'s rungs, until the fund\'s outflow limit (25% of its bid cash before the next mark) stopped it')
+    console.log('  the fund may still pay out ' + fmt(await book.outflowLeft()) + ' mUSDC before the next mark')
+    const carolBid = await book.bidOf(45, await A(carol))
+    await send(book.connect(carol).claimBidTokens(45))
+    console.log('  Carol collected the ' + fmt(carolBid.tokensDue) + ' pBUY her bid bought' + (Number(carolBid.cash) > 0 ? '; her remaining ' + fmt(carolBid.cash) + ' mUSDC keeps bidding' : '; her 50,000 mUSDC are used up'))
     await status('after the sell-off')
     const pot = await fund.surplus()
     const third = v6 ? pot / 3n : pot.div(3)
@@ -177,7 +196,7 @@ const artifact = async (name: string) => {
     console.log('=== 6. Revaluation: the ladder and the issue price follow NAV ===')
     await send(fund.markInvestments(units(7500000), 'Year-end valuation'))
     await status('portfolio marked 6.0M -> 7.5M')
-    console.log('  issue price for the approved tokens is now ' + fmt(await book.issuePrice()) + ', still NAV +0.2%')
+    console.log('  issue price for the approved tokens is now ' + fmt(await book.issuePrice()) + ', max(NAV, market average) +0.2%; the mark also reset the outflow limit to ' + fmt(await book.outflowLeft()))
 
     console.log('=== 7. Management fee: 2% in tokens, locked for one year ===')
     await mustFail('fee before the year is over', fund, 'mintManagementFee', [])
@@ -192,16 +211,14 @@ const artifact = async (name: string) => {
     console.log('  GP claimed tranche 1: ' + fmt(await token.balanceOf(await A(gp))) + ' pBUY; tranche 2 still locked: ' + fmt(await vesting.unvested()))
     await status('year 2 fee minted')
 
-    console.log('=== 8. Token holders replace the GP ===')
-    await send(fund.connect(bob).proposeRemoveGP(await A(newGP)))
-    await mustFail('GP voting on his own removal', fund, 'vote', [1])
-    await send(fund.connect(alice).vote(units(5900000)))
-    console.log('  Alice locked 5,900,000 votes; eligible supply ' + fmt(await fund.eligibleSupply()))
-    await send(fund.connect(carol).executeRemoveGP())
-    await send(fund.connect(alice).withdrawVotes(1))
-    console.log('  GP is now ' + (await fund.gp()) + '; unvested fee tokens burned')
-    await mustFail('old GP touching the portfolio', fund, 'markInvestments', [1, 'x'])
-    await status('after GP change')
+    console.log('=== 8. The GP moves his role to a new wallet (holders cannot replace him) ===')
+    await mustFail('anyone but the GP proposing a new GP key', fund.connect(bob), 'proposeGPKey', [await A(bob)])
+    await send(fund.proposeGPKey(await A(newGP)))
+    await mustFail('someone other than the proposed wallet accepting', fund.connect(carol), 'acceptGPKey', [])
+    await send(fund.connect(newGP).acceptGPKey())
+    console.log('  GP is now ' + (await fund.gp()) + ' (two steps: propose, accept from the new wallet)')
+    await mustFail('old GP key touching the portfolio', fund, 'markInvestments', [1, 'x'])
+    await status('after the key change')
 
     console.log('=== 9. Exit: proceeds stay in the fund and compound ===')
     await send(usdc.mint(await A(newGP), units(9000000)))
