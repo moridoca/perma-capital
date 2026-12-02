@@ -1,4 +1,5 @@
-"""Acting: orders, cancels, vault deposits and withdrawals, agents. Every action is a signed transaction.
+"""Acting: trades in the funds' Uniswap v4 pools, liquidity, vault deposits and withdrawals, agents.
+Every action is a signed transaction.
 
 Three ways to trade, chosen when the Exchange is created (as in the Hyperliquid SDK):
 
@@ -6,9 +7,12 @@ Three ways to trade, chosen when the Exchange is created (as in the Hyperliquid 
     Exchange(wallet, network, vault_address=vault)          the vault's leader or an agent trades for the vault
     Exchange(agent_key, network, account_address=account)   a session key trades through its owner's trading account
 
+A pool has no resting orders: every order is immediate-or-cancel. A limit price makes the pool stop there
+and returns what it did not fill. To wait at a price, provide liquidity in a range (`provide_liquidity`):
+a range above the market sells tokens as the price rises through it, one below buys as it falls.
+
 For speed: `pipelining=True` sends transactions without waiting for the one before (nonces are counted
-locally; `flush()` collects the results), and in account mode `bulk_orders`, `bulk_cancel` and
-`modify_order` go out as one transaction.
+locally; `flush()` collects the results), and in account mode `bulk_orders` goes out as one transaction.
 """
 import secrets
 import time
@@ -19,18 +23,18 @@ from eth_account.signers.local import LocalAccount
 from web3 import Web3
 from web3.logs import DISCARD
 
-from .constants import MAX_UINT, NO_ORDER, ONE
+from .constants import MAX_UINT, ONE
 from .info import Info, px, to_units
 
-OrderRequest = Dict[str, Any]  # {"coin", "is_buy", "sz", "limit_px", "order_type": {"limit": {"tif": "Gtc" | "Ioc"}}}
-GTC = {"limit": {"tif": "Gtc"}}
+OrderRequest = Dict[str, Any]  # {"coin", "is_buy", "sz", "limit_px", "order_type": {"limit": {"tif": "Ioc"}}}
 IOC = {"limit": {"tif": "Ioc"}}
+GTC = IOC  # kept for code written against the order book: a pool fills now or not at all
 
 
 class Exchange:
     def __init__(self, wallet: LocalAccount, network: Dict[str, Any], vault_address: Optional[str] = None,
                  account_address: Optional[str] = None, info: Optional[Info] = None, pipelining: bool = False,
-                 pipeline_gas: int = 2_500_000, book_ttl: Optional[float] = None):
+                 pipeline_gas: int = 3_000_000):
         if vault_address and account_address:
             raise ValueError("give vault_address or account_address, not both")
         self.wallet = wallet
@@ -47,10 +51,6 @@ class Exchange:
         self._nonce: Optional[int] = None
         self._pending: List[Tuple[str, Any]] = []
         self._approved = set()
-        # How long a read of the resting orders may be reused when choosing which ones to trade against.
-        # Fresh every time by default; half a second when pipelining, where reading the book per order is the bottleneck.
-        self.book_ttl = book_ttl if book_ttl is not None else (0.5 if pipelining else 0.0)
-        self._books: Dict[str, Tuple[float, Any]] = {}
 
     @property
     def address(self) -> str:
@@ -74,9 +74,9 @@ class Exchange:
         try:
             built = fn.build_transaction(tx)
             if wait:
-                # headroom over the node's estimate: trades that touch depositors' rungs or the moving
-                # average are underestimated by some nodes (ganache), and a reverted trade still costs gas
-                built["gas"] = int(built["gas"] * 13 // 10)
+                # headroom over the node's estimate: a swap runs PoolManager -> FundPool -> token transfer,
+                # and nodes estimate such nested calls too low (63/64 rule); a reverted trade still costs gas
+                built["gas"] = max(int(built["gas"] * 15 // 10), built["gas"] + 250_000)
         except Exception as e:  # the contract refuses: nothing was sent, the nonce is still free
             return {"status": "err", "response": _reason(e)}
         raw = self.wallet.sign_transaction(built)
@@ -111,108 +111,65 @@ class Exchange:
                 raise RuntimeError("approval failed: " + str(r))
         self._approved.add(key)
 
-    # ---- orders -------------------------------------------------------
-    def _book(self, name: str):
-        hit = self._books.get(name)
-        if hit and time.time() - hit[0] < self.book_ttl:
-            return hit[1]
-        b = self.info.raw_book(name)
-        self._books[name] = (time.time(), b)
-        return b
+    # ---- trading ------------------------------------------------------
+    def _swap_call(self, f, is_buy: bool, amount_in: int, min_out: int, limit_px: int):
+        """The trade for this mode: vault, trading account or wallet. amount_in is mUSDC (buy) or tokens (sell)."""
+        if self.mode == "vault":
+            return (self.vault.functions.buy if is_buy else self.vault.functions.sell)(f["index"], amount_in, min_out, limit_px)
+        if self.mode == "account":
+            return (self.account.functions.buyInPool if is_buy else self.account.functions.sellInPool)(f["index"], amount_in, min_out, limit_px)
+        self._approve(self.info.usdc if is_buy else f["tokenC"], f["pool"])
+        return f["poolC"].functions.swap(is_buy, amount_in, min_out, limit_px, self.address)
 
-    def _order_parser(self, f):
+    def _fill_parser(self, funds):
         me = self.address.lower()
 
         def parse(rc):
-            placed = [e["args"] for e in f["bookC"].events.OrderPlaced().process_receipt(rc, errors=DISCARD) if e["args"]["maker"].lower() == me]
-            trades = [e["args"] for e in f["bookC"].events.Trade().process_receipt(rc, errors=DISCARD) if e["args"]["trader"].lower() == me]
             statuses = []
-            for t in trades:
-                tokens, usdc = (t["amountOut"], t["amountIn"]) if t["usdcForToken"] else (t["amountIn"], t["amountOut"])
-                statuses.append({"filled": {"totalSz": px(tokens), "avgPx": px(usdc * ONE // tokens) if tokens else "0", "usdc": px(usdc)}})
-            for p in placed:
-                statuses.append({"resting": {"oid": p["id"], "sz": px(p["tokens"]), "limitPx": px(p["price"])}})
-            return {"type": "order", "data": {"statuses": statuses}}
+            for f in funds:
+                for e in f["poolC"].events.Swapped().process_receipt(rc, errors=DISCARD):
+                    a = e["args"]
+                    if a["to"].lower() != me:
+                        continue
+                    tokens, usdc = (a["amountOut"], a["amountIn"]) if a["buying"] else (a["amountIn"], a["amountOut"])
+                    statuses.append({"filled": {"coin": f["name"], "side": "B" if a["buying"] else "A", "totalSz": px(tokens),
+                                                "avgPx": px(usdc * ONE // tokens) if tokens else "0", "usdc": px(usdc)}})
+            return {"type": "order", "data": {"statuses": statuses or [{"error": "nothing filled"}]}}
 
         return parse
 
-    def _limit_call(self, f, is_buy: bool, sz: int, limit_px: int, book=None):
-        ids = self.info.hints(f["name"], is_buy, limit_px, exclude=self.address, book=book or self._book(f["name"]))
-        if self.mode == "vault":
-            return (self.vault.functions.limitBuy if is_buy else self.vault.functions.limitSell)(f["index"], sz, limit_px, ids)
-        if self.mode == "account":
-            return (self.account.functions.limitBuyInBook if is_buy else self.account.functions.limitSellInBook)(f["index"], sz, limit_px, ids)
-        self._approve(self.info.usdc if is_buy else f["tokenC"], f["book"])
-        return (f["bookC"].functions.limitBuy if is_buy else f["bookC"].functions.limitSell)(sz, limit_px, ids)
+    def order(self, name: str, is_buy: bool, sz: float, limit_px: float, order_type: Dict[str, Any] = IOC) -> Dict[str, Any]:
+        """Immediate-or-cancel order for `sz` tokens with the limit `limit_px`.
 
-    def _cancel_call(self, f, oid: int):
-        if self.mode == "vault":
-            return self.vault.functions.cancel(f["index"], oid)
-        if self.mode == "account":
-            return self.account.functions.cancelInBook(f["index"], oid)
-        return f["bookC"].functions.cancel(oid)
-
-    def order(self, name: str, is_buy: bool, sz: float, limit_px: float, order_type: Dict[str, Any] = GTC) -> Dict[str, Any]:
-        """Limit order for `sz` tokens at `limit_px` or better.
-
-        Gtc: what the book offers at the price or better fills at once (0.07% taker fee), the rest waits in the book.
-        Ioc: the same, but a rest is cancelled right away (a second transaction).
+        A sell offers `sz` tokens; the pool takes them down to `limit_px` and the rest stays with you.
+        A buy pays at most `sz` x `limit_px` mUSDC; the pool sells up to `limit_px`, so you get at least `sz`
+        tokens if it fills completely (more when the price was better), and unspent mUSDC stays with you.
+        If the market is already past the limit, the pool refuses and nothing is sent.
         """
+        tif = order_type.get("limit", {}).get("tif", "Ioc")
+        if tif not in ("Ioc", "Gtc"):
+            raise ValueError("a pool has no resting orders: use Ioc, or provide_liquidity for a range that waits")
         f = self.info.fund(name)
-        tif = order_type["limit"]["tif"]
-        if tif not in ("Gtc", "Ioc"):
-            raise ValueError("order types here: Gtc and Ioc")
-        if tif == "Ioc" and self.pipelining:
-            raise ValueError("Ioc needs the order's result before it can cancel the rest: use it without pipelining")
-        r = self._send(self._limit_call(f, is_buy, to_units(sz), to_units(limit_px)), self._order_parser(f))
-        if tif == "Ioc" and r["status"] == "ok":
-            for s in r["response"]["data"]["statuses"]:
-                if "resting" in s:
-                    c = self.cancel(name, s["resting"]["oid"])
-                    s["cancelled"] = c["status"] == "ok"
-        return r
+        lim = to_units(limit_px)
+        amount = to_units(sz) * lim // ONE if is_buy else to_units(sz)
+        return self._send(self._swap_call(f, is_buy, amount, 0, lim), self._fill_parser([f]))
 
     def bulk_orders(self, order_requests: List[OrderRequest]) -> Any:
-        """Several Gtc limit orders. Through a trading account: one transaction, all or nothing. Otherwise one transaction each."""
+        """Several orders. Through a trading account: one transaction, all or nothing. Otherwise one transaction each."""
         if self.mode == "account":
-            calls, f0 = [], None
-            books: Dict[str, Any] = {}
+            calls, funds = [], []
             for o in order_requests:
                 f = self.info.fund(o["coin"])
-                f0 = f0 or f
-                books.setdefault(f["name"], self.info.raw_book(f["name"]))
-                calls.append(self._limit_call(f, o["is_buy"], to_units(o["sz"]), to_units(o["limit_px"]), books[f["name"]])._encode_transaction_data())
-            return self._send(self.account.functions.batch(calls), self._multi_parser([self.info.fund(o["coin"]) for o in order_requests]))
-        return [self.order(o["coin"], o["is_buy"], o["sz"], o["limit_px"], o.get("order_type", GTC)) for o in order_requests]
-
-    def _multi_parser(self, funds):
-        seen, parsers = set(), []
-        for f in funds:
-            if f["name"] not in seen:
-                seen.add(f["name"])
-                parsers.append(self._order_parser(f))
-
-        def parse(rc):
-            statuses = []
-            for p in parsers:
-                statuses += p(rc)["data"]["statuses"]
-            return {"type": "order", "data": {"statuses": statuses}}
-
-        return parse
-
-    def modify_order(self, oid: int, name: str, is_buy: bool, sz: float, limit_px: float) -> Any:
-        """Cancel and replace. Through a trading account both happen in one transaction."""
-        f = self.info.fund(name)
-        if self.mode == "account":
-            calls = [self._cancel_call(f, oid)._encode_transaction_data(), self._limit_call(f, is_buy, to_units(sz), to_units(limit_px))._encode_transaction_data()]
-            return self._send(self.account.functions.batch(calls), self._order_parser(f))
-        c = self.cancel(name, oid)
-        if c["status"] == "err":
-            return c
-        return self.order(name, is_buy, sz, limit_px)
+                funds.append(f)
+                lim = to_units(o["limit_px"])
+                amount = to_units(o["sz"]) * lim // ONE if o["is_buy"] else to_units(o["sz"])
+                calls.append(self._swap_call(f, o["is_buy"], amount, 0, lim)._encode_transaction_data())
+            uniq = list({f["name"]: f for f in funds}.values())
+            return self._send(self.account.functions.batch(calls), self._fill_parser(uniq))
+        return [self.order(o["coin"], o["is_buy"], o["sz"], o["limit_px"], o.get("order_type", IOC)) for o in order_requests]
 
     def market_open(self, name: str, is_buy: bool, sz: float, px_: Optional[float] = None, slippage: float = 0.05) -> Dict[str, Any]:
-        """Buy or sell `sz` tokens now, at no worse than the market price moved by `slippage`."""
+        """Buy or sell `sz` tokens now, at no worse than the pool price moved by `slippage`."""
         mid = px_ if px_ is not None else float(self.info.all_mids()[name])
         limit = mid * (1 + slippage) if is_buy else mid * (1 - slippage)
         return self.order(name, is_buy, sz, round(limit, 6), IOC)
@@ -227,32 +184,48 @@ class Exchange:
         return self.market_open(name, False, amount / ONE, None, slippage)
 
     def market_buy_usdc(self, name: str, usdc: float, slippage: float = 0.01) -> Dict[str, Any]:
-        """Spend up to `usdc` (fee included) on whatever the book offers; refuses if it buys more than `slippage` fewer tokens than quoted."""
+        """Spend `usdc` now; refuses if it buys more than `slippage` fewer tokens than quoted just before."""
         f = self.info.fund(name)
-        amount, ids = to_units(usdc), self.info.hints(name, True, None, exclude=self.address)
-        quote = f["bookC"].functions.quoteBuy(amount, ids).call()[0]
-        floor = int(quote * (1 - slippage))
-        if self.mode == "vault":
-            fn = self.vault.functions.buy(f["index"], amount, floor, ids)
-        elif self.mode == "account":
-            fn = self.account.functions.buyInBook(f["index"], amount, floor, ids)
-        else:
-            self._approve(self.info.usdc, f["book"])
-            fn = f["bookC"].functions.buy(amount, floor, ids)
-        return self._send(fn, self._order_parser(f))
+        amount = to_units(usdc)
+        floor = int(self.info.quote(name, True, amount) * (1 - slippage))
+        return self._send(self._swap_call(f, True, amount, floor, 0), self._fill_parser([f]))
 
-    def cancel(self, name: str, oid: int) -> Dict[str, Any]:
-        return self._send(self._cancel_call(self.info.fund(name), oid), lambda rc: {"type": "cancel", "data": {"statuses": ["success"]}})
+    def market_sell_tokens(self, name: str, sz: float, slippage: float = 0.01) -> Dict[str, Any]:
+        """Sell `sz` tokens now; refuses if it brings more than `slippage` less than quoted just before."""
+        f = self.info.fund(name)
+        amount = to_units(sz)
+        floor = int(self.info.quote(name, False, amount) * (1 - slippage))
+        return self._send(self._swap_call(f, False, amount, floor, 0), self._fill_parser([f]))
 
-    def bulk_cancel(self, cancel_requests: List[Dict[str, Any]]) -> Any:
-        """[{"coin", "oid"}]. Through a trading account: one transaction."""
-        if self.mode == "account":
-            calls = [self._cancel_call(self.info.fund(c["coin"]), c["oid"])._encode_transaction_data() for c in cancel_requests]
-            return self._send(self.account.functions.batch(calls), lambda rc: {"type": "cancel", "data": {"statuses": ["success"] * len(calls)}})
-        return [self.cancel(c["coin"], c["oid"]) for c in cancel_requests]
+    # ---- liquidity: anyone, next to the fund's ---------------------------
+    def provide_liquidity(self, name: str, usd: float, tokens: float, px_low: float, px_high: float) -> Dict[str, Any]:
+        """Add up to `usd` mUSDC and `tokens` tokens between two prices (wallet mode). What the range does not need
+        comes back: a range entirely below the market takes only mUSDC (it buys as the price falls through it),
+        one above takes only tokens (it sells as the price rises). You earn the pool fee on trades through it."""
+        if self.mode != "wallet":
+            raise ValueError("liquidity is provided from a wallet")
+        f = self.info.fund(name)
+        self._approve(self.info.usdc, f["pool"])
+        self._approve(f["tokenC"], f["pool"])
+        c = f["poolC"]
 
-    def cancel_all(self) -> Any:
-        return self.bulk_cancel([{"coin": o["coin"], "oid": o["oid"]} for o in self.info.open_orders(self.address)])
+        def parse(rc):
+            e = c.events.Provided().process_receipt(rc, errors=DISCARD)[0]["args"]
+            return {"type": "provide", "pos": e["pos"], "usdc": px(e["usdcIn"]), "tokens": px(e["tokensIn"])}
+
+        return self._send(c.functions.provide(to_units(usd), to_units(tokens), to_units(px_low), to_units(px_high)), parse, force_wait=True)
+
+    def collect_fees(self, name: str, pos: int) -> Dict[str, Any]:
+        """Collect the fees one of your positions has earned."""
+        c = self.info.fund(name)["poolC"]
+        return self._send(c.functions.collect(pos), lambda rc: {"type": "collect", **{k: px(v) for k, v in c.events.Collected().process_receipt(rc, errors=DISCARD)[0]["args"].items() if k in ("usdcOut", "tokensOut")}}, force_wait=True)
+
+    def remove_liquidity(self, name: str, pos: int, fraction: float = 1.0) -> Dict[str, Any]:
+        """Take part (or all) of a position out, fees included. No notice period."""
+        c = self.info.fund(name)["poolC"]
+        liq = c.functions.positionInfo(pos).call()[2]
+        amount = liq if fraction >= 1 else int(liq * fraction)
+        return self._send(c.functions.remove(pos, amount), lambda rc: {"type": "remove", **{k: px(v) for k, v in c.events.Removed().process_receipt(rc, errors=DISCARD)[0]["args"].items() if k in ("usdcOut", "tokensOut")}}, force_wait=True)
 
     # ---- vaults -------------------------------------------------------
     def create_vault(self, name: str, description: str, usd: int) -> Dict[str, Any]:
@@ -265,8 +238,9 @@ class Exchange:
     def vault_usd_transfer(self, vault_address: str, is_deposit: bool, usd: int) -> Dict[str, Any]:
         """Deposit `usd` (6-decimal integer) into a vault, or withdraw shares worth about `usd`.
 
-        A withdrawal pays mUSDC: your fraction of the vault's cash plus what the market sale of your fraction of
-        each position brings. At most 1% less than simulated just before sending.
+        A withdrawal pays mUSDC: your fraction of the vault's cash plus what the sale of your fraction of each
+        position in the pool brings (down to NAV -55%; what the pool does not take comes as tokens).
+        At most 1% less than simulated just before sending.
         """
         v = self.info.contract("Vault", vault_address)
         if is_deposit:
@@ -275,14 +249,11 @@ class Exchange:
         mine = v.functions.balanceOf(self.wallet.address).call()
         price = v.functions.sharePrice().call()
         shares = min(mine, usd * ONE // price if price else mine)
-        idx = v.functions.positions().call()[0]
-        sym = {f["index"]: f["name"] for f in self.info.funds()}
-        ids = [self.info.hints(sym[i], False, None, exclude=v.address) for i in idx]
         try:
-            out = v.functions.redeem(shares, 0, ids).call({"from": self.wallet.address})
+            out = v.functions.redeem(shares, 0).call({"from": self.wallet.address})
         except Exception as e:
             return {"status": "err", "response": _reason(e)}
-        return self._send(v.functions.redeem(shares, out * 99 // 100, ids), lambda rc: {"type": "vaultTransfer", "shares": px(shares), "usdcSimulated": px(out)}, force_wait=True)
+        return self._send(v.functions.redeem(shares, out * 99 // 100), lambda rc: {"type": "vaultTransfer", "shares": px(shares), "usdcSimulated": px(out)}, force_wait=True)
 
     # ---- agents -------------------------------------------------------
     def approve_agent(self, expiry_seconds: int = 86400, volume_cap_usd: int = 1_000_000 * ONE, max_premium_bps: int = 1000,
@@ -317,32 +288,6 @@ class Exchange:
     def mint_test_usdc(self, amount: int, to: Optional[str] = None) -> Dict[str, Any]:
         """Test money: MockUSDC lets anyone mint."""
         return self._send(self.info.usdc.functions.mint(Web3.to_checksum_address(to or self.wallet.address), amount), force_wait=True)
-
-    # ---- the ladder as a liquidity pool: anyone adds cash to a rung -----
-    def deposit_bid(self, name: str, rung: int, usd: int) -> Dict[str, Any]:
-        """Add mUSDC (6 decimals) to rung `rung` (0 = NAV -50%, 45 = -0.5%). It buys before the fund's cash there."""
-        b = self.info.fund(name)["bookC"]
-        self._approve(self.info.usdc, b.address)
-        return self._send(b.functions.depositBid(rung, usd), force_wait=True)
-
-    def request_withdraw_bid(self, name: str, rung: int) -> Dict[str, Any]:
-        """Give notice on a deposit; it can be taken out one voting period later."""
-        return self._send(self.info.fund(name)["bookC"].functions.requestWithdraw(rung), force_wait=True)
-
-    def withdraw_bid(self, name: str, rung: int) -> Dict[str, Any]:
-        """After the notice: your share of the rung's depositor cash and the tokens it bought."""
-        return self._send(self.info.fund(name)["bookC"].functions.withdrawBid(rung), force_wait=True)
-
-    def claim_bid_tokens(self, name: str, rung: int) -> Dict[str, Any]:
-        """Collect the tokens your deposit on a rung has bought so far."""
-        return self._send(self.info.fund(name)["bookC"].functions.claimBidTokens(rung), force_wait=True)
-
-    def mint_from_fund(self, name: str, usd: int, slippage: float = 0.01) -> Dict[str, Any]:
-        """Buy new tokens directly from the fund at its issue price, within what holders approved."""
-        f = self.info.fund(name)["fundC"]
-        price = f.functions.issuePrice().call()
-        self._approve(self.info.usdc, f.address)
-        return self._send(f.functions.mint(usd, int(usd * ONE // price * (1 - slippage))), force_wait=True)
 
     def claim_dividend(self, name: str, holder: Optional[str] = None) -> Dict[str, Any]:
         return self._send(self.info.fund(name)["fundC"].functions.claimDividend(Web3.to_checksum_address(holder or self.address)), force_wait=True)

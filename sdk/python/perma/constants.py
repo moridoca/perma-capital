@@ -1,4 +1,8 @@
-"""Deployments the SDK knows. Amounts on-chain have 6 decimals (mUSDC and every fund token)."""
+"""Deployments the SDK knows. Amounts on-chain have 6 decimals (mUSDC and every fund token).
+
+ARBITRUM_SEPOLIA below is the order-book deployment of 2026 (PR #9). This SDK reads the Uniswap v4 version
+(FundPool); it works there only after a redeploy with scripts/perma/deploy_arbitrum_sepolia.ts, whose output
+replaces these addresses. Until then use the local chain (test/serve.js, test/chain.json)."""
 
 ARBITRUM_SEPOLIA = {
     "name": "arbitrum-sepolia",
@@ -18,4 +22,3 @@ ARBITRUM_SEPOLIA = {
 DECIMALS = 6
 ONE = 10**DECIMALS
 MAX_UINT = 2**256 - 1
-NO_ORDER = MAX_UINT  # what limitBuy / limitSell return as id when nothing is left to rest

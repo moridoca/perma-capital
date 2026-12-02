@@ -11,10 +11,6 @@ if not vault:
 vault_exchange = Exchange(exchange.wallet, exchange.network, vault_address=vault, info=info)
 coin = "pBUY"
 mid = float(info.all_mids()[coin])
-result = vault_exchange.order(coin, True, 5, round(mid * 0.9, 4))
-print(result)
+# buy 5 tokens for the vault, at most 1% above the pool price (the vault itself never goes past NAV +5%)
+print(vault_exchange.order(coin, True, 5, round(mid * 1.01, 6)))
 print(info.vault_details(vault, address))
-if result["status"] == "ok":
-    for status in result["response"]["data"]["statuses"]:
-        if "resting" in status:
-            print(vault_exchange.cancel(coin, status["resting"]["oid"]))
