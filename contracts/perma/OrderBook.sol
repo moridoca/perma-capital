@@ -13,6 +13,7 @@ interface INavSource {
     function issue(address to, uint256 tokens) external;
     function issuanceApproved() external view returns (uint256);
     function fee(uint256 usdc) external;
+    function governor() external view returns (address);
 }
 
 /// @title OrderBook - the secondary market of one sub-fund
@@ -43,10 +44,11 @@ interface INavSource {
 contract OrderBook {
     uint256 public constant LEVELS = 250;       // bid rungs below NAV, down to NAV -50%
     uint256 public constant STEP_BPS = 20;      // one rung = 0.2% of NAV
-    uint256 public constant RESALE_MARKUP_BPS = 10; // a rung sells 0.1% of NAV above the price it buys at
-    uint256 public constant ISSUE_PREMIUM_BPS = 20; // new tokens are issued at NAV +0.2%
-    uint256 public constant TAKER_FEE_BPS = 7;  // 0.07%, paid in mUSDC to the fund
-    uint256 public constant MIN_ORDER = 1e6;    // smallest resting order: 1 token
+    // Governable by holder vote through the fund's Governor (design/GOVERNANCE.md, phase 1).
+    uint256 public RESALE_MARKUP_BPS = 10; // a rung sells 0.1% of NAV above the price it buys at
+    uint256 public ISSUE_PREMIUM_BPS = 20; // new tokens are issued at NAV +0.2%
+    uint256 public TAKER_FEE_BPS = 7;      // 0.07%, paid in mUSDC to the fund
+    uint256 public MIN_ORDER = 1e6;        // smallest resting order: 1 token
 
     uint256 private constant ONE = 1e6;
     uint256 private constant BPS = 10_000;
@@ -108,6 +110,21 @@ contract OrderBook {
         token = IERC20Like(token_);
         usdc = IERC20Like(usdc_);
         fund = fund_;
+    }
+
+    /// @notice Called by the fund's Governor after a holder vote and its timelock. The
+    ///         Governor enforces the voted bounds; these caps are a last guard.
+    ///         A new markup applies to every rung at once, since rung prices are computed live.
+    event ParamSet(bytes32 indexed key, uint256 value);
+
+    function setParam(bytes32 key, uint256 value) external {
+        require(msg.sender == INavSource(fund).governor(), "Book: only governor");
+        if (key == "TAKER_FEE_BPS") { require(value <= 100); TAKER_FEE_BPS = value; }
+        else if (key == "RESALE_MARKUP_BPS") { require(value > 0 && value <= 200); RESALE_MARKUP_BPS = value; }
+        else if (key == "ISSUE_PREMIUM_BPS") { require(value <= 500); ISSUE_PREMIUM_BPS = value; }
+        else if (key == "MIN_ORDER") { require(value > 0); MIN_ORDER = value; }
+        else revert("Book: unknown key");
+        emit ParamSet(key, value);
     }
 
     // ------------------------------------------------------------------
@@ -198,7 +215,7 @@ contract OrderBook {
     }
 
     /// @dev What a rung asks for the tokens it bought: its bid plus the fixed markup.
-    function _ask(uint256 nav, uint256 i) private pure returns (uint256) {
+    function _ask(uint256 nav, uint256 i) private view returns (uint256) {
         return (nav * (BPS - (RUNGS - i) * STEP_BPS + RESALE_MARKUP_BPS)) / BPS;
     }
 
@@ -406,7 +423,7 @@ contract OrderBook {
         if ((size * price) / ONE == 0) return 0;
     }
 
-    function _fee(uint256 cash) private pure returns (uint256) {
+    function _fee(uint256 cash) private view returns (uint256) {
         return (cash * TAKER_FEE_BPS + BPS - 1) / BPS;
     }
 
@@ -588,8 +605,8 @@ contract OrderBook {
         _close(id, o);
     }
 
-    function _checkOrder(uint256 tokenAmount, uint256 price) private pure {
-        require(tokenAmount >= MIN_ORDER, "Book: order below 1 token");
+    function _checkOrder(uint256 tokenAmount, uint256 price) private view {
+        require(tokenAmount >= MIN_ORDER, "Book: order below minimum");
         require(price > 0 && price <= type(uint64).max, "Book: bad price");
     }
 

@@ -23,6 +23,10 @@ const YEAR_SECONDS = 300
 const VOTING_SECONDS = 180
 // Lock on a vault deposit. Production would be 86400 (one day).
 const VAULT_LOCK_SECONDS = 120
+// Governor timelocks (design/GOVERNANCE.md). Production: 604800 / 1209600 / 172800.
+const PARAM_DELAY_SECONDS = 120
+const CONST_DELAY_SECONDS = 240
+const MIN_DELAY_SECONDS = 60
 
 const SUB_FUNDS = [
   ['Perma Buyout', 'pBUY'],
@@ -140,12 +144,22 @@ const artifact = async (name: string) => {
     for (let i = 0; i < count; i++) {
       // overview returns: name, fund, token, book, vesting, navPerToken, marketPrice, premiumBps, netAssets
       const o = await umbrella.overview(i)
-      out.subFunds.push({ name: o[0], fund: o[1], token: o[2], book: o[3], vesting: o[4] })
+      // one Governor per sub-fund, connected once by the GP (skipped if already connected)
+      const fundC = new E.Contract(o[1], (await artifact('SubFund')).abi, gp)
+      let governor = await fundC.governor()
+      if (/^0x0+$/.test(governor)) {
+        const g = await deployOrAttach('Governor', [o[1], PARAM_DELAY_SECONDS, CONST_DELAY_SECONDS, MIN_DELAY_SECONDS], '')
+        governor = addrOf(g)
+        console.log('  connecting the Governor of ' + o[0] + ' ... confirm in MetaMask')
+        await (await fundC.setGovernor(governor, FEES)).wait()
+      }
+      out.subFunds.push({ name: o[0], fund: o[1], token: o[2], book: o[3], vesting: o[4], governor })
       console.log('  ' + o[0])
       console.log('      fund    ' + o[1])
       console.log('      token   ' + o[2])
       console.log('      book    ' + o[3])
       console.log('      vesting ' + o[4])
+      console.log('      governor ' + governor)
     }
 
     try {

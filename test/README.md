@@ -11,6 +11,11 @@ orders, cancelling, the session-key account, the surplus pot with buyback and di
 a run of random trading in which the book must hold exactly the ladder plus the escrow of
 open orders.
 
+`gov.test.js` checks the Governor: connecting it once, only the GP proposing with a document
+hash, bounds and steps, a parameter vote through quorum, majority and timelock to execution by
+anyone, a defeated vote, a constitutional change at 2/3 with its longer timelock, and the
+re-check at execution.
+
 `vault.test.js` checks the leader-run vaults: opening, deposits and the leader's 5%, trading
 by the leader only, the two valuations (new shares at the higher of market and NAV, profit
 at the lower), agents, share transfers, the lock, the 10% profit share, withdrawal in mUSDC
