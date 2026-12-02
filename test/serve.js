@@ -12,7 +12,8 @@ const U = (n) => E.parseUnits(String(n), 6)
   const send = async (p) => (await p).wait()
   const usdc = await deploy('MockUSDC', []), comp = await deploy('ComponentDeployer', []), fd = await deploy('SubFundDeployer', [await comp.getAddress()])
   const deployBlock = await provider.getBlockNumber()
-  const umbrella = await deploy('UmbrellaFactory', [await usdc.getAddress(), await fd.getAddress(), 300, 180])
+  // a long year by default, so the ladder's reference price does not drift below NAV while you try things
+  const umbrella = await deploy('UmbrellaFactory', [await usdc.getAddress(), await fd.getAddress(), Number(process.env.YEAR || 31536000), 180])
   for (const [n, s] of [['Perma Buyout', 'pBUY'], ['Perma Growth', 'pGRO']]) await send(umbrella.createSubFund(n, s))
   const accounts = await deploy('TradingAccountFactory', [await umbrella.getAddress()])
   const vaults = await deploy('VaultFactory', [await umbrella.getAddress(), Number(process.env.LOCK || 3)])
@@ -23,8 +24,8 @@ const U = (n) => E.parseUnits(String(n), 6)
   await send(fund.connect(accts[1]).buy(U(600000))); await send(fund.connect(accts[2]).buy(U(300000))); await send(fund.connect(accts[3]).buy(U(100000)))
   await send(fund.closeSale())
   await send(fund.deployCapital(accts[9].address, U(400000), 'Acquisition: PortCo A'))
-  // holders approve new tokens, so there is something to buy above NAV
-  await send(fund.proposeIssuance(U(500000))); await send(fund.connect(accts[1]).voteIssuance(U(520000))); await send(fund.connect(accts[3]).executeIssuance()); await send(fund.connect(accts[1]).withdrawIssuanceVotes(1))
+  // holders approve new tokens (at most 10% of eligible supply per vote), so there is something to buy above NAV
+  await send(fund.proposeIssuance(U(100000))); await send(fund.connect(accts[1]).voteIssuance(U(520000))); await send(fund.connect(accts[3]).executeIssuance()); await send(fund.connect(accts[1]).withdrawIssuanceVotes(1))
   fs.writeFileSync(path.join(__dirname, 'chain.json'), JSON.stringify({ name: 'local', chain_id: 421614, rpc_url: 'http://127.0.0.1:' + (process.env.PORT || 8545), umbrella: await umbrella.getAddress(), usdc: await usdc.getAddress(),
     vaults: await vaults.getAddress(), trading_accounts: await accounts.getAddress(), deploy_block: deployBlock, max_fee_gwei: 3, priority_fee_gwei: 0, log_chunk: 5000,
     mnemonic: 'myth like bonus scare over problem client lizard pioneer submit female collect' }, null, 1))

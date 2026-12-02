@@ -19,7 +19,9 @@ import { ethers } from 'ethers'
 const CHAIN_ID = 421614
 
 // Demo clock. Production values would be 31536000 (365 days) and 604800 (7 days).
-const YEAR_SECONDS = 300
+// One hour: the ladder's reference price slides 0.5% below NAV per "month" (5 minutes) without a
+// new mark, at most 5% - with 300 seconds it would hit 5% after about 4 minutes.
+const YEAR_SECONDS = 3600
 const VOTING_SECONDS = 180
 // Lock on a vault deposit. Production would be 86400 (one day).
 const VAULT_LOCK_SECONDS = 120

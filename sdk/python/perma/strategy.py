@@ -98,7 +98,7 @@ class Runner:
         b = self.info.raw_book(self.st["fund"])
         best_bid, best_ask = 0, (b["issue"] if b["issuable"] > 0 else 0)
         for i in range(len(b["bids"])):
-            if b["cash"][i] > 0 and b["bids"][i] > best_bid:
+            if b["cash"][i] + b["depositorCash"][i] > 0 and b["bids"][i] > best_bid:
                 best_bid = b["bids"][i]
             if b["tokens"][i] > 0 and (best_ask == 0 or b["asks"][i] < best_ask):
                 best_ask = b["asks"][i]

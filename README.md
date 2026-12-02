@@ -53,7 +53,7 @@ with `scripts/perma/deploy_sepolia.ts`.
 | Perma Growth (pGRO) | `0x16F1De8877aB2A18eEFE1f49cf3bfDDFD0c469C6` |
 | Perma Agriculture (pAGR) | `0x6D3494e3ab8B6819A6322d4a05D5c66F08cA12BD` |
 
-Demo clock: one "year" is 300 seconds, a GP-removal vote stays open for 180 seconds.
+Demo clock: one "year" is 3,600 seconds (the ladder's reference price slides 0.5% below NAV per 5-minute "month" without a new mark, at most 5%), a holder vote stays open for 180 seconds.
 Token, order book and vesting addresses are in `scripts/perma/sepolia-deployment.json`.
 
 ## The dashboard
@@ -118,8 +118,10 @@ What the page does not pretend:
 - **There are no company-level statements on-chain.** The contracts hold one number for the
   whole portfolio and a memo per transaction, so the report shows exactly that. Invested
   value is flagged as GP-reported wherever it appears.
-- **Valuations cannot be disputed** in this prototype. The only check on the GP is removal
-  by vote.
+- **Valuations cannot be disputed** in this version, and holders cannot replace the GP. What
+  limits a wrong valuation is the code: the fund's bids pay out at most 25% of their cash
+  between two marks, the reference price slides below NAV as a mark gets old, and new tokens
+  are never issued below NAV.
 
 The page suggests a tip of 0.05 gwei to the wallet. Sepolia's base fee is close to zero, so
 the tip is the whole price, and MetaMask's default of 1.5 gwei costs 30 times as much.
@@ -135,13 +137,13 @@ The numbers are from a run of exactly these steps on a local chain.
 |---|---|---|
 | 1 | Portfolio: get test mUSDC, 2,000,000 | Wallet funded |
 | 2 | Trade: primary sale, 1,000,000 | 1,000,000 pBUY at $1.00 |
-| 3 | Trade: close the sale, open the market (GP) | 50,000 mUSDC (5% of the sale) become fund-owned liquidity: 250 bids from NAV −0.2% down to NAV −50%, 40% of the cash down to −10%, 30% to −20%, 20% to −40%, 10% to −50%. Nothing is on offer yet, so the market price is the top bid, $0.9980 |
+| 3 | Trade: close the sale, open the market (GP) | 50,000 mUSDC (5% of the sale) become fund-owned liquidity: 46 bids below NAV, 40 core rungs in 0.5% steps to −20% (1,000 mUSDC each, 80%) and 6 emergency rungs to −50% (1,666.67 each, 20%). Nothing is on offer yet, so the market price is the top bid, $0.9950. The fund may pay out 12,500 mUSDC (25%) before the next mark |
 | 4 | Funds, Manager: deploy capital, 600,000 | NAV stays $1.00; vault cash 350,000 |
 | 5 | Trade: buy for 5,000 mUSDC | "Nothing on offer": no holder sells, and new tokens need a holder vote. The GP proposes an amount under Funds, Manager; the GP cannot vote, so approving it takes a second wallet that holds tokens (Govern) |
 | 6 | Trade: Limit, sell 10,000 at 1.0010 | Rests in the book below the issue price, marked "you"; listed under Open orders |
-| 7 | Trade: Market, sell 25,000 | The ladder takes all of it over 62 rungs at an average of $0.9380. Market $0.8779, NAV $1.0016, discount 12.3%. The 16.43 mUSDC fee is in the surplus pot |
+| 7 | Trade: Market, sell 25,000 | The ladder takes 12,941.81 over 13 rungs at an average of $0.9652, then the fund's outflow limit of 12,500 mUSDC is used up and the rest stays with the seller. Of the tokens bought, 9,706.36 are offered again one rung higher and 3,235.45 kept. Market $0.9379, NAV $1.0005, discount 6.3%. The 8.75 mUSDC fee is in the surplus pot. Anyone can add cash to a rung under Portfolio → Provide liquidity; it buys before the fund |
 | 8 | Funds, Manager: propose a buyback or a dividend | The GP can ask for at most what is in the surplus pot. Like new tokens, it needs a yes from more than 50% of eligible supply, so a second wallet that holds tokens (Govern). After approval the GP buys back (only below NAV) or pays the dividend; holders collect it under Govern |
-| 9 | Funds, Manager: revalue the portfolio, 750,000 | NAV $1.1554, market $1.0127. Every rung moves with it (top bid $1.1531, lowest bid $0.5777). The limit order at $1.0010 keeps its price and is now the cheapest offer in the book |
+| 9 | Funds, Manager: revalue the portfolio, 750,000 | NAV $1.1524, market $1.0804. Every rung moves with it (top bid $1.1467, lowest bid $0.5762) and the outflow limit starts again (9,375 mUSDC). The limit order at $1.0010 keeps its price and is now the cheapest offer in the book |
 | 10 | Funds, Rules, after one demo year: mint the fee tranche | 2% of supply in new tokens, locked in vesting |
 
 ### Variant: sell out the whole sale first
@@ -153,18 +155,18 @@ the GP) can close the sale. Numbers from a local run with one non-GP wallet:
 |---|---|---|
 | 1 | Portfolio: get test mUSDC, 9,500,000 | Wallet funded |
 | 2 | Trade: primary sale, 9,500,000 | Sale sold out; the close button opens for every wallet |
-| 3 | Trade: close the sale, open the market | 475,000 mUSDC become fund-owned liquidity (3,800 on each of the first 50 bid rungs, 2,850 on the next 50, 950 on each of the 150 below); vault cash 9,025,000; NAV $1.00, market $0.9980 (top bid) |
-| 4 | Trade: sell 250,000 | The book takes all of it at an average of $0.9346. Market $0.8700, NAV $1.0018, discount 13.2%. Surplus pot: 163.68 mUSDC of fees |
+| 3 | Trade: close the sale, open the market | 475,000 mUSDC become fund-owned liquidity (9,500 on each of the 40 core rungs, 15,833.33 on each of the 6 emergency rungs); vault cash 9,025,000; NAV $1.00, market $0.9950 (top bid); outflow limit 118,750 mUSDC |
+| 4 | Trade: sell 250,000 | The book takes 122,947.19 at an average of $0.9652 until the outflow limit is used up. Market $0.9379, NAV $1.0005, discount 6.3%. Surplus pot: 83.13 mUSDC of fees |
 
-The ladder is deeper here: 3,800 mUSDC on each of the top rungs instead of 400, so it takes
-a larger sale to move the price. A buyback is no longer a rule anyone can trigger: it is paid
+The ladder is deeper here: 9,500 mUSDC on each core rung instead of 1,000, so it takes a
+larger sale to move the price. A buyback is no longer a rule anyone can trigger: it is paid
 from the surplus pot, proposed by the GP and approved by holders.
 
 The contract does not force a sell-out: the GP can still close early once anything is
 sold. Enforcing it would mean changing `closeSale` and deploying again.
 
 The wallet that deployed the contracts is the GP of all three sub-funds. The GP cannot vote
-on his own removal, so the governance steps need a second wallet that holds tokens.
+on his own proposals, so the holder votes need a second wallet that holds tokens.
 
 ## Second network: Arbitrum Sepolia
 

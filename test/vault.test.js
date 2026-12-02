@@ -18,12 +18,25 @@ const fails = async (p, text) => {
 
 ;(async () => {
   const LOCK = 600
-  const w = await boot()
+  // a long year: the age gap of the reference price would otherwise grow while the test runs in real time
+  const w = await boot({ year: 31536000, voting: 180 })
   PROV = w.provider
-  const { accts, usdc, fund, token, book, send, umbrella } = w
+  // fixed gas for every transaction to the fund, the book and the vaults (ganache's estimate is too low
+  // for trades through the ladder); each call is simulated first so a revert keeps its reason
+  const G = { gasLimit: 6000000 }
+  const withGas = (c) => new Proxy(c, { get(t, k) {
+    if (k === 'connect') return (sg) => withGas(t.connect(sg))
+    const v = t[k]
+    if (typeof v !== 'function') return v
+    let f = null; try { f = typeof k === 'string' && t.interface ? t.interface.getFunction(k) : null } catch (e) { f = null }
+    if (!f || f.stateMutability === 'view' || f.stateMutability === 'pure') return v.bind ? v.bind(t) : v
+    return async (...a) => { const last = a[a.length - 1], args = last && typeof last === 'object' && !Array.isArray(last) ? a : [...a, G]; await v.staticCall(...args); return v(...args) }
+  } })
+  const { accts, usdc, token, send, umbrella } = w
+  const fund = withGas(w.fund), book = withGas(w.book)
   const [gp, alice, bob, carol, dave, eve, frank] = accts
   await openMarket(w, 1000000) // alice 600,000, bob 300,000, carol 100,000 pBUY; NAV 1.00; ladder 50,000
-  const factory = await w.deploy('VaultFactory', [await umbrella.getAddress(), LOCK])
+  const factory = withGas(await w.deploy('VaultFactory', [await umbrella.getAddress(), LOCK]))
   const fAddr = await factory.getAddress()
   await send(usdc.mint(frank.address, U(1000000)))
   for (const a of [carol, dave, eve, frank]) await send(usdc.connect(a).approve(fAddr, E.MaxUint256))
@@ -35,7 +48,7 @@ const fails = async (p, text) => {
   await fails(factory.connect(dave).create('', 'x', U(100)), 'Vaults: name 1 to 32 characters')
   await send(factory.connect(dave).create('Momentum', 'Buys dips, sells rallies', U(10000)))
   assert.strictEqual(await factory.count(), 1n)
-  const vault = w.at('Vault', await factory.vaults(0))
+  const vault = withGas(w.at('Vault', await factory.vaults(0)))
   const vAddr = await vault.getAddress()
   for (const a of [carol, eve, frank]) await send(usdc.connect(a).approve(vAddr, E.MaxUint256))
   {
@@ -126,6 +139,8 @@ const fails = async (p, text) => {
 
   // ---------- agents; shares can be passed on ----------
   {
+    // Bob's sale used up the fund's outflow limit (25% of its bid cash between two marks): a mark resets it
+    assert((await book.outflowLeft()) < U(1)); await send(fund.markInvestments(0, 'mark after the sell-off'))
     await fails(vault.connect(eve).setAgent(frank.address, true), 'Vault: only the leader')
     await send(vault.connect(dave).setAgent(frank.address, true))
     const t0 = await vault.tokensTotal(0)
@@ -175,14 +190,17 @@ const fails = async (p, text) => {
     const [u0, t0] = await bal(carol.address)
     await send(vault.connect(carol).redeem(U(50000), 0, []))
     const [u1, t1] = await bal(carol.address)
-    assert(u1 > u0 && t1 === t0); assert.strictEqual((await vault.openOrders()).ids.length, 0)
+    assert(u1 > u0, 'paid in mUSDC'); assert.strictEqual((await vault.openOrders()).ids.length, 0)
+    // once the fund's outflow limit is used up, the part the ladder cannot take comes as tokens
+    if (t1 > t0) assert((await book.outflowLeft()) < U(1), 'tokens only when the fund\'s bids are capped')
     assert.strictEqual(await vault.tokensTotal(0), tokens - (tokens * burned) / supply)
-    ok('a withdrawal larger than the free balances cancels the vault\'s open orders and is paid in full; the leader cannot block it by staying invested')
+    ok('a withdrawal larger than the free balances cancels the vault\'s open orders and is paid in full (' + f6(u1 - u0) + ' mUSDC' + (t1 > t0 ? ' and ' + f6(t1 - t0) + ' pBUY the capped ladder could not take' : '') + '); the leader cannot block it by staying invested')
   }
   {
     // no bids left in the book: the position part comes as tokens instead
     const snap = await w.snap()
-    await send(book.connect(bob).sell(U(270000), 0, []))
+    // the fund's bids are capped (outflow limit) or used up: either way nothing buys
+    if ((await book.outflowLeft()) >= U(1)) await send(book.connect(bob).sell(U(270000), 0, []))
     await fails(book.connect(bob).sell(U(100), 0, []), 'Book: nothing to sell into')
     const s = await vault.balanceOf(dave.address), tokens = await vault.tokensTotal(0), cash = await vault.cashTotal()
     assert.strictEqual(s, await vault.totalSupply())

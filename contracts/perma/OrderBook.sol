@@ -615,8 +615,15 @@ contract OrderBook {
             if (x.cash != m.ext[n].cash) {
                 if (m.extTok[n] > 0) extAcc[n] += (m.extTok[n] * ACC) / x.shares;
                 x.cash = m.ext[n].cash;
-                if (x.cash == 0) {
-                    // the depositors' cash on this rung is spent: close the round
+                if (x.cash < ONE) {
+                    // the depositors' cash on this rung is spent: close the round. Less than 1 mUSDC
+                    // left over joins the fund's bid here; kept in the round, it would let the next
+                    // deposit buy an absurd number of shares and later fills would round to nothing.
+                    if (x.cash > 0) {
+                        rungs[n].cash += x.cash;
+                        cAfter += x.cash;
+                        x.cash = 0;
+                    }
                     roundEndAcc[n][extRound[n]] = extAcc[n];
                     extRound[n] += 1;
                     x.shares = 0;

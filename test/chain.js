@@ -20,7 +20,14 @@ async function boot(opts = {}) {
   const snap = () => gp.request({ method: 'evm_snapshot', params: [] })
   const revert = (id) => gp.request({ method: 'evm_revert', params: [id] })
   const warp = async (s) => { await gp.request({ method: 'evm_increaseTime', params: [s] }); await gp.request({ method: 'evm_mine', params: [] }) }
-  return { gp, provider, accts, deploy, at, usdc, components, fundDeployer, umbrella, accounts, fund, token, book, vesting, send, snap, revert, warp, o, ART }
+  // ganache sometimes swallows the first increaseTime after a run of transactions:
+  // repeat until the chain's clock has really moved by s seconds
+  const now = async () => Number((await gp.request({ method: 'eth_getBlockByNumber', params: ['latest', false] })).timestamp)
+  const warpAtLeast = async (s) => {
+    const t0 = await now()
+    for (let i = 0; i < 5 && (await now()) < t0 + s; i++) await warp(s)
+  }
+  return { gp, provider, warpAtLeast, accts, deploy, at, usdc, components, fundDeployer, umbrella, accounts, fund, token, book, vesting, send, snap, revert, warp, o, ART }
 }
 // Primary sale of `sold` tokens split over the buyers, then close: the book is seeded with sold/19.
 async function openMarket(w, sold = 1000000) {
