@@ -21,15 +21,24 @@ contract VestingDeployer {
     }
 }
 
+/// @dev Creates the order book. Split off because the book alone is close to the size
+///      limit; ComponentDeployer creates this helper in its own constructor.
+contract BookDeployer {
+    function deploy(address token, address usdc, address fund) external returns (address) {
+        return address(new OrderBook(token, usdc, fund));
+    }
+}
+
 contract ComponentDeployer {
     VestingDeployer public immutable vestings = new VestingDeployer();
+    BookDeployer public immutable books = new BookDeployer();
 
     function deploy(string calldata name, string calldata symbol, address usdc, uint256 yearSeconds)
         external
         returns (address token, address book, address vesting)
     {
         token = address(new FundToken(name, symbol, msg.sender));
-        book = address(new OrderBook(token, usdc, msg.sender));
+        book = books.deploy(token, usdc, msg.sender);
         vesting = vestings.deploy(token, msg.sender, yearSeconds);
     }
 }
