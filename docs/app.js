@@ -816,7 +816,8 @@
     { k: 'followon', t: 'New issuance', p: 'New tokens only in the amount holders approved by vote, at most 10% of eligible supply per vote and 20% per year, at max(NAV, market average) +0.2%, never below NAV. An approval lapses after a quarter year and pauses for a day after each valuation. Sold in the order book or minted directly, but not while the fund still offers cheaper tokens it bought back.' },
     { k: 'fee', t: 'Management fee', p: '2% of initial supply per year, paid in new tokens. Ten tranches at most, each locked for one year.', act: 'fee' },
     { k: 'gov', t: 'Manager', p: 'The GP manages the fund for good; holders cannot replace him (decision of 2 Dec 2026). He can move his role to a new wallet in two steps: propose, then accept from the new wallet.' },
-    { k: 'trust', t: 'Trust assumption', p: 'The value of off-chain investments is reported by the GP. It is the one input that is not verified on-chain.' }
+    { k: 'deploy', t: 'Capital deployment', p: 'The GP announces each investment first: at most 25% of net assets, one at a time. The cash leaves after one voting period; holders with more than a third of eligible supply can veto it in that time and get their tokens back afterwards (security audit, issue #1).' },
+    { k: 'trust', t: 'Trust assumption', p: 'The value of off-chain investments is reported by the GP. It is the one input that is not verified on-chain. Valuations move it by at most 20% of net assets per voting period, so a large write-down or write-up shows over several periods (security audit, issue #1).' }
   ]
   function ruleStatus(k) {
     const d = state.detail, t = now(), s = esc(d.symbol)
@@ -857,6 +858,11 @@
     }
     if (k === 'gov') {
       return /^0x0+$/.test(d.pendingGP) ? ['ok', 'GP ' + link(d.gp)] : ['off', 'GP ' + link(d.gp) + ' · <span class="pill live">key change</span> to ' + link(d.pendingGP) + ' waits for acceptance from the new wallet']
+    }
+    if (k === 'deploy') {
+      if (d.deployAmount === 0n) return ['ok', 'Nothing queued · limit ' + amt((d.netAssets * 2500n) / 10000n) + ' mUSDC per deployment · waiting period ' + dur(state.voting)]
+      const left = Number(d.deployReadyAt) - t, share = d.eligibleSupply > 0n ? Number((d.deployVeto * 10000n) / d.eligibleSupply) / 100 : 0
+      return ['off', '<span class="pill live">queued</span> <span class="num">' + amt(d.deployAmount) + '</span> mUSDC to ' + link(d.deployTo) + ' · veto ' + share.toFixed(1) + '% of eligible supply (more than 33.3% blocks) · ' + (left > 0 ? dur(left) + ' left' : 'ready to send')]
     }
     const share = d.netAssets > 0n ? Number((d.investedValue * 10000n) / d.netAssets) / 100 : 0
     return d.investedValue > 0n ? ['off', '<span class="pill warn">GP-reported</span> <span class="num">' + amt(d.investedValue) + '</span> mUSDC = ' + share.toFixed(1) + '% of net assets']

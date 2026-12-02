@@ -1,0 +1,38 @@
+{
+  "network": "arbitrum-sepolia",
+  "chainId": 421614,
+  "deployBlock": 331747291,
+  "gp": "0x4541C852aDdC826ea6D4A1fF6d55e855490FaCc7",
+  "yearSeconds": 300,
+  "votingSeconds": 180,
+  "usdc": "0x9944f1A0bd3C616eB09C694A90b4930384A6479A",
+  "components": "0x53402325d9d534EF22D2A2cD7DD63830d7c0D67c",
+  "fundDeployer": "0xaCAE8Bda0977E1C98ADE3C11dB3efc3db0CbE5D4",
+  "umbrella": "0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00",
+  "tradingAccounts": "0xfB32e73a3dE3F0e3c057695D18cf6f58cAC57a6a",
+  "vaults": "0x4A171285495bB9AE8b9f3E004b202205647a1a73",
+  "vaultLockSeconds": 120,
+  "subFunds": [
+    {
+      "name": "Perma Buyout",
+      "fund": "0x0E3CEd8EE6C925F9A9c2B60f6710A22b1D75A816",
+      "token": "0x342885442Ff4b5C6d4af67609908AaA1EC0d308c",
+      "book": "0x052EC21E9ca768f3BfA430D62779256a0783AEC0",
+      "vesting": "0x91cF255aA9Be65960C356e6DD8963c0701298A56"
+    },
+    {
+      "name": "Perma Growth",
+      "fund": "0x1a742ac2c5416A6d01A9D1C5b6A039bAC7EC1192",
+      "token": "0x4d658d4CF62f7974998ba795AA8D8C07e8473250",
+      "book": "0x3E9BD3d0d6a22E8273c647F8aE4E9B4c84e67ec7",
+      "vesting": "0xbfC574169921083AEa25E27A4D7aa7F8EA53D49b"
+    },
+    {
+      "name": "Perma Agriculture",
+      "fund": "0xF1C0EB10E6841F24575C05c6cDB5E8CccE765a37",
+      "token": "0x9D767c505e2212E6B5c1FC2e0BD6Ab73911b4742",
+      "book": "0xDf5111fC73E77bA269334992a3F051D490Bd64ea",
+      "vesting": "0x9603fae6a7078dfe5D2e7419422220B4E1bB7f73"
+    }
+  ]
+}

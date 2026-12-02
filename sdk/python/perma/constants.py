@@ -4,11 +4,13 @@ ARBITRUM_SEPOLIA = {
     "name": "arbitrum-sepolia",
     "chain_id": 421614,
     "rpc_url": "https://sepolia-rollup.arbitrum.io/rpc",
-    "umbrella": "0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00",
-    "usdc": "0x9944f1A0bd3C616eB09C694A90b4930384A6479A",
-    "vaults": "0x4A171285495bB9AE8b9f3E004b202205647a1a73",
-    "trading_accounts": "0xfB32e73a3dE3F0e3c057695D18cf6f58cAC57a6a",
-    "deploy_block": 331747291,
+    # ladder-as-pool contracts with the audit fixes, deployed 3 Dec 2026
+    "umbrella": "0xba7af44966831cebc39317776d575228957d6fd8",
+    "usdc": "0x3AF9887aF2331958bE8513d145cffDA6dE942Cb6",
+    # vault and trading-account factories are bound to an umbrella; not yet deployed for this one
+    "vaults": "",
+    "trading_accounts": "",
+    "deploy_block": 334568202,
     # Arbitrum charges the base fee only; the cap just has to stay above it.
     "max_fee_gwei": 0.2,
     "priority_fee_gwei": 0,

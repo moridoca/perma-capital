@@ -23,20 +23,22 @@ separate sub-funds that are issued once and never wound up. University prototype
 
 ## Live deployment (Arbitrum Sepolia, chain id 421614)
 
-The current contracts (order book with NAV ladder, surplus pot with buyback and dividend, vaults), deployed 22 Nov 2026. This is
-the network the dashboard opens with.
+The ladder-as-pool contracts with the audit fixes of issue #1 (queued capital deployment with a
+one-third holder veto, rolling limit on valuations), deployed 3 Dec 2026. Demo clock: one year =
+3600 s, voting period 180 s. This is the network the dashboard opens with.
 
 | Contract | Address |
 |---|---|
-| UmbrellaFactory | `0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00` |
-| MockUSDC | `0x9944f1A0bd3C616eB09C694A90b4930384A6479A` |
-| TradingAccountFactory (fast trading) | `0xfB32e73a3dE3F0e3c057695D18cf6f58cAC57a6a` |
-| VaultFactory | `0x4A171285495bB9AE8b9f3E004b202205647a1a73` |
-| Perma Buyout (pBUY) | `0x0E3CEd8EE6C925F9A9c2B60f6710A22b1D75A816` |
-| Perma Growth (pGRO) | `0x1a742ac2c5416A6d01A9D1C5b6A039bAC7EC1192` |
-| Perma Agriculture (pAGR) | `0xF1C0EB10E6841F24575C05c6cDB5E8CccE765a37` |
+| UmbrellaFactory | `0xba7af44966831cebc39317776d575228957d6fd8` |
+| MockUSDC | `0x3AF9887aF2331958bE8513d145cffDA6dE942Cb6` |
+| Perma Buyout (pBUY) – SubFund | `0x1ffc3bb1de6d41196cf3ba91c41f0343eb2ba7fb` |
+| pBUY token | `0xba1d32cbec10d76e19d7dc0a9a15f47e4fbe62d9` |
+| pBUY OrderBook (the ladder) | `0xa9acb5e1df6707d51328b98aeeeddb65655d0be0` |
 
-All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`.
+Trading-account and vault factories are not yet deployed for this umbrella. All addresses:
+`scripts/perma/arbitrum-sepolia-deployment.json`; the deployment of 22 Nov 2026 (umbrella
+`0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00`, with vaults) is recorded in
+`scripts/perma/arbitrum-sepolia-deployment-2026-11-22.json`.
 
 ## Earlier deployment (Sepolia, chain id 11155111)
 
