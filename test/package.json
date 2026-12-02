@@ -1,13 +1,16 @@
 {
-  "name": "perma-capital-tests",
-  "private": true,
-  "description": "Compiles contracts/perma and runs the order book and vault tests on a local chain.",
-  "scripts": {
-    "test": "node compile.js && node book.test.js && node vault.test.js && node strategy.test.js"
-  },
-  "dependencies": {
-    "ethers": "6.13.4",
-    "ganache": "7.9.2",
-    "solc": "0.8.28"
-  }
+ "name": "perma-capital-tests",
+ "private": true,
+ "scripts": {
+  "test": "node compile-all.js && node pool.test.js && FLIP=1 node pool.test.js && node fund.test.js && node accounts.test.js && node strategy.test.js",
+  "serve": "node compile-all.js && node serve.js"
+ },
+ "dependencies": {
+  "@uniswap/v4-core": "1.0.2",
+  "solmate": "6.8.0",
+  "solc": "0.8.26",
+  "ethers": "6.13.4",
+  "hardhat": "2.22.17"
+ },
+ "description": "Compiles contracts/perma and contracts/pool and runs the tests on Hardhat (cancun) with Uniswap v4-core."
 }

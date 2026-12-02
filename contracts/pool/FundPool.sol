@@ -204,9 +204,11 @@ contract FundPool is IUnlockCallback {
     function buyback(uint256 usdcIn, uint256 minTokensOut) external onlyController returns (uint256 tokensOut) {
         _pull(usdcIn, 0);
         bytes memory r = manager.unlock(abi.encode(uint8(2), uint256(0), int256(usdcIn), address(0)));
-        tokensOut = abi.decode(r, (uint256));
+        uint256 used;
+        (tokensOut, used) = abi.decode(r, (uint256, uint256));
         if (tokensOut < minTokensOut) revert Slippage();
-        emit BoughtBack(usdcIn, tokensOut);
+        _send(usdc, controller, usdcIn - used); // the pool ran out of tokens before the end
+        emit BoughtBack(used, tokensOut);
     }
 
     // ------------------------------------------------------------------
@@ -259,14 +261,24 @@ contract FundPool is IUnlockCallback {
     ///         taken from the caller (approve this contract), the output goes to `to`. This is the
     ///         same pool every Uniswap router reaches; vaults, trading accounts and the dashboard use
     ///         this entry because it needs no separate router contract.
-    function swap(bool buying, uint256 amountIn, uint256 minOut, address to) external returns (uint256 amountOut) {
+    /// @param limitPrice 0 for none; otherwise the trade stops at this price (mUSDC per token,
+    ///        6 decimals): a buy goes no higher, a sell no lower. Input the pool does not take
+    ///        at or inside the limit goes back to the caller, like an immediate-or-cancel order.
+    /// @return amountOut what `to` received
+    /// @return amountUsed the part of amountIn the pool took
+    function swap(bool buying, uint256 amountIn, uint256 minOut, uint256 limitPrice, address to)
+        external
+        returns (uint256 amountOut, uint256 amountUsed)
+    {
         if (!initialized) revert NotInitialized();
         require(amountIn > 0 && amountIn <= uint256(type(int256).max), "Pool: zero amount");
         _pull(buying ? amountIn : 0, buying ? 0 : amountIn);
-        bytes memory r = manager.unlock(abi.encode(uint8(buying ? 3 : 4), uint256(0), int256(amountIn), to));
-        amountOut = abi.decode(r, (uint256));
+        uint256 lim = limitPrice == 0 ? 0 : uint256(_sqrtPriceOf(limitPrice));
+        bytes memory r = manager.unlock(abi.encode(uint8(buying ? 3 : 4), lim, int256(amountIn), to));
+        (amountOut, amountUsed) = abi.decode(r, (uint256, uint256));
         if (amountOut < minOut) revert Slippage();
-        emit Swapped(msg.sender, to, buying, amountIn, amountOut);
+        if (amountIn > amountUsed) _send(buying ? usdc : token, msg.sender, amountIn - amountUsed);
+        emit Swapped(msg.sender, to, buying, amountUsed, amountOut);
     }
 
     /// @notice What swap() would pay out right now, fees included. Not a view (it runs the swap
@@ -301,22 +313,22 @@ contract FundPool is IUnlockCallback {
         (, , , address to) = abi.decode(data, (uint8, uint256, int256, address));
         if (kind == 5) {
             // quote: run the swap, then revert with its output so nothing stays changed
-            BalanceDelta dq = _swapExact(pos == 1, amount);
+            BalanceDelta dq = _swapExact(pos == 1, amount, 0);
             (int128 q0, int128 q1) = (dq.amount0(), dq.amount1());
             int128 outQ = (pos == 1) == tokenIs0 ? q0 : q1; // buying: out = token
             revert QuoteResult(uint256(uint128(outQ)));
         }
         bool buying = kind == 2 || kind == 3;
-        BalanceDelta d = _swapExact(buying, amount);
+        BalanceDelta d = _swapExact(buying, amount, kind == 2 ? 0 : uint160(pos));
         (uint256 uIn, uint256 tIn, uint256 uOut, uint256 tOut) = _clear(d);
         if (buying) {
-            require(uOut == 0 && tIn == 0 && uIn > 0, "Pool: wrong direction");
+            require(uOut == 0 && tIn == 0, "Pool: wrong direction");
             _send(token, kind == 2 ? controller : to, tOut);
-            return abi.encode(tOut);
+            return abi.encode(tOut, uIn);
         }
-        require(tOut == 0 && uIn == 0 && tIn > 0, "Pool: wrong direction");
+        require(tOut == 0 && uIn == 0, "Pool: wrong direction");
         _send(usdc, to, uOut);
-        return abi.encode(uOut);
+        return abi.encode(uOut, tIn);
     }
 
     /// @dev Pays what this contract owes the PoolManager and takes what it is owed, to itself.
@@ -329,10 +341,11 @@ contract FundPool is IUnlockCallback {
     }
 
     /// @dev Exact-input swap in the pool: buying pays mUSDC for tokens, selling pays tokens for mUSDC.
-    function _swapExact(bool buying, int256 amountIn) private returns (BalanceDelta) {
+    function _swapExact(bool buying, int256 amountIn, uint160 limit) private returns (BalanceDelta) {
         // the input currency is currency0 when (buying and usdc is currency0) or (selling and the token is)
         bool zeroForOne = buying ? !tokenIs0 : tokenIs0;
-        SwapParams memory sp = SwapParams(zeroForOne, -amountIn, zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1);
+        if (limit == 0) limit = zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1;
+        SwapParams memory sp = SwapParams(zeroForOne, -amountIn, limit);
         return manager.swap(key, sp, "");
     }
 

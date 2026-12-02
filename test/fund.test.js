@@ -48,7 +48,7 @@ const reverts = async (p, text) => {
 
   // ---------- sale and close ----------
   await send(fund.connect(alice).buy(U(400000))); await send(fund.connect(bob).buy(U(300000))); await send(fund.connect(carol).buy(U(300000)))
-  await reverts(pool.connect(alice).swap(true, U(1), 0, alice.address, G), 'NotInitialized')
+  await reverts(pool.connect(alice).swap(true, U(1), 0, 0, alice.address, G), 'NotInitialized')
   await reverts(fund.connect(alice).closeSale(), 'only GP before sell-out')
   await send(fund.closeSale())
   const h0 = await pool.holdings(), p0 = await fund.marketPrice(), nav0 = await fund.navPerToken()
@@ -63,15 +63,20 @@ const reverts = async (p, text) => {
   // ---------- trading in the pool: quote = swap ----------
   const q = await pool.quote.staticCall(true, U(20000))
   const dTok0 = await token.balanceOf(dave.address)
-  await send(pool.connect(dave).swap(true, U(20000), q, dave.address, G))
+  await send(pool.connect(dave).swap(true, U(20000), q, 0, dave.address, G))
   const got = (await token.balanceOf(dave.address)) - dTok0
   assert.strictEqual(got, q, 'quote ' + f6(q) + ' vs swap ' + f6(got))
   const p1 = await fund.marketPrice(), nav1 = await fund.navPerToken()
   assert(p1 > p0 && nav1 >= nav0, 'price up, NAV not down')
-  await reverts(pool.connect(dave).swap(true, U(1000), U(5000), dave.address, G), 'Slippage')
+  await reverts(pool.connect(dave).swap(true, U(1000), U(5000), 0, dave.address, G), 'Slippage')
   ok('Dave buys with 20,000 mUSDC: ' + f6(got) + ' tokens, exactly the quote; price $' + f6(p1) + '; the tokens came from the fund\'s range above $1, NAV $' + f6(nav1) + '; minOut is enforced')
-  const bU0 = await usdc.balanceOf(bob.address)
-  await send(pool.connect(bob).swap(false, U(75000), 0, bob.address, G))
+  const bU0 = await usdc.balanceOf(bob.address), bT0 = await token.balanceOf(bob.address)
+  await send(pool.connect(bob).swap(false, U(75000), 0, U(0.9), bob.address, G))
+  const pL = await fund.marketPrice(), soldL = bT0 - await token.balanceOf(bob.address)
+  assert(pL >= U(0.899) && pL <= U(0.9011) && soldL < U(75000) && soldL > 0n, 'limit: price ' + f6(pL) + ', sold ' + f6(soldL))
+  assert.strictEqual(await token.balanceOf(pAddr), 0n, 'FundPool keeps nothing')
+  ok('a sell limited at $0.90 stops there: ' + f6(soldL) + ' of 75,000 tokens sold, the rest comes back (immediate-or-cancel)')
+  await send(pool.connect(bob).swap(false, U(75000) - soldL, 0, 0, bob.address, G))
   const p2 = await fund.marketPrice(), nav2 = await fund.navPerToken()
   assert(p2 < U(0.8) && p2 > U(0.2), 'price ' + f6(p2) + ' left the core range but the backstop still bids')
   ok('Bob sells 75,000 tokens for ' + f6((await usdc.balanceOf(bob.address)) - bU0) + ' mUSDC: price $' + f6(p2) + ', NAV $' + f6(nav2) + ' (premium ' + (Number(await fund.premiumBps()) / 100) + '%); the backstop below $0.80 still bids, nothing defends a price')
@@ -115,14 +120,14 @@ const reverts = async (p, text) => {
   await reverts(fund.offerNewTokens(U(50000)), 'market below NAV')
   // buyers come back: Dave buys in steps until the market is above NAV
   let steps = 0
-  while ((await fund.marketPrice()) < (await fund.navPerToken()) * 101n / 100n) { await send(pool.connect(dave).swap(true, U(5000), 0, dave.address, G)); steps++ }
+  while ((await fund.marketPrice()) < (await fund.navPerToken()) * 101n / 100n) { await send(pool.connect(dave).swap(true, U(5000), 0, 0, dave.address, G)); steps++ }
   const pBefore = await fund.marketPrice(), navI = await fund.navPerToken(), out0 = await fund.outstandingSupply()
   await send(fund.offerNewTokens(U(50000)))
   const pos = await fund.issuePositions(0)
   const os1 = await fund.outstandingSupply(); assert(os1 >= out0 - 2n && os1 <= out0 + 2n, 'tokens on offer are not outstanding')
   await reverts(fund.connect(eve).harvestNewTokens(pos), 'not sold out')
   const vault0 = await fund.vaultCash()
-  while (!(await pool.issueSold(pos))) await send(pool.connect(dave).swap(true, U(10000), 0, dave.address, G))
+  while (!(await pool.issueSold(pos))) await send(pool.connect(dave).swap(true, U(10000), 0, 0, dave.address, G))
   await send(fund.connect(eve).harvestNewTokens(pos))
   const raised = (await fund.vaultCash()) - vault0, navI2 = await fund.navPerToken()
   assert(raised >= U(50000) * pBefore / 10n ** 6n, 'sold at or above the market at the offer: ' + f6(raised))

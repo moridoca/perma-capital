@@ -10,21 +10,18 @@ interface IUmbrellaForVault {
 
 interface ISubFundForVault {
     function token() external view returns (address);
-    function book() external view returns (address);
+    function pool() external view returns (address);
     function navPerToken() external view returns (uint256);
     function marketPrice() external view returns (uint256);
     function dividendOf(address who) external view returns (uint256);
     function claimDividend(address who) external returns (uint256);
 }
 
-interface IBookForVault {
-    function buy(uint256 usdcIn, uint256 minTokenOut, uint256[] calldata ids) external returns (uint256 tokenOut, uint256 usdcSpent);
-    function sell(uint256 tokenIn, uint256 minUSDCOut, uint256[] calldata ids) external returns (uint256 usdcOut, uint256 tokenSold);
-    function limitBuy(uint256 tokenAmount, uint256 price, uint256[] calldata ids) external returns (uint256 id, uint256 filled);
-    function limitSell(uint256 tokenAmount, uint256 price, uint256[] calldata ids) external returns (uint256 id, uint256 filled);
-    function cancel(uint256 id) external;
-    function lastPrice() external view returns (uint256);
-    function orders(uint256 id) external view returns (address maker, bool isBuy, uint64 price, uint128 tokens, uint128 cash);
+/// @dev The sub-fund's FundPool: its entry into the Uniswap v4 pool.
+interface IPoolForVault {
+    function swap(bool buying, uint256 amountIn, uint256 minOut, uint256 limitPrice, address to)
+        external
+        returns (uint256 amountOut, uint256 amountUsed);
 }
 
 interface IERC20ForVault {
@@ -36,9 +33,9 @@ interface IERC20ForVault {
 
 /// @title Vault: mUSDC that one leader trades for its depositors
 /// @notice Built after the user vaults of Hyperliquid (docs: Vaults, For vault
-///         leaders, For vault depositors) and separate from a sub-fund's own
-///         ladder: anyone can open a vault and trade it by any strategy; anyone
-///         can deposit and share in the result.
+///         leaders, For vault depositors): anyone can open a vault and trade it
+///         in the sub-funds' Uniswap v4 pools by any strategy; anyone can
+///         deposit and share in the result.
 ///
 ///         As on Hyperliquid:
 ///           - opened by anyone with at least 100 mUSDC of their own; name and
@@ -48,10 +45,9 @@ interface IERC20ForVault {
 ///             depositor withdraws; no management fee
 ///           - a deposit can be withdrawn after LOCK (one day in production)
 ///           - deposits and withdrawals are in mUSDC. A withdrawal takes the
-///             depositor's fraction of the cash; if the free cash does not
-///             cover it, open orders are cancelled, and the same fraction of
-///             every position is sold at market. The slippage of that sale is
-///             the withdrawing depositor's
+///             depositor's fraction of the cash, and the same fraction of
+///             every position is sold in the pool. The slippage of that sale
+///             is the withdrawing depositor's
 ///           - the leader can let agents trade for the vault
 ///           - the vault can be closed once all positions are sold
 ///           - shares are a token (ERC-20), with the ERC-4626 views asset,
@@ -60,16 +56,18 @@ interface IERC20ForVault {
 ///         Different, because there is no oracle price here:
 ///           - new shares are priced with fund tokens at the higher of market
 ///             price and NAV; value and profit use the lower of the two
-///           - what the book does not take in a withdrawal is paid out as tokens
-///           - trades fill no higher than NAV +5% and no lower than NAV -55%
+///           - what the pool does not take in a withdrawal is paid out as tokens
+///           - trades stop at NAV +5% (buys) and NAV -55% (sells): the leader
+///             can set a tighter limit, never a looser one. There are no
+///             resting orders: a limit trade fills what it can now and returns
+///             the rest
 contract Vault is ERC20 {
     uint256 private constant ONE = 1e6;
     uint256 public constant PROFIT_SHARE_BPS = 1000; // 10% of a depositor's profit
     uint256 public constant LEADER_MIN_BPS = 500;    // leader owns at least 5%
     uint256 public constant MAX_PREMIUM_BPS = 500;   // a buy never fills above NAV +5%
-    uint256 public constant MAX_DISCOUNT_BPS = 5500; // a sell never fills below NAV -55% (the ladder ends at -50%)
+    uint256 public constant MAX_DISCOUNT_BPS = 5500; // a sell never fills below NAV -55%
     uint256 public constant MAX_FUNDS = 6;           // sub-funds one vault can hold
-    uint256 public constant MAX_ORDERS = 8;          // resting orders one vault can have
 
     address public immutable factory;
     IUmbrellaForVault public immutable umbrella;
@@ -88,19 +86,11 @@ contract Vault is ERC20 {
     uint256[] private funds; // indices of the sub-funds this vault has traded
     mapping(uint256 => bool) private hasFund;
 
-    struct Resting {
-        uint64 fund;
-        uint192 id;
-    }
-    Resting[] private resting;
-
     bool private locked;
 
     event Deposited(address indexed who, uint256 usdc, uint256 shares);
     event Redeemed(address indexed who, uint256 shares, uint256 feeShares, uint256 usdc);
     event Traded(uint256 indexed fundIndex, bool buy, uint256 tokens, uint256 usdc);
-    event OrderRested(uint256 indexed fundIndex, uint256 id, bool buy, uint256 price, uint256 tokens);
-    event OrderRemoved(uint256 indexed fundIndex, uint256 id);
     event Closed();
     event AgentSet(address indexed agent, bool allowed);
 
@@ -147,24 +137,9 @@ contract Vault is ERC20 {
         return (m > n) == forIssue ? m : n;
     }
 
-    /// @dev mUSDC and tokens of one fund that sit in the vault's resting orders.
-    function _escrow(uint256 fundIndex, bool cash) private view returns (uint256 sum) {
-        for (uint256 k = 0; k < resting.length; k++) {
-            if (!cash && resting[k].fund != fundIndex) continue;
-            IBookForVault b = IBookForVault(ISubFundForVault(umbrella.subFunds(resting[k].fund)).book());
-            (, bool isBuy, , uint128 tokens, uint128 c) = b.orders(resting[k].id);
-            if (cash) {
-                if (isBuy) sum += c;
-            } else if (!isBuy) {
-                sum += tokens;
-            }
-        }
-    }
-
-    /// @notice mUSDC the vault owns: free, in the escrow of its buy orders, and
-    ///         dividends it has not collected yet.
+    /// @notice mUSDC the vault owns: free, and dividends it has not collected yet.
     function cashTotal() public view returns (uint256 c) {
-        c = usdc.balanceOf(address(this)) + _escrow(0, true);
+        c = usdc.balanceOf(address(this));
         for (uint256 k = 0; k < funds.length; k++) c += _fund(funds[k]).dividendOf(address(this));
     }
 
@@ -176,10 +151,9 @@ contract Vault is ERC20 {
         }
     }
 
-    /// @notice Tokens of one sub-fund the vault owns: free plus those in its sell orders.
+    /// @notice Tokens of one sub-fund the vault owns.
     function tokensTotal(uint256 fundIndex) public view returns (uint256) {
-        IERC20ForVault t = IERC20ForVault(ISubFundForVault(umbrella.subFunds(fundIndex)).token());
-        return t.balanceOf(address(this)) + _escrow(fundIndex, false);
+        return _token(fundIndex).balanceOf(address(this));
     }
 
     function _value(bool forIssue) private view returns (uint256 v) {
@@ -264,13 +238,11 @@ contract Vault is ERC20 {
     }
 
     /// @notice Withdraw: give shares back and receive mUSDC. You get your fraction of
-    ///         the vault's cash, and the same fraction of every position is sold at
-    ///         market for you. Open orders are cancelled only if the free balances
-    ///         do not cover it. What the book does not take comes as tokens.
-    ///         A depositor's profit is shared with the leader first (10%, in shares).
-    /// @param ids Per sub-fund the vault is in (order of positions()): resting buy
-    ///        orders to sell into, best first. May be empty: then only the ladders bid.
-    function redeem(uint256 shareAmount, uint256 minUsdcOut, uint256[][] calldata ids)
+    ///         the vault's cash, and the same fraction of every position is sold in
+    ///         the pool for you, down to NAV -55% at most. What the pool does not take
+    ///         comes as tokens. A depositor's profit is shared with the leader first
+    ///         (10%, in shares).
+    function redeem(uint256 shareAmount, uint256 minUsdcOut)
         external
         nonReentrant
         returns (uint256 usdcOut)
@@ -306,29 +278,24 @@ contract Vault is ERC20 {
         uint256 n = funds.length;
         uint256[] memory owed = new uint256[](n);
         usdcOut = (cashTotal() * burned) / supply;
-        bool short = usdcOut > usdc.balanceOf(address(this));
-        for (uint256 k = 0; k < n; k++) {
-            owed[k] = (tokensTotal(funds[k]) * burned) / supply;
-            if (owed[k] > _token(funds[k]).balanceOf(address(this))) short = true;
-        }
-        if (short) _cancelAll();
+        for (uint256 k = 0; k < n; k++) owed[k] = (tokensTotal(funds[k]) * burned) / supply;
         _burn(msg.sender, burned);
         if (msg.sender == leader && !closed) {
             require(balanceOf[leader] * 10_000 >= totalSupply * LEADER_MIN_BPS, "Vault: leader below 5%");
         }
 
-        // Sell the positions' part at market; what is not taken goes out as tokens.
+        // Sell the positions' part in the pool; what is not taken goes out as tokens.
         for (uint256 k = 0; k < n; k++) {
             if (owed[k] == 0) continue;
             IERC20ForVault t = _token(funds[k]);
-            address b = _fund(funds[k]).book();
+            address p = _fund(funds[k]).pool();
             uint256 sold = 0;
-            t.approve(b, owed[k]);
-            try IBookForVault(b).sell(owed[k], 0, k < ids.length ? ids[k] : new uint256[](0)) returns (uint256 got, uint256 s) {
+            t.approve(p, owed[k]);
+            try IPoolForVault(p).swap(false, owed[k], 0, _floor(funds[k]), address(this)) returns (uint256 got, uint256 used) {
                 usdcOut += got;
-                sold = s;
+                sold = used;
             } catch {}
-            t.approve(b, 0);
+            t.approve(p, 0);
             if (owed[k] > sold) require(t.transfer(msg.sender, owed[k] - sold), "Vault: token transfer failed");
         }
         require(usdcOut >= minUsdcOut, "Vault: less mUSDC than asked for");
@@ -342,7 +309,7 @@ contract Vault is ERC20 {
     }
 
     // ------------------------------------------------------------------
-    // Trading: the leader, in this umbrella's order books only
+    // Trading: the leader, in this umbrella's pools only
     // ------------------------------------------------------------------
 
     function _fund(uint256 fundIndex) private view returns (ISubFundForVault) {
@@ -368,124 +335,46 @@ contract Vault is ERC20 {
         funds.push(fundIndex);
     }
 
-    function buy(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256[] calldata ids)
+    /// @notice Buy tokens of one sub-fund in its pool. The trade stops at `limitPrice`
+    ///         (0 = none) and in any case at NAV +5%; unspent mUSDC stays in the vault.
+    function buy(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256 limitPrice)
         external
         onlyTrader
         nonReentrant
         returns (uint256 tokenOut, uint256 spent)
     {
         _track(fundIndex);
-        address b = _fund(fundIndex).book();
+        address p = _fund(fundIndex).pool();
         uint256 cap = _cap(fundIndex);
-        usdc.approve(b, usdcIn);
-        (tokenOut, spent) = IBookForVault(b).buy(usdcIn, minTokenOut, ids);
-        usdc.approve(b, 0);
-        require(IBookForVault(b).lastPrice() <= cap, "Vault: fill above NAV +5%");
+        uint256 lim = limitPrice == 0 || limitPrice > cap ? cap : limitPrice;
+        usdc.approve(p, usdcIn);
+        (tokenOut, spent) = IPoolForVault(p).swap(true, usdcIn, minTokenOut, lim, address(this));
+        usdc.approve(p, 0);
         emit Traded(fundIndex, true, tokenOut, spent);
     }
 
-    function sell(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256[] calldata ids)
+    /// @notice Sell tokens of one sub-fund in its pool. The trade stops at `limitPrice`
+    ///         (0 = none) and in any case at NAV -55%; unsold tokens stay in the vault.
+    function sell(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256 limitPrice)
         external
         onlyTrader
         nonReentrant
         returns (uint256 usdcOut, uint256 sold)
     {
         _track(fundIndex);
-        address b = _fund(fundIndex).book();
+        address p = _fund(fundIndex).pool();
         IERC20ForVault t = _token(fundIndex);
         uint256 floor = _floor(fundIndex);
-        t.approve(b, tokenIn);
-        (usdcOut, sold) = IBookForVault(b).sell(tokenIn, minUSDCOut, ids);
-        t.approve(b, 0);
-        require(IBookForVault(b).lastPrice() >= floor, "Vault: fill below NAV -55%");
+        uint256 lim = limitPrice < floor ? floor : limitPrice;
+        t.approve(p, tokenIn);
+        (usdcOut, sold) = IPoolForVault(p).swap(false, tokenIn, minUSDCOut, lim, address(this));
+        t.approve(p, 0);
         emit Traded(fundIndex, false, sold, usdcOut);
     }
 
-    function limitBuy(uint256 fundIndex, uint256 tokenAmount, uint256 price, uint256[] calldata ids)
-        external
-        onlyTrader
-        nonReentrant
-        returns (uint256 id, uint256 filled)
-    {
-        require(price <= _cap(fundIndex), "Vault: price above NAV +5%");
-        _track(fundIndex);
-        _prune();
-        address b = _fund(fundIndex).book();
-        usdc.approve(b, type(uint256).max);
-        (id, filled) = IBookForVault(b).limitBuy(tokenAmount, price, ids);
-        usdc.approve(b, 0);
-        _rested(fundIndex, id, true, price, tokenAmount - filled);
-    }
-
-    function limitSell(uint256 fundIndex, uint256 tokenAmount, uint256 price, uint256[] calldata ids)
-        external
-        onlyTrader
-        nonReentrant
-        returns (uint256 id, uint256 filled)
-    {
-        require(price >= _floor(fundIndex), "Vault: price below NAV -55%");
-        _track(fundIndex);
-        _prune();
-        address b = _fund(fundIndex).book();
-        IERC20ForVault t = _token(fundIndex);
-        t.approve(b, tokenAmount);
-        (id, filled) = IBookForVault(b).limitSell(tokenAmount, price, ids);
-        t.approve(b, 0);
-        _rested(fundIndex, id, false, price, tokenAmount - filled);
-    }
-
-    function _rested(uint256 fundIndex, uint256 id, bool isBuy, uint256 price, uint256 tokens) private {
-        if (id == type(uint256).max) return;
-        require(resting.length < MAX_ORDERS, "Vault: too many open orders");
-        resting.push(Resting(uint64(fundIndex), uint192(id)));
-        emit OrderRested(fundIndex, id, isBuy, price, tokens);
-    }
-
-    function cancel(uint256 fundIndex, uint256 id) external onlyTrader nonReentrant {
-        for (uint256 k = 0; k < resting.length; k++) {
-            if (resting[k].fund == fundIndex && resting[k].id == id) {
-                IBookForVault(_fund(fundIndex).book()).cancel(id);
-                resting[k] = resting[resting.length - 1];
-                resting.pop();
-                emit OrderRemoved(fundIndex, id);
-                return;
-            }
-        }
-        revert("Vault: not an open order of this vault");
-    }
-
-    /// @dev Forget orders that were filled in the meantime.
-    function _prune() private {
-        uint256 k = 0;
-        while (k < resting.length) {
-            IBookForVault b = IBookForVault(_fund(resting[k].fund).book());
-            (, , , uint128 tokens, ) = b.orders(resting[k].id);
-            if (tokens == 0) {
-                emit OrderRemoved(resting[k].fund, resting[k].id);
-                resting[k] = resting[resting.length - 1];
-                resting.pop();
-            } else {
-                k++;
-            }
-        }
-    }
-
-    function _cancelAll() private {
-        for (uint256 k = resting.length; k > 0; k--) {
-            Resting memory r = resting[k - 1];
-            IBookForVault b = IBookForVault(_fund(r.fund).book());
-            (, , , uint128 tokens, ) = b.orders(r.id);
-            if (tokens > 0) b.cancel(r.id);
-            resting.pop();
-            emit OrderRemoved(r.fund, r.id);
-        }
-    }
-
-    /// @notice The leader ends the vault once every position is sold: open orders
-    ///         are cancelled, trading and deposits stop, everyone withdraws their
-    ///         share of the cash without a lock.
+    /// @notice The leader ends the vault once every position is sold: trading and
+    ///         deposits stop, everyone withdraws their share of the cash without a lock.
     function close() external onlyLeader nonReentrant {
-        _cancelAll();
         for (uint256 k = 0; k < funds.length; k++) require(tokensTotal(funds[k]) < ONE, "Vault: sell all positions first");
         closed = true;
         emit Closed();
@@ -515,7 +404,7 @@ contract Vault is ERC20 {
         return (name, description, leader, closed, totalSupply, value(), sharePrice(), issuePrice(), cashTotal(), balanceOf[leader], LOCK);
     }
 
-    /// @notice Sub-funds the vault is in: index, tokens owned (free + in sell orders), price they count at.
+    /// @notice Sub-funds the vault is in: index, tokens owned, price they count at.
     function positions() external view returns (uint256[] memory index, uint256[] memory tokens, uint256[] memory prices) {
         uint256 n = funds.length;
         index = new uint256[](n);
@@ -525,28 +414,6 @@ contract Vault is ERC20 {
             index[k] = funds[k];
             tokens[k] = tokensTotal(funds[k]);
             prices[k] = tokenPrice(funds[k], false);
-        }
-    }
-
-    /// @notice The vault's resting orders (filled ones may still be listed until the next order).
-    function openOrders()
-        external
-        view
-        returns (uint256[] memory fundIndex, uint256[] memory ids, bool[] memory isBuy, uint256[] memory prices, uint256[] memory tokens)
-    {
-        uint256 n = resting.length;
-        fundIndex = new uint256[](n);
-        ids = new uint256[](n);
-        isBuy = new bool[](n);
-        prices = new uint256[](n);
-        tokens = new uint256[](n);
-        for (uint256 k = 0; k < n; k++) {
-            fundIndex[k] = resting[k].fund;
-            ids[k] = resting[k].id;
-            (, bool b, uint64 p, uint128 t, ) = IBookForVault(_fund(resting[k].fund).book()).orders(resting[k].id);
-            isBuy[k] = b;
-            prices[k] = p;
-            tokens[k] = t;
         }
     }
 
