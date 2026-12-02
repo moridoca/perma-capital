@@ -49,7 +49,7 @@ contract SubFund {
     // --- primary sale ---
     uint256 public constant IPO_PRICE = 1e6;          // $1.00 per token
     uint256 public constant SALE_CAP = 9_500_000e6;   // tokens sold to investors
-    uint256 public constant RESERVE_BPS = 500;        // fund-owned liquidity in the book: 5% of the sale cash, later 5% of net assets
+    uint256 public RESERVE_BPS = 500;                 // fund-owned liquidity in the book: 5% of the sale cash, later 5% of net assets (governable)
 
     // --- management fee (in tokens, no NAV input needed) ---
     uint256 public constant FEE_BPS_PER_YEAR = 200;   // 2% of initial supply per year
@@ -64,8 +64,12 @@ contract SubFund {
     uint256 public constant REMOVAL_THRESHOLD_BPS = 5000; // more than 50% of eligible supply
 
     // --- valuation: proposal, bond, dispute ---
-    uint256 public constant MARK_BOND_BPS = 100;      // bond = 1% of the proposed portfolio value
-    uint256 public constant MIN_MARK_BOND = 10e6;     // at least 10 mUSDC
+    uint256 public MARK_BOND_BPS = 100;               // bond = 1% of the proposed portfolio value (governable)
+    uint256 public MIN_MARK_BOND = 10e6;              // at least 10 mUSDC (governable)
+
+    /// @notice The holders' Governor (design/GOVERNANCE.md, phase 1). Set once by the GP;
+    ///         from then on only it can change the parameters above and the book's.
+    address public governor;
 
     // a revaluation of the off-chain portfolio waiting to take effect
     struct Mark {
@@ -279,7 +283,7 @@ contract SubFund {
     }
 
     /// @notice Bond for a proposed portfolio value: 1%, at least 10 mUSDC.
-    function markBond(uint256 value) public pure returns (uint256 b) {
+    function markBond(uint256 value) public view returns (uint256 b) {
         b = (value * MARK_BOND_BPS) / 10_000;
         if (b < MIN_MARK_BOND) b = MIN_MARK_BOND;
     }
@@ -639,6 +643,22 @@ contract SubFund {
         token.mint(to, tokenAmount);
         emit TokensIssued(tokenAmount, issuanceApproved);
         _emitNAV();
+    }
+
+    /// @notice Connect the Governor once. Its constructor checks that it belongs to this fund.
+    function setGovernor(address g) external onlyGP {
+        require(governor == address(0) && g != address(0), "Fund: governor set");
+        governor = g;
+    }
+
+    /// @notice Called by the Governor after a holder vote and its timelock. The Governor
+    ///         enforces the bounds; this is a last guard that no value is absurd.
+    function setParam(bytes32 key, uint256 value) external {
+        require(msg.sender == governor, "Fund: only governor");
+        if (key == "RESERVE_BPS") { require(value <= 5000); RESERVE_BPS = value; }
+        else if (key == "MARK_BOND_BPS") { require(value <= 5000); MARK_BOND_BPS = value; }
+        else if (key == "MIN_MARK_BOND") MIN_MARK_BOND = value;
+        else revert("Fund: unknown key");
     }
 
     // ==================================================================

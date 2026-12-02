@@ -16,6 +16,7 @@ Prototype for the Remix VM and testnets. mUSDC is play money.
 | FundToken.sol | The sub-fund's share token. Freely transferable ERC-20; only the sub-fund can mint. |
 | OrderBook.sol | Secondary market. Below NAV the fund's cash on a ladder of 250 bid rungs in 0.2% steps down to NAV -50%, each reselling 0.1% higher; above NAV new issuance at NAV +0.2%; plus holders' limit orders. 0.07% taker fee, paid to the fund. |
 | GPVesting.sol | Holds the manager's fee tokens until they vest. |
+| Governor.sol | One per sub-fund: the GP proposes parameter changes with a document hash, holders vote by locking tokens, an approved change waits in a timelock, then anyone executes it. Bounds and steps per parameter; design/GOVERNANCE.md. |
 | Vault.sol | Leader-run vaults, as on Hyperliquid: anyone opens one, trades it in the order books, others deposit. Separate from the funds' ladders. With VaultFactory. |
 | TradingAccount.sol | Trading account with session keys (fast trading without wallet prompts) and batch(): several orders or cancels in one transaction. With TradingAccountFactory. |
 | Deployers.sol | Two helpers that keep every contract under the 24 KB size limit (EIP-170). |
@@ -45,6 +46,7 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 | Proceeds | returnProceeds can only lower the portfolio value, and by no more than the cash that came back; any other change is a revaluation | returnProceeds |
 | GP removal | more than 50% of eligible supply votes yes; unvested fee tokens are burned | executeRemoveGP |
 | Eligible supply | total supply minus unvested fee tokens, the fund's own tokens on the ladder and the GP's wallet | eligibleSupply |
+| Parameter changes | reserve %, valuation bond, taker fee, resale markup, issue premium and smallest order change only through the Governor: GP proposes, holders vote (parameter: quorum 20%, more than 50%; constitutional: quorum 33%, at least 2/3), timelock (7 / 14 days in production, never below 2 days), anyone executes; each value within its voted bounds and step | Governor, SubFund.setParam, OrderBook.setParam |
 
 ## NAV
 
@@ -196,11 +198,16 @@ vesting and governance can be shown live. It takes about three minutes.
    Production: 31536000 and 604800. For clicking through by hand: 300 and 180.
 5. createSubFund("Perma Buyout", "pBUY"), then overview(0) for the addresses.
 6. Load SubFund, FundToken, OrderBook, GPVesting with "At Address".
+7. Deploy Governor(fund, paramDelay, constDelay, minDelay) for each sub-fund and call
+   SubFund.setGovernor(governor) once. Production: 604800, 1209600, 172800.
 
 Investors approve mUSDC to the SubFund before buy, and mUSDC or the token to
 the order book before trading.
 
 ## Known limits
+
+- The GP connects the Governor himself (once). Holders should check that its code is the
+  published Governor.sol before relying on it; a factory-created Governor is planned.
 
 - The investment value is proposed by the GP and can be disputed, but not verified
   on-chain. Holders who do not look will not dispute; the bond only bites if someone does.

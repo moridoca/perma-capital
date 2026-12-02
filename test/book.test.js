@@ -162,7 +162,7 @@ const fails = async (p, text) => { try { await (await p).wait() } catch (e) { le
   // ---------- limit orders ----------
   await reset()
   {
-    await fails(book.connect(bob).limitSell(U(1) - 1n, U(1), []), 'Book: order below 1 token')
+    await fails(book.connect(bob).limitSell(U(1) - 1n, U(1), []), 'Book: order below minimum')
     await fails(book.connect(bob).limitSell(U(10), 0, []), 'Book: bad price')
     // Bob offers 5,000 at 1.0005 (below the issue price of 1.002), Carol 3,000 at 1.0015, Alice 2,000 at 1.0005 (later, same price); Dave takes
     await send(book.connect(bob).limitSell(U(5000), 1000500n, []))

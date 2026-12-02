@@ -1,7 +1,7 @@
 # Governance: everything adjustable, nothing silently
 
-Design for making the whole platform governable. Status: proposal, 26 Nov 2026.
-Nothing here is implemented yet except the valuation process (section 5), which is.
+Design for making the whole platform governable. Decided 26 Nov 2026; phase 0 (valuation,
+section 5) and a first part of phase 1 (section 9) are implemented, 2 Dec 2026.
 
 ## 1. Principle
 
@@ -139,7 +139,7 @@ Changing the ladder's shape (step, depth, zones) re-spreads the ladder's cash at
 | Phase | Content | Size |
 |---|---|---|
 | 0 | Valuation with bond and dispute | done |
-| 1 | Governor, ParamRegistry, Timelock; every number in section 6 a parameter; dashboard "Govern" tab lists proposals with their document hash | large |
+| 1 | Governor, ParamRegistry, Timelock; every number in section 6 a parameter; dashboard "Govern" tab lists proposals with their document hash | large; first part done (section 9) |
 | 2 | Treasury split out of SubFund; modules behind proxies; ModuleRegistry; upgrade proposals with audit hash | large |
 | 3 | Platform scope with NAV-weighted votes across sub-funds | medium |
 
@@ -156,3 +156,42 @@ Each phase ends with tests on the local chain and one redeployment.
   (holders delegate their vote) is the usual answer and comes with ERC20Votes.
 - **The GP votes.** The GP cannot vote from his own wallet; nothing stops him voting
   through others. The 2/3 bar and the exit window are the protection, not identity checks.
+
+## 9. Phase 1, first part (implemented 2 Dec 2026)
+
+`contracts/perma/Governor.sol`, one per sub-fund, combines ParamRegistry and Timelock in one
+contract for now. The GP connects it once with `SubFund.setGovernor`; from then on only it can
+change the parameters below. Tests: `test/gov.test.js` (7 checks).
+
+| Flow | Rule |
+|---|---|
+| Propose | GP only, 1 to 8 changes decided together, document hash required |
+| Check | every value inside its bounds and within its step of the current value; checked again at execution |
+| Vote | holders lock tokens for or against until the vote ends (one voting period); the GP's wallet cannot vote |
+| Quorum, majority | parameter: 20% of eligible supply, more than 50% of votes cast; constitutional: 33%, at least 2/3 (6,667 bps) |
+| Snapshot | eligible supply, quorum and majority are fixed when the proposal is made |
+| Timelock | parameter 7 days, constitutional 14 days in production (demo 120 s / 240 s); floor 2 days (demo 60 s) that no vote can lower |
+| Execute | anyone, after the timelock |
+
+| Parameter | Contract | Today | Bounds | Step per vote |
+|---|---|---|---|---|
+| RESERVE_BPS | SubFund | 5% | 2–20% | 2 pts |
+| MARK_BOND_BPS | SubFund | 1% | 0.25–5% | 1 pt |
+| MIN_MARK_BOND | SubFund | 10 mUSDC | 1–1,000 | 100 |
+| TAKER_FEE_BPS | OrderBook | 0.07% | 0–0.5% | 0.1 pt |
+| RESALE_MARKUP_BPS | OrderBook | 0.1% | 0.02–1% | 0.2 pt |
+| ISSUE_PREMIUM_BPS | OrderBook | 0.2% | 0–2% | 0.5 pt |
+| MIN_ORDER | OrderBook | 1 token | 0.01–1,000 | 100 |
+| PARAM_QUORUM_BPS, PARAM_MAJORITY_BPS, CONST_QUORUM_BPS, CONST_MAJORITY_BPS, PARAM_DELAY, CONST_DELAY | Governor | see above | constitutional | |
+
+Changing bounds or steps is itself a constitutional change, and the new bounds must contain
+the current value. The fund and the book keep a hard cap of their own on each value as a
+last guard (e.g. taker fee at most 1%).
+
+Not yet governable, because the contracts have no room: the ladder's shape (rungs, step,
+zones), the fee and its cap, the vote thresholds in SubFund, and the Vault and TradingAccount
+numbers. SubFundDeployer is now at 24,231 of 24,576 bytes and VaultFactory at 24,306; both
+need the module split of phase 2 first. Not built yet either: the dashboard's "Govern" tab,
+NAV-weighted platform votes (phase 3), and a Governor created by the factory instead of
+connected by the GP (until then the dashboard should show the Governor's code hash so holders
+can check it is the published contract).
