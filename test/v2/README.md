@@ -55,3 +55,12 @@ cd test/v2
 npm install
 node compile-all.js && node perma2.test.js && node hook.test.js
 ```
+
+
+## pool.test.js: no NAV anchor, a plain Uniswap v4 pool
+
+`contracts/pool/FundPool.sol` holds the fund's liquidity in an ordinary Uniswap v4 pool (no hook):
+pool creation at the sale price, the fund's concentrated seed, outside liquidity, a sell-off
+without a floor, fees to the vault, approved new tokens offered just above the market,
+buyback, and withdrawal only by the controller. Runs twice (`FLIP=1`), once with the fund token
+as each of the pool's two currencies. Design: `design/UNISWAP-POOL.md`.

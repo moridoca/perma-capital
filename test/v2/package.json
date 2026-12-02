@@ -1,6 +1,6 @@
 {
   "name": "perma-v2-tests",
   "private": true,
-  "scripts": { "test": "node compile-all.js && node perma2.test.js && node hook.test.js" },
+  "scripts": { "test": "node compile-all.js && node perma2.test.js && node hook.test.js && node pool.test.js && FLIP=1 node pool.test.js" },
   "dependencies": { "@uniswap/v4-core": "1.0.2", "solmate": "6.8.0", "solc": "0.8.26", "ethers": "6.13.4", "hardhat": "2.22.17" }
 }
