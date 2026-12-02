@@ -13,6 +13,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 
 interface IERC20P {
     function transfer(address to, uint256 value) external returns (bool);
@@ -71,12 +72,14 @@ contract FundPool is IUnlockCallback {
     event Withdrawn(uint256 indexed pos, uint128 liquidity, uint256 usdcOut, uint256 tokensOut);
     event FeesCollected(uint256 usdc, uint256 tokens);
     event BoughtBack(uint256 usdcIn, uint256 tokensOut);
+    event Swapped(address indexed trader, address indexed to, bool buying, uint256 amountIn, uint256 amountOut);
 
     error OnlyController();
     error OnlyManager();
     error NotInitialized();
     error BadRange();
     error Slippage();
+    error QuoteResult(uint256 amountOut);
 
     modifier onlyController() {
         if (msg.sender != controller) revert OnlyController();
@@ -211,8 +214,9 @@ contract FundPool is IUnlockCallback {
     // ------------------------------------------------------------------
 
     /// @notice A zero change of each open position pays out its fees (Uniswap v4 behaviour).
-    ///         mUSDC fees go to the vault; fees earned in tokens go to the controller.
-    function collectFees() external returns (uint256 usdcFees, uint256 tokenFees) {
+    ///         mUSDC fees go to the vault; fees earned in tokens go to the controller. The
+    ///         controller calls this (the sub-fund books the mUSDC as surplus and burns the tokens).
+    function collectFees() external onlyController returns (uint256 usdcFees, uint256 tokenFees) {
         for (uint256 i; i < positions.length; i++) {
             if (positions[i].liquidity == 0) continue;
             (uint256 u, uint256 t) = _modifyOut(i, 0);
@@ -222,6 +226,62 @@ contract FundPool is IUnlockCallback {
         _send(usdc, vault, usdcFees);
         _send(token, controller, tokenFees);
         emit FeesCollected(usdcFees, tokenFees);
+    }
+
+    // ------------------------------------------------------------------
+    // What the fund holds in the pool, at today's price (fees not counted)
+    // ------------------------------------------------------------------
+
+    /// @notice mUSDC and tokens in the fund's open positions at the current price.
+    function holdings() public view returns (uint256 usdcAmt, uint256 tokenAmt) {
+        if (!initialized) return (0, 0);
+        (uint160 s,,,) = manager.getSlot0(key.toId());
+        for (uint256 i; i < positions.length; i++) {
+            Position memory p = positions[i];
+            if (p.liquidity == 0) continue;
+            (uint256 a0, uint256 a1) = _amounts(s, p.tickLower, p.tickUpper, p.liquidity);
+            if (tokenIs0) { tokenAmt += a0; usdcAmt += a1; } else { usdcAmt += a0; tokenAmt += a1; }
+        }
+    }
+
+    /// @notice Whether an issuance range has been bought through completely (holds only mUSDC).
+    function issueSold(uint256 pos) public view returns (bool) {
+        Position memory p = positions[pos];
+        int24 t = currentTick();
+        return tokenIs0 ? t >= p.tickUpper : t < p.tickLower;
+    }
+
+    // ------------------------------------------------------------------
+    // Anyone: trade in the pool (a minimal router) and quote a trade
+    // ------------------------------------------------------------------
+
+    /// @notice Buy tokens with mUSDC (buying) or sell tokens for mUSDC, exact input. The input is
+    ///         taken from the caller (approve this contract), the output goes to `to`. This is the
+    ///         same pool every Uniswap router reaches; vaults, trading accounts and the dashboard use
+    ///         this entry because it needs no separate router contract.
+    function swap(bool buying, uint256 amountIn, uint256 minOut, address to) external returns (uint256 amountOut) {
+        if (!initialized) revert NotInitialized();
+        require(amountIn > 0 && amountIn <= uint256(type(int256).max), "Pool: zero amount");
+        _pull(buying ? amountIn : 0, buying ? 0 : amountIn);
+        bytes memory r = manager.unlock(abi.encode(uint8(buying ? 3 : 4), uint256(0), int256(amountIn), to));
+        amountOut = abi.decode(r, (uint256));
+        if (amountOut < minOut) revert Slippage();
+        emit Swapped(msg.sender, to, buying, amountIn, amountOut);
+    }
+
+    /// @notice What swap() would pay out right now, fees included. Not a view (it runs the swap
+    ///         inside the PoolManager and undoes it), so call it with eth_call off-chain; contracts
+    ///         can call it too, since it changes nothing.
+    function quote(bool buying, uint256 amountIn) external returns (uint256 amountOut) {
+        if (!initialized) revert NotInitialized();
+        try manager.unlock(abi.encode(uint8(5), uint256(buying ? 1 : 0), int256(amountIn), address(0))) {
+            revert("Pool: quote did not revert");
+        } catch (bytes memory reason) {
+            if (reason.length != 36 || bytes4(reason) != QuoteResult.selector) {
+                assembly { revert(add(reason, 32), mload(reason)) }
+            }
+            assembly { amountOut := mload(add(reason, 36)) }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -238,12 +298,25 @@ contract FundPool is IUnlockCallback {
             (uint256 uIn, uint256 tIn, uint256 uOut, uint256 tOut) = _clear(d);
             return abi.encode(uIn, tIn, uOut, tOut);
         }
-        // buyback: exact input of mUSDC, no price limit beyond the pool's own
-        bool zeroForOne = !tokenIs0; // paying in mUSDC: usdc is currency0 when the token is currency1
-        SwapParams memory sp = SwapParams(zeroForOne, -amount, zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1);
-        BalanceDelta d = manager.swap(key, sp, "");
-        (, , uint256 tokOut) = _clearSwap(d);
-        return abi.encode(tokOut);
+        (, , , address to) = abi.decode(data, (uint8, uint256, int256, address));
+        if (kind == 5) {
+            // quote: run the swap, then revert with its output so nothing stays changed
+            BalanceDelta dq = _swapExact(pos == 1, amount);
+            (int128 q0, int128 q1) = (dq.amount0(), dq.amount1());
+            int128 outQ = (pos == 1) == tokenIs0 ? q0 : q1; // buying: out = token
+            revert QuoteResult(uint256(uint128(outQ)));
+        }
+        bool buying = kind == 2 || kind == 3;
+        BalanceDelta d = _swapExact(buying, amount);
+        (uint256 uIn, uint256 tIn, uint256 uOut, uint256 tOut) = _clear(d);
+        if (buying) {
+            require(uOut == 0 && tIn == 0 && uIn > 0, "Pool: wrong direction");
+            _send(token, kind == 2 ? controller : to, tOut);
+            return abi.encode(tOut);
+        }
+        require(tOut == 0 && uIn == 0 && tIn > 0, "Pool: wrong direction");
+        _send(usdc, to, uOut);
+        return abi.encode(uOut);
     }
 
     /// @dev Pays what this contract owes the PoolManager and takes what it is owed, to itself.
@@ -255,11 +328,12 @@ contract FundPool is IUnlockCallback {
         if (dt < 0) { tIn = uint256(uint128(-dt)); _pay(token, tIn); } else if (dt > 0) { tOut = uint256(uint128(dt)); manager.take(Currency.wrap(token), address(this), tOut); }
     }
 
-    function _clearSwap(BalanceDelta d) private returns (uint256 uIn, uint256 tIn, uint256 tOut) {
-        uint256 uOut;
-        (uIn, tIn, uOut, tOut) = _clear(d);
-        require(uOut == 0 && tIn == 0, "Pool: wrong direction");
-        _send(token, controller, tOut);
+    /// @dev Exact-input swap in the pool: buying pays mUSDC for tokens, selling pays tokens for mUSDC.
+    function _swapExact(bool buying, int256 amountIn) private returns (BalanceDelta) {
+        // the input currency is currency0 when (buying and usdc is currency0) or (selling and the token is)
+        bool zeroForOne = buying ? !tokenIs0 : tokenIs0;
+        SwapParams memory sp = SwapParams(zeroForOne, -amountIn, zeroForOne ? TickMath.MIN_SQRT_PRICE + 1 : TickMath.MAX_SQRT_PRICE - 1);
+        return manager.swap(key, sp, "");
     }
 
     function _pay(address c, uint256 amount) private {
@@ -313,10 +387,10 @@ contract FundPool is IUnlockCallback {
     }
 
     function _price(uint160 s) private view returns (uint256) {
-        uint256 ratioX192 = uint256(s) * uint256(s);
-        // currency1 per currency0, scaled to 6 decimals
-        uint256 p10 = FullMath.mulDiv(ratioX192, 1e6, 1 << 192);
-        return tokenIs0 ? p10 : (p10 == 0 ? 0 : 1e12 / p10);
+        // currency1 per currency0 = (s / 2^96)^2, in two steps so nothing overflows at any tick
+        if (tokenIs0) return FullMath.mulDiv(FullMath.mulDiv(s, s, 1 << 96), 1e6, 1 << 96);
+        // the token is currency1: mUSDC per token is the inverse
+        return FullMath.mulDiv(FullMath.mulDiv(1e6, 1 << 96, s), 1 << 96, s);
     }
 
     function _range(uint256 priceLow, uint256 priceHigh) private view returns (int24 lo, int24 hi) {
@@ -342,6 +416,15 @@ contract FundPool is IUnlockCallback {
         else l = _liq1(sa, sb, a1);
         require(l <= type(uint128).max, "Pool: liquidity overflow");
         return uint128(l);
+    }
+
+    /// @dev Token amounts of `liquidity` in [lo, hi] at sqrt price s (rounded down).
+    function _amounts(uint160 s, int24 lo, int24 hi, uint128 liquidity) private pure returns (uint256 a0, uint256 a1) {
+        uint160 sa = TickMath.getSqrtPriceAtTick(lo);
+        uint160 sb = TickMath.getSqrtPriceAtTick(hi);
+        if (s <= sa) a0 = SqrtPriceMath.getAmount0Delta(sa, sb, liquidity, false);
+        else if (s < sb) { a0 = SqrtPriceMath.getAmount0Delta(s, sb, liquidity, false); a1 = SqrtPriceMath.getAmount1Delta(sa, s, liquidity, false); }
+        else a1 = SqrtPriceMath.getAmount1Delta(sa, sb, liquidity, false);
     }
 
     function _liq0(uint160 sa, uint160 sb, uint256 amount0) private pure returns (uint256) {

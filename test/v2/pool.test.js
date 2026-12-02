@@ -74,10 +74,11 @@ const reverts = async (p, text) => {
   await buy(carol, U(25000))
   const pc = await px()
   const v0 = await bal(usdc, vault)
-  await send(pool.connect(dave).collectFees())
+  await reverts(pool.connect(dave).collectFees(), 'OnlyController')
+  await send(pool.collectFees())
   const fees = (await bal(usdc, vault)) - v0
   assert(fees > 0n, 'the fund earned mUSDC fees')
-  ok('Carol buys for 25,000 mUSDC, price back to $' + f6(pc) + '; anyone triggers collectFees: ' + f6(fees) + ' mUSDC of the fund\'s fees go to the vault (fee tokens to the fund)')
+  ok('Carol buys for 25,000 mUSDC, price back to $' + f6(pc) + '; the controller collects (in PERMA anyone calls fund.collectFees): ' + f6(fees) + ' mUSDC of the fund\'s fees go to the vault (fee tokens to the fund)')
 
   // ---------- new tokens: never below the market ----------
   const before = await px()

@@ -4,7 +4,7 @@ const read = (p) => fs.readFileSync(p, 'utf8')
 const sources = {}
 for (const f of fs.readdirSync('../../contracts/perma').filter((f) => f.endsWith('.sol'))) sources['perma/' + f] = { content: read('../../contracts/perma/' + f) }
 sources['PermaLadderHook.sol'] = { content: read('../../contracts/hook/PermaLadderHook.sol') }
-sources['FundPool.sol'] = { content: read('../../contracts/pool/FundPool.sol') }
+sources['pool/FundPool.sol'] = { content: read('../../contracts/pool/FundPool.sol') }
 sources['@uniswap/v4-core/src/test/TestERC20.sol'] = { content: read('node_modules/@uniswap/v4-core/src/test/TestERC20.sol') }
 sources['@uniswap/v4-core/src/PoolManager.sol'] = { content: read('node_modules/@uniswap/v4-core/src/PoolManager.sol') }
 sources['@uniswap/v4-core/src/test/PoolSwapTest.sol'] = { content: read('node_modules/@uniswap/v4-core/src/test/PoolSwapTest.sol') }
@@ -19,4 +19,4 @@ if (bad) process.exit(1)
 const art = {}
 for (const f of Object.keys(out.contracts)) for (const [n, c] of Object.entries(out.contracts[f])) if (c.evm.bytecode.object) art[n] = { abi: c.abi, bytecode: '0x' + c.evm.bytecode.object, size: c.evm.deployedBytecode.object.length / 2 }
 fs.writeFileSync('artifacts.json', JSON.stringify(art))
-for (const n of ['PoolManager', 'PoolSwapTest', 'PermaLadderHook', 'FundPool', 'OrderBook', 'SubFund']) console.log(n, art[n] && art[n].size)
+for (const n of ['PoolManager', 'PoolSwapTest', 'PermaLadderHook', 'FundPool', 'OrderBook', 'SubFund', 'ComponentDeployer', 'PoolDeployer', 'SubFundDeployer', 'UmbrellaFactory']) console.log(n, art[n] && art[n].size)
