@@ -83,7 +83,9 @@ window.PERMA_NETWORKS = {
     fees: { priorityGwei: '0', maxGwei: '0.2' },
     tradingAccounts: '0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA',
     // VaultFactory; deposits lock for 120 seconds here.
-    vaults: '0x97aA64650467703aF2b906F2267a298c15Ecc499',
+    // Configurable vaults (VaultConfig + hooks, EIP-1167 clones), deployed 3 Dec 2026 with docs/deploy-vaults.html.
+    // The earlier factory 0x97aA64650467703aF2b906F2267a298c15Ecc499 (fixed terms) stays on chain with its vaults.
+    vaults: '0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181',
     // ReportRegistry: off-chain financials anchored by hash
     reports: '0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1',
     tkGas: '0.002',

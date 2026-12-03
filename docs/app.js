@@ -261,12 +261,27 @@
   async function confirmFast(tx) {
     const slow = tx.wait(); slow.catch(() => {})
     let done = false
+    const t0 = Date.now()
+    let pushed = 0
     const fast = (async () => {
       while (!done) {
         await new Promise((r) => setTimeout(r, CFG.receiptMs || 500))
         let rc = null
         try { rc = await read((p) => p.getTransactionReceipt(tx.hash)) } catch (e) { rc = null }
         if (rc) { if (rc.status === 0) throw new Error('The transaction was reverted on-chain.'); return rc }
+        // A wallet's own node can sit on a signed transaction without passing it on (MetaMask's does when the
+        // account has many pending ones). After a few seconds without a trace on our endpoints, the same signed
+        // transaction is sent to them directly: same hash, nothing new to sign.
+        if (Date.now() - t0 > 6000 * (pushed + 1) && pushed < 3) {
+          pushed++
+          try {
+            const known = await read((p) => p.getTransaction(tx.hash))
+            if (!known && tx.signature) {
+              const raw = E.Transaction.from({ type: tx.type, chainId: tx.chainId, nonce: tx.nonce, gasLimit: tx.gasLimit, gasPrice: tx.type === 2 ? null : tx.gasPrice, maxFeePerGas: tx.maxFeePerGas, maxPriorityFeePerGas: tx.maxPriorityFeePerGas, to: tx.to, value: tx.value, data: tx.data, accessList: tx.accessList || [], signature: tx.signature }).serialized
+              if (E.keccak256(raw) === tx.hash) { await read((p) => p.broadcastTransaction(raw)); log('  the wallet\'s node had not passed it on; sent the signed transaction to the network directly.') }
+            }
+          } catch (e) { /* the wallet may still get it through */ }
+        }
       }
     })()
     fast.catch(() => {})
@@ -1654,7 +1669,6 @@
     const d = state.detail, row = document.querySelector('#act-vault [data-a="vaddlp"]')
     if (!d || !row) return
     const p = num(d.marketPrice), nav = num(d.navPerToken), bd = bandOf(curV()), fl = nav * bd.lo, cap = nav * bd.hi
-    const set = (k, x) => { row.querySelector('[data-k="' + k + '"]').value = x.toFixed(4) }
     const W = { narrow: [0.98, 1.02], common: [0.95, 1.05], wide: [0.8, 1.05] }
     let lo, hi
     if (kind === 'max') { lo = fl; hi = cap } else { lo = p * W[kind][0]; hi = p * W[kind][1] }
