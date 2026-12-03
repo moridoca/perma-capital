@@ -9,8 +9,10 @@
 // The script plays the full life of one sub-fund in about three minutes:
 // launch -> primary sale -> the close seeds a Uniswap v4 pool -> capital deployed -> trading in the pool
 // -> a holder adds liquidity next to the fund's -> sell-off: no NAV anchor, the price is the market -> fees
-// into the surplus pot, buyback and dividend by holder vote -> new tokens offered above the market ->
-// revaluation -> management fee and vesting -> the GP moves his role to a new wallet -> exit proceeds compound.
+// first top the fund's liquidity up to 10% of net assets, only the rest goes into the surplus pot -> new
+// tokens offered above the market -> fees into the pot, dividend by holder vote -> revaluation: the fund's
+// liquidity follows NAV in the same transaction -> management fee and vesting -> the GP moves his role to a
+// new wallet -> exit proceeds compound.
 //
 // Compile with solc 0.8.26 or later, EVM version cancun (Uniswap v4 uses transient storage), and compile
 // contracts/pool/LocalPoolManager.sol too: it is Uniswap's PoolManager for the Remix VM.
@@ -160,37 +162,50 @@ const artifact = async (name: string) => {
     console.log('  Carol adds 200,000 mUSDC of liquidity between $0.85 and $0.98: her range buys if the price falls there')
     await mustFail('someone else removing Carol\'s position', pool.connect(bob), 'remove', [lpPos, 1])
 
-    console.log('=== 5. Sell-off, fees, buyback and dividend by holder vote ===')
+    // one holder vote at a time: propose, Alice votes, Carol executes, Alice takes her votes back
+    const holderVote = async (kind: number, amount: any) => {
+      await send(fund.proposeSurplusUse(kind, amount))
+      await send(fund.connect(alice).voteIssuance(units(5000000)))
+      await send(fund.connect(carol).executeIssuance())
+      await send(fund.connect(alice).withdrawIssuanceVotes(await fund.issueProposalId()))
+    }
+    // fees: first the fund's liquidity up to 10% of net assets, then the surplus pot
+    const collect = async (why: string) => {
+      const pot0 = await fund.surplus()
+      const nav = await fund.navPerToken()
+      const have = await pool.liquidityValue(nav)
+      const target = v6 ? (await fund.netAssets()) / 10n : (await fund.netAssets()).div(10)
+      const lp0 = await pool.movableCount()
+      await send(fund.connect(carol).collectFees(G))
+      const pot1 = await fund.surplus()
+      const added = v6 ? pot1 - pot0 : pot1.sub(pot0)
+      const toppedUp = Number(await pool.movableCount()) > Number(lp0)
+      console.log('  ' + why + ': fund liquidity ' + fmt(have) + ' mUSDC vs target ' + fmt(target) + (toppedUp ? ' -> fees go back in as a bid first' : ' -> target met') + '; ' + fmt(added) + ' mUSDC into the surplus pot (now ' + fmt(pot1) + ')')
+      return pot1
+    }
+
+    console.log('=== 5. Sell-off; fees first rebuild the fund\'s liquidity ===')
     const sold = await swap(bob, false, 600000, 0.9)
     console.log('  Bob sells pBUY but not below $0.90: ' + fmt(sold[1]) + ' sold for ' + fmt(sold[0]) + ' mUSDC, the rest stays with him')
     await status('after the sell-off: nothing defends the price')
-    await send(fund.connect(carol).collectFees(G))
-    const pot = await fund.surplus()
-    console.log('  anyone collects the fees of the fund\'s liquidity: ' + fmt(pot) + ' mUSDC in the surplus pot')
-    const third = v6 ? pot / 3n : pot.div(3)
+    const pot = await collect('anyone collects the fees of the fund\'s liquidity')
     await mustFail('buyback that holders have not approved', fund, 'buyback', [units(1000)])
-    await send(fund.proposeSurplusUse(1, third))
-    await send(fund.connect(alice).voteIssuance(units(5000000)))
-    await send(fund.connect(carol).executeIssuance())
-    await send(fund.connect(alice).withdrawIssuanceVotes(1))
-    await mustFail('buyback by someone who is not the GP', fund.connect(carol), 'buyback', [third])
-    await send(fund.buyback(third, G))
-    await status('buyback below NAV: tokens bought in the pool and burned')
-    await send(fund.proposeSurplusUse(2, third))
-    await send(fund.connect(alice).voteIssuance(units(5000000)))
-    await send(fund.connect(carol).executeIssuance())
-    await send(fund.connect(alice).withdrawIssuanceVotes(2))
-    await send(fund.payDividend(third))
-    console.log('  dividend paid; Bob can collect ' + fmt(await fund.dividendOf(await A(bob))) + ' mUSDC')
-    await send(fund.connect(carol).claimDividend(await A(bob)))
-    await status('dividend of a third of the pot paid to the tokens in wallets')
+    if (Number(pot) > 0 && Number(await fund.marketPrice()) < Number(await fund.navPerToken())) {
+      const half = v6 ? pot / 2n : pot.div(2)
+      await holderVote(1, half)
+      await mustFail('buyback by someone who is not the GP', fund.connect(carol), 'buyback', [half])
+      await send(fund.buyback(half, G))
+      await status('buyback below NAV: tokens bought in the pool and burned')
+    } else {
+      console.log('  the pot is empty after a sell-off: nothing for a buyback, the fees rebuilt the fund\'s bid')
+    }
 
     console.log('=== 5b. New tokens: holder vote, offered above the market, only at or above NAV ===')
     await mustFail('anyone but the GP proposing new tokens', fund.connect(carol), 'proposeIssuance', [units(1)])
     await send(fund.proposeIssuance(units(500000)))
     await send(fund.connect(alice).voteIssuance(units(5000000)))
     await send(fund.connect(carol).executeIssuance())
-    await send(fund.connect(alice).withdrawIssuanceVotes(3))
+    await send(fund.connect(alice).withdrawIssuanceVotes(await fund.issueProposalId()))
     await mustFail('offering new tokens while the pool is below NAV', fund, 'offerNewTokens', [units(100000)])
     // buyers return: Carol buys up to 1% above NAV (the pool stops there, the rest of her mUSDC stays with her)
     const navNow = Number(v6 ? E.formatUnits(await fund.navPerToken(), 6) : E.utils.formatUnits(await fund.navPerToken(), 6))
@@ -206,9 +221,27 @@ const artifact = async (name: string) => {
     await send(pool.connect(carol).remove(lpPos, lp.liquidity, G))
     console.log('  Carol takes her liquidity out at once, fees included')
 
-    console.log('=== 6. Revaluation: NAV moves, the pool price does not ===')
-    await send(fund.markInvestments(units(7500000), 'Year-end valuation'))
+    console.log('=== 5c. Fees above the liquidity target: dividend by holder vote ===')
+    const pot2 = await collect('after the buyers came back')
+    if (Number(pot2) > 0) {
+      await mustFail('dividend that holders have not approved', fund, 'payDividend', [pot2])
+      await holderVote(2, pot2)
+      await send(fund.payDividend(pot2))
+      console.log('  dividend paid; Bob can collect ' + fmt(await fund.dividendOf(await A(bob))) + ' mUSDC')
+      await send(fund.connect(carol).claimDividend(await A(bob)))
+      await status('the whole pot paid as a dividend to the tokens in wallets')
+    } else {
+      console.log('  the pot is still empty: the fees went into the fund\'s liquidity')
+    }
+
+    console.log('=== 6. Revaluation: NAV moves, the fund\'s liquidity follows in the same transaction ===')
+    await send(fund.markInvestments(units(7500000), 'Year-end valuation', G))
     await status('portfolio marked 6.0M -> 7.5M: a discount opens until buyers act on it')
+    for (let i = 0; i < Number(await pool.movableCount()); i++) {
+      const r = await pool.positionInfo(await pool.movable(i))
+      const side = Number(r[4]) > 0 ? fmt(r[4]) + ' pBUY offered' : fmt(r[3]) + ' mUSDC bidding'
+      console.log('  fund range ' + fmt(r[0]) + ' - ' + fmt(r[1]) + ': ' + side + ' (never sells below NAV, never buys above it)')
+    }
 
     console.log('=== 7. Management fee: 2% in tokens, locked for one year ===')
     if ((await now()) < closedAt + YEAR_SECONDS) await mustFail('fee before the year is over', fund, 'mintManagementFee', [])

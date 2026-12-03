@@ -153,12 +153,11 @@ Numbers from `scripts/perma/demo.ts` (Remix VM), run on Hardhat on 3 Dec 2026:
 | Buy | Carol pays 100,000 mUSDC and gets 96,954.72 pBUY, exactly the quote; pool $1.0574, NAV $1.0003 (the fund sold its own tokens above $1) |
 | Liquidity | Carol adds 200,000 mUSDC between $0.85 and $0.98; nobody else can remove it |
 | Sell-off | Bob sells down to $0.90 at most: 414,497.98 pBUY for 398,698.78 mUSDC, the rest stays with him. Pool $0.90, NAV $1.001, discount 10.1%: nothing defends the price |
-| Fees | Anyone collects the fees of the fund's ranges: 300 mUSDC into the surplus pot |
-| Buyback | After a holder vote, a third of the pot buys in the pool below NAV and burns the tokens |
-| Dividend | After a second vote, a third of the pot goes to the tokens in wallets |
+| Fees | Anyone collects the fees of the fund's ranges: its liquidity (893,227 mUSDC) is below the target of 10% of net assets (931,931), so all fees go back in as a bid; the pot stays empty and there is no buyback |
 | New tokens | Holders approve 500,000; offering is refused while the pool is below NAV. Carol buys up to NAV +1%, the GP offers 100,000 in a 6% range above the price; bought through and collected: the mUSDC goes into the vault, NAV $1.0006 |
-| Revaluation | Portfolio 6.0M → 7.5M: NAV $1.1559, the pool stays at $1.0555, a discount of 8.7% until buyers act |
-| Fee, key, exit | 2% fee tranches into vesting; the GP moves his role to a new wallet; exit proceeds of 9.0M stay in the fund: NAV $1.2615 |
+| Fees again | After the buyers came back the liquidity is still just below target (953,120 vs 966,971): the fees rebuild it, no dividend yet (a dividend is paid only from fees above the target) |
+| Revaluation | Portfolio 6.0M → 7.5M: NAV $1.156, the pool stays at $1.0555, a discount of 8.7% until buyers act. In the same transaction the fund's core liquidity moves: 268,098 pBUY offered only from $1.1618 (above NAV), 447,951 mUSDC bidding only up to $1.0555 (the market) |
+| Fee, key, exit | 2% fee tranches into vesting; the GP moves his role to a new wallet; exit proceeds of 9.0M stay in the fund: NAV $1.2616 |
 
 The wallet that deploys the contracts is the GP of all sub-funds. The GP cannot vote on his
 own proposals, so holder votes need a second wallet that holds tokens.

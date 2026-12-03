@@ -99,14 +99,27 @@ const reverts = async (p, text) => {
   assert(eTok > U(10000), 'Eve bought tokens from Bob: ' + f6(eTok))
   ok('Bob\'s sale went through Eve\'s range: she collects her fees and removes everything at once, ' + f6(eTok) + ' tokens and the rest of her mUSDC')
 
-  // ---------- fees into the surplus ----------
-  const s0 = await fund.surplus()
+  // ---------- fees: first the fund's liquidity up to its target, then the surplus ----------
+  const s0 = await fund.surplus(), mv0 = await pool.movableCount()
+  const lv0 = await pool.liquidityValue(await fund.navPerToken()), tg0 = (await fund.netAssets()) / 10n
+  assert(lv0 < tg0, 'after the crash the fund liquidity is below target')
+  const rcF = await send(fund.connect(eve).collectFees())
+  const topEv = rcF.logs.map((l) => { try { return fund.interface.parseLog(l) } catch (e) { return null } }).find((e) => e && e.name === 'LiquidityToppedUp')
+  assert(topEv && topEv.args[0] > 0n, 'fees topped the liquidity up')
+  assert.strictEqual(await fund.surplus(), s0, 'nothing into the surplus while the liquidity is below target')
+  assert.strictEqual(await pool.movableCount(), mv0 + 1n, 'the top-up is a movable bid')
+  assert.strictEqual(await token.balanceOf(fAddr), 0n, 'token fees burned')
+  await reverts(pool.connect(eve).collectFees(), 'OnlyController')
+  ok('after the crash the fund liquidity is worth ' + f6(lv0) + ' mUSDC against a target of ' + f6(tg0) + ' (10% of net assets): all ' + f6(topEv.args[0]) + ' mUSDC of fees go back in as a bid, the surplus stays at ' + f6(s0) + '; fee tokens burned')
+  // buyers return to $1: the fund's liquidity is above target again, the next fees go into the surplus
+  await send(pool.connect(dave).swap(true, U(150000), 0, U(1), dave.address, G))
+  const lv1 = await pool.liquidityValue(await fund.navPerToken()), tg1 = (await fund.netAssets()) / 10n
+  assert(lv1 >= tg1, 'liquidity ' + f6(lv1) + ' vs target ' + f6(tg1))
   await send(fund.connect(eve).collectFees())
   const s1 = await fund.surplus()
   assert(s1 > s0, 'surplus grew')
-  assert.strictEqual(await token.balanceOf(fAddr), 0n, 'token fees burned')
-  await reverts(pool.connect(eve).collectFees(), 'OnlyController')
-  ok('anyone triggers fund.collectFees: ' + f6(s1 - s0) + ' mUSDC into the surplus, fee tokens burned; the pool contract takes it only from the fund')
+  ok('Dave buys the market back to $' + f6(await fund.marketPrice()) + ': fund liquidity ' + f6(lv1) + ' >= target ' + f6(tg1) + ', so the next ' + f6(s1 - s0) + ' mUSDC of fees go into the surplus')
+  await send(pool.connect(bob).swap(false, U(60000), 0, U(0.9), bob.address, G)) // sellers again: the market is back below NAV
 
   // ---------- buyback by holder vote ----------
   await reverts(fund.buyback(U(100)), 'above approved surplus')
@@ -213,6 +226,19 @@ const reverts = async (p, text) => {
     await warp(VOTE + 1)
     const inv = await fund.investedValue(), lim = ((await fund.netAssets()) * 2000n) / 10000n
     await send(fund.markInvestments(inv + lim / 2n, 'up'))
+    {
+      // the revaluation moved the fund's core liquidity in the same transaction
+      const navM = await fund.navPerToken(), pM = await fund.marketPrice(), hiB = pM < navM ? pM : navM, loS = pM > navM ? pM : navM
+      const c = await pool.movableCount()
+      assert(c >= 1n && c <= 2n, 'one sell and one bid range after a recenter')
+      for (let i = 0n; i < c; i++) {
+        const p = await pool.positionInfo(await pool.movable(i))
+        if (p[4] > 0n) assert(p[0] >= loS, 'tokens from ' + f6(p[0]) + ' not below max(market, NAV) ' + f6(loS))
+        if (p[3] > 0n) assert(p[1] <= hiB, 'bid up to ' + f6(p[1]) + ' not above min(market, NAV) ' + f6(hiB))
+      }
+      assert.strictEqual(await token.balanceOf(fAddr), 0n, 'no spare tokens after the recenter')
+      ok('the revaluation (NAV $' + f6(navM) + ', market $' + f6(pM) + ') recentered the fund\'s core liquidity in the same transaction: tokens only from $' + f6(loS) + ' up, bids only from $' + f6(hiB) + ' down')
+    }
     await reverts(fund.markInvestments(inv + lim + U(1), 'further up'), 'mark above 20% per period')
     await send(fund.markInvestments(inv, 'back'))
     await reverts(fund.markInvestments(inv + U(1), 'again'), 'mark above 20% per period')

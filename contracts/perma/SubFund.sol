@@ -29,16 +29,24 @@ interface IComponentDeployer {
 ///           - at the close, 5% of the sale cash plus new tokens of equal value
 ///             as the fund's liquidity in a plain Uniswap v4 pool: 75% concentrated
 ///             between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00; the
-///             fund has no function to take it out.
+///             fund has no function to take it out of the pool.
 ///             Anyone else can add liquidity to the same pool. There is no NAV
 ///             anchor: the pool's price is the market price
+///           - at every revaluation the core range is recentered in the same
+///             transaction: the fund's tokens only on offer at or above max(market,
+///             NAV), its mUSDC only bidding at or below min(market, NAV). The fund
+///             never sells below NAV nor buys above it, so a known NAV jump cannot be
+///             arbitraged against its own liquidity
+///           - fees of the fund's liquidity: first they top its liquidity up to 10% of
+///             net assets (5% mUSDC + 5% tokens, the shape at launch); only what is
+///             above that goes into the surplus pot
 ///           - new tokens only in the amount holders approved (at most 10% of
 ///             eligible supply per vote, 20% per year, lapsing after a quarter),
 ///             offered in the pool just above the market and only while the market
 ///             is at or above NAV per token: never sold below either
 ///           - management fee paid in tokens: 2% of initial supply per year,
 ///             10-year lifetime cap, each tranche locked for one year
-///           - a surplus pot (the fees the fund's liquidity earns) that pays for
+///           - a surplus pot (fees above the liquidity target) that pays for
 ///             buybacks and dividends; both only when the GP proposes them and
 ///             holders approve. A buyback pays at most NAV per token on average
 ///           - the GP is the manager for good: holders cannot replace him; he can
@@ -54,6 +62,7 @@ contract SubFund {
     uint256 public constant IPO_PRICE = 1e6;          // $1.00 per token
     uint256 public constant SALE_CAP = 9_500_000e6;   // tokens sold to investors
     uint256 public constant RESERVE_BPS = 500;        // fund liquidity in the pool: 5% of the sale cash (plus tokens of equal value)
+    uint256 public constant LIQUIDITY_TARGET_BPS = 1000; // fees top the fund's liquidity up to 10% of net assets (5% + 5%)
 
     // --- the Uniswap v4 pool ---
     uint24 public constant POOL_FEE = 3000;           // 0.30% per trade, earned by whoever provides liquidity
@@ -161,6 +170,7 @@ contract SubFund {
     event IssueOffered(uint256 indexed position, uint256 tokens);
     event IssueHarvested(uint256 indexed position, uint256 usdc, uint256 unsoldBurned);
     event FeesCollected(uint256 usdc, uint256 tokensBurned);
+    event LiquidityToppedUp(uint256 usdc, uint256 liquidityValue, uint256 target);
     event CapitalDeployed(address indexed to, uint256 amount, string memo);
     event DeploymentQueued(uint256 indexed id, address indexed to, uint256 amount, uint256 readyAt, string memo);
     event DeploymentVetoed(uint256 indexed id, address indexed holder, uint256 tokens);
@@ -251,7 +261,7 @@ contract SubFund {
         uint256 coreT = (liqTokens * SEED_CORE_BPS) / 10_000;
         usdc.approve(address(pool), liqUSDC);
         token.approve(address(pool), liqTokens);
-        pool.seed(coreU, coreT, SEED_LOW, SEED_HIGH);
+        pool.track(pool.seed(coreU, coreT, SEED_LOW, SEED_HIGH));
         pool.seed(liqUSDC - coreU, liqTokens - coreT, WIDE_LOW, WIDE_HIGH);
         _burnSpare();
 
@@ -332,7 +342,7 @@ contract SubFund {
         _limitMark(investedValue, newValue);
         emit InvestmentsMarked(investedValue, newValue, memo);
         investedValue = newValue;
-        _emitNAV();
+        _recenter();
     }
 
     /// @notice Exit or income comes back into the vault. The GP states the
@@ -344,7 +354,7 @@ contract SubFund {
         require(usdc.transferFrom(msg.sender, address(this), amount), "Fund: payment failed");
         investedValue = newInvestedValue;
         emit ProceedsReturned(msg.sender, amount, newInvestedValue);
-        _emitNAV();
+        _recenter();
     }
 
     /// @notice Cash held directly by the fund.
@@ -427,15 +437,27 @@ contract SubFund {
     //    approved by holders
     // ==================================================================
 
-    /// @notice Anyone can collect the fees the fund's positions have earned. The mUSDC
-    ///         goes into the surplus pot; fees earned in tokens are burned.
+    /// @notice Anyone can collect the fees the fund's positions have earned. The mUSDC first
+    ///         tops the fund's liquidity up to LIQUIDITY_TARGET_BPS of net assets (as a bid at or
+    ///         below min(market, NAV)); only the rest goes into the surplus pot. Fees earned in
+    ///         tokens are burned.
     function collectFees() external returns (uint256 usdcFees, uint256 tokensBurned) {
         require(saleClosed, "Fund: sale open");
         (usdcFees, tokensBurned) = pool.collectFees();
-        surplus += usdcFees;
+        uint256 nav = navPerToken();
+        uint256 have = pool.liquidityValue(nav);
+        uint256 target = (netAssets() * LIQUIDITY_TARGET_BPS) / 10_000;
+        uint256 topUp = target > have ? target - have : 0;
+        if (topUp > usdcFees) topUp = usdcFees;
+        if (topUp > 0) {
+            usdc.approve(address(pool), topUp);
+            pool.support(topUp, nav);
+            emit LiquidityToppedUp(topUp, have, target);
+        }
+        surplus += usdcFees - topUp;
         _burnSpare();
         emit FeesCollected(usdcFees, tokensBurned);
-        emit SurplusAdded(usdcFees, surplus);
+        emit SurplusAdded(usdcFees - topUp, surplus);
     }
 
     /// @notice The GP buys tokens in the pool with surplus money and burns them, up to
@@ -692,6 +714,16 @@ contract SubFund {
         }
         markUsed += newValue > expected ? newValue - expected : expected - newValue;
         require(markUsed * 10_000 <= markBase * MAX_MARK_BPS, "Fund: mark above 20% per period");
+    }
+
+    /// @dev After a revaluation: move the fund's core liquidity to the new NAV in the same
+    ///      transaction, before anyone can trade on the new number.
+    function _recenter() private {
+        if (saleClosed) {
+            pool.recenter(navPerToken());
+            _burnSpare();
+        }
+        _emitNAV();
     }
 
     function _emitNAV() private {
