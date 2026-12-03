@@ -706,3 +706,14 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .utier small.up { color: var(--up, #2e9e6b); } .utier small.dim { color: var(--faint); font-style: italic; }
 .utier[disabled] { opacity: .45; cursor: not-allowed; }
 .usect details.usect, details.usect > summary { cursor: pointer; }
+
+/* Option cards: a clear selected mark and an (i) that explains the choice. */
+.utier { position: relative; padding-right: 30px; }
+.utier[aria-pressed="true"] b::after { content: ' \2713'; color: var(--accent); font-size: 13px; }
+.uinfo { position: absolute; top: 9px; right: 9px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line2, var(--faint)); color: var(--muted); font: italic 600 11px/16px Georgia, serif; text-align: center; cursor: help; }
+.uinfo:hover, .utier.tipon .uinfo { border-color: var(--accent); color: var(--accent); }
+.utip { display: none; position: absolute; left: 0; top: calc(100% + 6px); z-index: 40; width: max(100%, 260px); background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 12.5px; line-height: 1.45; font-weight: 400; text-align: left; box-shadow: 0 10px 28px rgba(0,0,0,.35); cursor: default; white-space: normal; }
+.utiers .utier:last-child .utip { left: auto; right: 0; }
+.utier.tipon .utip { display: block; }
+@media (hover: hover) { .uinfo:hover + .utip { display: block; } }
+:root[data-theme="light"] .utip { background: #FFFFFF; box-shadow: 0 10px 28px rgba(0,0,0,.12); }
