@@ -32,20 +32,22 @@ until they are redeployed with `scripts/perma/deploy_arbitrum_sepolia.ts`.
 
 ## Live deployment (Arbitrum Sepolia, chain id 421614)
 
-The order-book version (PR #9: NAV ladder, surplus pot with buyback and dividend, vaults), deployed 22 Nov 2026. This is
-the network the dashboard opens with; this branch's dashboard needs the redeploy (or `?net=local` against `test/serve.js`).
+The Uniswap v4 version (each sub-fund's market is a pool in Uniswap's PoolManager) with the security-audit fixes of
+issue #1 (queued capital deployment with a one-third veto, mark limit), deployed 3 Dec 2026. Demo clock: one year = 1 hour,
+one voting period = 3 minutes. The dashboard opens with this network.
 
 | Contract | Address |
 |---|---|
-| UmbrellaFactory | `0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00` |
-| MockUSDC | `0x9944f1A0bd3C616eB09C694A90b4930384A6479A` |
-| TradingAccountFactory (fast trading) | `0xfB32e73a3dE3F0e3c057695D18cf6f58cAC57a6a` |
-| VaultFactory | `0x4A171285495bB9AE8b9f3E004b202205647a1a73` |
-| Perma Buyout (pBUY) | `0x0E3CEd8EE6C925F9A9c2B60f6710A22b1D75A816` |
-| Perma Growth (pGRO) | `0x1a742ac2c5416A6d01A9D1C5b6A039bAC7EC1192` |
-| Perma Agriculture (pAGR) | `0xF1C0EB10E6841F24575C05c6cDB5E8CccE765a37` |
+| UmbrellaFactory | `0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912` |
+| MockUSDC | `0xfE73526704Be07812131eeC152548b0F47e46841` |
+| TradingAccountFactory (fast trading) | `0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA` |
+| VaultFactory | `0x97aA64650467703aF2b906F2267a298c15Ecc499` |
+| ReportRegistry | `0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1` |
+| Perma Buyout (pBUY) | `0xFa1d15056fe8F16923041cB17fF2EeBfF6BD7CaE` |
+| Perma Growth (pGRO) | `0x23E6d72c63CB2D322D4f64245A32755156Cd66eE` |
+| Perma Agriculture (pAGR) | `0x717Afa1b0dF4cadA4E6d312113486Ee365a88b09` |
 
-All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`.
+All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`; the earlier order-book deployment (22 Nov 2026): `scripts/perma/arbitrum-sepolia-deployment-2026-11-22-orderbook.json`.
 
 ## Earlier deployment (Sepolia, chain id 11155111)
 
@@ -180,7 +182,7 @@ how long each transaction took.
 Redeployed on 22 Nov 2026 with the order book, the surplus pot and the vaults (block 331,747,291). The
 Uniswap v4 version of this branch needs a new run of the script: it builds on Uniswap's PoolManager on
 Arbitrum Sepolia (`0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317`) and needs solc 0.8.26+ with EVM version cancun.
-All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`. The whole deployment
+All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`; the earlier order-book deployment (22 Nov 2026): `scripts/perma/arbitrum-sepolia-deployment-2026-11-22-orderbook.json`. The whole deployment
 (9 transactions) cost about 0.0008 ETH.
 
 ## Running it yourself
