@@ -1361,7 +1361,7 @@
   const DEF_CFG = { ps: 1000, lm: 500, prem: 500, disc: 5500, mr: 8, mask: 0n, cap: 0n, min: 1000000n, al: false, hooks: ZERO, flags: 0, pp: 0 }
   // 65535 in maxPremiumBps / maxDiscountBps: no band on that side; NAV is then only a reference line.
   const FREE = 65535, HUGE = 1n << 200n
-  // Vaults opened before vaults were configurable carry Hyperliquid's fixed terms.
+  // Vaults opened before vaults were configurable carry the original fixed terms.
   const cfgOf = (v) => (v && v.cfg) || Object.assign({}, DEF_CFG, { lock: v ? v.lock : 0, legacy: true })
   const bandOf = (v) => { const c = cfgOf(v), fl = c.disc === FREE, fh = c.prem === FREE
     return { lo: fl ? 0 : 1 - c.disc / 10000, hi: fh ? Infinity : 1 + c.prem / 10000, loB: fl ? 0n : BigInt(10000 - c.disc), hiB: fh ? HUGE : BigInt(10000 + c.prem), freeLo: fl, freeHi: fh, free: fl && fh,
@@ -1614,7 +1614,37 @@
   const uIn = (k, label, unit, opt, max) => '<label class="uin"><span class="ul">' + label + '</span><input data-k="' + k + '" inputmode="decimal" autocomplete="off" placeholder="0"' + (opt ? ' data-opt="1"' : '') + '><span class="ut"' + (unit ? '>' + unit : ' data-unit="token">token') + '</span><span class="ub"><small data-bal="' + k + '"></small>' + (max ? '<button type="button" class="umax" data-vmax="' + max + '">Max</button>' : '') + '</span></label>'
   const SLIPS = [0.1, 0.5, 1, 3]
   // Option rows like Uniswap's fee tiers: a title, a line on what it means, a selected state.
-  const opts = (key, list) => '<div class="utiers">' + list.map((o) => '<button type="button" class="utier" data-vopt="' + key + ':' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>').join('') + '</div>'
+  // What each choice means, behind the (i) on its card.
+  const TIPS = {
+    'ps:0': "You take nothing from depositors' profit and earn only on your own stake. Signals full alignment, or a vault run as a public good.",
+    'ps:500': "A light share, attractive to depositors. Suits steady, low-risk strategies such as passive liquidity in the fund's pool.",
+    'ps:1000': "The default and the common middle ground. Taken only from profit, when a depositor withdraws: nothing on losses, no management fee.",
+    'ps:2000': "Classic hedge-fund carry. Defensible only for an active strategy that clearly beats simply holding the fund tokens.",
+    'band:none': "The vault may trade and place ranges at any price; NAV is shown only as a reference. Most freedom for you, no price promise to depositors.",
+    'band:tight': "The contract refuses any trade or range more than 10% below or 2% above NAV. Strong protection against buying high or selling cheap, but the vault can sit idle in volatile markets.",
+    'band:balanced': "Room to buy into dips, little room to pay a premium over NAV. A good choice when you want a visible, enforceable promise without tying your hands.",
+    'band:full': "The band earlier versions applied to every vault. Lets the vault buy deep discounts and still caps premiums at 5%.",
+    'band:wide': "Blocks only extreme prices, such as a manipulated pool or a mistyped order. In normal markets this is close to no band.",
+    'pp:1': "Liquidity may go into any v4 pool of the pair without a hook, at any fee tier (0.01%, 0.05%, 0.30%, 1% or custom). You can follow the volume, and no outside hook code ever touches the vault's assets.",
+    'pp:0': "All liquidity stays in the fund's own pool. The simplest to audit and to value, but you cannot move to a fee tier with more volume.",
+    'pp:2': "Pools with a hook are allowed too: code written by someone else that runs on every swap and liquidity change. A faulty or malicious hook can take value, so depositors must fully trust you.",
+    'mr:1': "One price range. The most fee income per dollar while the price stays inside it, nothing once it leaves. Needs frequent rebalancing.",
+    'mr:2': "Typically a narrow core range for fees plus a wide range as insurance. Keeps earning through price jumps and stays easy to audit.",
+    'mr:4': "A ladder of ranges, or one range in each of several pools. Smoother coverage, but more gas per rebalance and a value that is harder to follow.",
+    'mr:8': "The most the contract allows. Fine-grained shapes for an active leader; the most gas, the most complexity and the most room for mistakes.",
+    'lm:100': "You must keep at least 1% of the vault. Little skin in the game; the vault can grow to 100 times your stake.",
+    'lm:500': "The default. You keep at least 5%, so you lose alongside depositors; the vault can grow to 20 times your stake.",
+    'lm:1000': "You keep at least 10%: strong alignment that depositors can see. The vault can grow to 10 times your stake.",
+    'lm:2500': "You keep at least 25%, for small or invitation-style vaults. The vault can be at most 4 times your stake.",
+    'lock:def': "The lock this deployment uses by default, kept short so the flow can be tested quickly.",
+    'lock:3600': "Stops deposit-and-withdraw tricks within the same price move, while money stays available almost at once.",
+    'lock:86400': "A common lock for vaults: no one can jump in just before a known event and out right after it. A sensible default for real vaults.",
+    'lock:604800': "Patient capital for longer strategies. Depositors give up a week of access with each deposit.",
+    'al:0': "Every address can deposit and receive shares. The widest reach.",
+    'al:1': "Only addresses you add can deposit or receive shares, like Uniswap's permissioned pools. For a known group of investors or testers."
+  }
+  const tip = (k) => TIPS[k] ? '<span class="uinfo" role="button" tabindex="0" aria-label="What this means">i</span><span class="utip">' + TIPS[k] + '</span>' : ''
+  const opts = (key, list) => '<div class="utiers">' + list.map((o) => '<button type="button" class="utier" data-vopt="' + key + ':' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small>' + tip(key + ':' + o[0]) + '</button>').join('') + '</div>'
   const sect = (title, text, body, extra) => '<div class="usect"><div class="usecth"><h3>' + title + '</h3>' + (extra || '') + '</div>' + (text ? '<p class="note">' + text + '</p>' : '') + body + '</div>'
   const BANDS = { none: [FREE, FREE], tight: [1000, 200], balanced: [2500, 500], full: [5500, 500], wide: [9000, 10000] }
   function newVaultDefaults() {
@@ -1622,19 +1652,19 @@
     return (state.vnew = { ps: 1000, band: 'none', disc: FREE, prem: FREE, pp: 1, mask: state.funds.map(() => true), mr: 8, lm: 500, lock: 'def', cap: '', min: '1', al: false, hook: '', bdc: '', bpc: '' })
   }
   function newVaultHtml() {
-    const n = newVaultDefaults(), dl = state.vdefLock || 0, step = state.vstep || 1, locks = [['def', dur(dl), 'this deployment\'s default'], ['3600', '1 hour', ''], ['86400', '1 day', 'Hyperliquid\'s lock'], ['604800', '7 days', '']]
+    const n = newVaultDefaults(), dl = state.vdefLock || 0, step = state.vstep || 1, locks = [['def', dur(dl), 'this deployment\'s default'], ['3600', '1 hour', ''], ['86400', '1 day', 'common for vaults'], ['604800', '7 days', '']]
     const s1 = '<div class="ucard uform unv" data-vstepbox="1"' + (step === 1 ? '' : ' hidden') + '>' +
       sect('Profit share', 'Your share of each depositor\'s profit, taken when they withdraw. Like a fee tier: choose what suits your strategy. No management fee.',
-        opts('ps', [['0', '0%', 'no share'], ['500', '5%', ''], ['1000', '10%', 'Hyperliquid\'s terms'], ['2000', '20%', 'hedge-fund style']]) + '<label class="ufield sm"><span>Custom, % (up to 50)</span><input data-vc="psc" inputmode="decimal" placeholder="e.g. 15"></label>') +
+        opts('ps', [['0', '0%', 'no share'], ['500', '5%', ''], ['1000', '10%', 'the default'], ['2000', '20%', 'hedge-fund style']]) + '<label class="ufield sm"><span>Custom, % (up to 50)</span><input data-vc="psc" inputmode="decimal" placeholder="e.g. 15"></label>') +
       sect('Price band', 'Free by default, as on Uniswap: the vault trades and places ranges at any price, NAV is shown only as a reference. A band is an optional promise to depositors: the contract then refuses trades and ranges beyond it.',
         opts('band', [['none', 'No band', 'NAV as reference (default)'], ['tight', '−10% … +2%', 'close to NAV'], ['balanced', '−25% … +5%', ''], ['full', '−55% … +5%', 'the earlier fixed band'], ['wide', '−90% … +100%', 'only extremes']]) +
         '<div class="uminmax"><label class="ufield sm"><span>Custom: below NAV, % (empty = free)</span><input data-vc="bdc" inputmode="decimal" placeholder="free"></label><label class="ufield sm"><span>Custom: above NAV, % (empty = free)</span><input data-vc="bpc" inputmode="decimal" placeholder="free"></label></div>') +
       sect('Pools', 'Where the vault may place liquidity, like choosing among Uniswap\'s fee tiers and hooks. Trades always go through the fund\'s own pool.',
         opts('pp', [['1', 'Any fee tier', '0.01% · 0.05% · 0.30% · 1% · custom, no hook (default)'], ['0', 'Fund\'s pool only', 'the most conservative'], ['2', 'Any pool, hooks too', 'a hook could move value: depositors must trust the leader']])) +
       sect('Sub-funds', 'The pools the vault may trade and provide liquidity in.', '<div class="upairs">' + state.funds.map((f, i) => '<button type="button" data-vfund="' + i + '">' + esc(f.symbol) + ' / mUSDC</button>').join('') + '</div>') +
-      sect('Liquidity positions', 'How many positions the vault may hold at a time.', opts('mr', [['1', '1', 'one range'], ['2', '2', ''], ['4', '4', ''], ['8', '8', 'the maximum']])) +
+      sect('Liquidity positions', 'How many positions the vault may hold at a time.', opts('mr', [['1', '1', 'one range'], ['2', '2', 'core and safety range'], ['4', '4', 'a ladder'], ['8', '8', 'the maximum']]) + '<label class="ufield sm"><span>Custom, 1 to 8</span><input data-vc="mrc" inputmode="numeric" placeholder="e.g. 3"></label>') +
       sect('Your stake and the lock', 'The share of the vault you must keep while it is open, and how long a deposit stays locked.',
-        opts('lm', [['100', 'Keep 1%', ''], ['500', 'Keep 5%', 'Hyperliquid\'s terms'], ['1000', 'Keep 10%', ''], ['2500', 'Keep 25%', '']]) + opts('lock', locks)) +
+        opts('lm', [['100', 'Keep 1%', ''], ['500', 'Keep 5%', 'the default'], ['1000', 'Keep 10%', ''], ['2500', 'Keep 25%', '']]) + opts('lock', locks)) +
       sect('Deposits', 'A cap on the vault\'s value, a minimum deposit and, if you want, an allowlist: then only addresses you allow can deposit or receive shares, like Uniswap\'s permissioned pools.',
         '<div class="uminmax"><label class="ufield sm"><span>Cap on vault value, mUSDC (empty = none)</span><input data-vc="cap" inputmode="decimal" placeholder="none"></label><label class="ufield sm"><span>Minimum deposit, mUSDC</span><input data-vc="min" inputmode="decimal" placeholder="1"></label></div>' +
         opts('al', [['0', 'Anyone', 'open to all'], ['1', 'Allowlist', 'only addresses you allow']])) +
@@ -1655,12 +1685,14 @@
     const money = (x, dflt) => { const t = String(x || '').replace(/,/g, '').trim(); return t === '' ? dflt : E.parseUnits(Number(t).toFixed(6), D) }
     const cust = (x) => { const t = String(x || '').replace(',', '.').trim(); return t === '' ? null : Math.round(Number(t) * 100) }
     const cd = cust(n.bdc), cp = cust(n.bpc), custom = cd !== null || cp !== null
-    return { ps, lm: n.lm, lock: n.lock === 'def' ? dl : Number(n.lock), prem: custom ? (cp === null ? FREE : cp) : n.prem, disc: custom ? (cd === null ? FREE : cd) : n.disc, mr: n.mr, pp: n.pp, mask: all ? 0n : mask, cap: money(n.cap, 0n), min: money(n.min, U6), al: n.al, hooks: /^0x[0-9a-fA-F]{40}$/.test(n.hook || '') ? n.hook : ZERO, flags: n.hookFlags || 0 }
+    const mrt = String(n.mrc || '').trim(), mr = mrt === '' ? n.mr : Number(mrt)
+    return { ps, lm: n.lm, lock: n.lock === 'def' ? dl : Number(n.lock), prem: custom ? (cp === null ? FREE : cp) : n.prem, disc: custom ? (cd === null ? FREE : cd) : n.disc, mr, pp: n.pp, mask: all ? 0n : mask, cap: money(n.cap, 0n), min: money(n.min, U6), al: n.al, hooks: /^0x[0-9a-fA-F]{40}$/.test(n.hook || '') ? n.hook : ZERO, flags: n.hookFlags || 0 }
   }
   function newCfgProblem(c) {
     if (!(c.ps >= 0 && c.ps <= 5000)) return 'The profit share must be 0% to 50%.'
     if (!(c.disc === FREE || (c.disc >= 0 && c.disc <= 10000))) return 'Below NAV: 0% to 100%, or empty for no limit.'
     if (!(c.prem === FREE || (c.prem >= 0 && c.prem < FREE))) return 'Above NAV: a percentage, or empty for no limit.'
+    if (!(Number.isInteger(c.mr) && c.mr >= 1 && c.mr <= 8)) return 'Liquidity positions: a whole number from 1 to 8.'
     if (!state.vnew.mask.some(Boolean)) return 'Choose at least one sub-fund.'
     if (c.min < U6) return 'The minimum deposit is at least 1 mUSDC.'
     if (state.vnew.hook && c.hooks === ZERO) return 'The hook address is not an address.'
@@ -1794,7 +1826,7 @@
     $('act-vlead').innerHTML = ''
     if (view === 'new') {
       const n = newVaultDefaults(), box = $('act-vault')
-      for (const [k, x] of [['psc', n.psc], ['cap', n.cap], ['min', n.min], ['hook', n.hook], ['bdc', n.bdc], ['bpc', n.bpc]]) { const el = box.querySelector('[data-vc="' + k + '"]'); if (el && x !== undefined) el.value = x }
+      for (const [k, x] of [['psc', n.psc], ['mrc', n.mrc], ['cap', n.cap], ['min', n.min], ['hook', n.hook], ['bdc', n.bdc], ['bpc', n.bpc]]) { const el = box.querySelector('[data-vc="' + k + '"]'); if (el && x !== undefined) el.value = x }
     }
     applyPrefill()
     updateActions()
@@ -1831,7 +1863,7 @@
     // New vault: the chosen terms, the hook's permissions, the review.
     if ($('vnew-review')) {
       const n = newVaultDefaults()
-      document.querySelectorAll('#act-vault [data-vopt]').forEach((b) => { const [k, x] = b.dataset.vopt.split(':'); const cur0 = k === 'band' ? n.band : k === 'lock' ? String(n.lock) : k === 'al' ? (n.al ? '1' : '0') : String(n[k]); b.setAttribute('aria-pressed', String(cur0 === x && !(k === 'ps' && n.psc) && !(k === 'band' && (n.bdc || n.bpc)))) })
+      document.querySelectorAll('#act-vault [data-vopt]').forEach((b) => { const [k, x] = b.dataset.vopt.split(':'); const cur0 = k === 'band' ? n.band : k === 'lock' ? String(n.lock) : k === 'al' ? (n.al ? '1' : '0') : String(n[k]); b.setAttribute('aria-pressed', String(cur0 === x && !(k === 'ps' && n.psc) && !(k === 'mr' && n.mrc) && !(k === 'band' && (n.bdc || n.bpc)))) })
       document.querySelectorAll('#act-vault [data-vfund]').forEach((b) => b.setAttribute('aria-pressed', String(!!n.mask[Number(b.dataset.vfund)])))
       const hk = state.vhook, addr = (n.hook || '').trim()
       setH0($('vnew-hook'), !addr ? '' : !/^0x[0-9a-fA-F]{40}$/.test(addr) ? '<p class="note bad">Not an address.</p>' : !hk || hk.addr !== addr ? '<p class="note">Reading the hook…</p>' : hk.err ? '<p class="note bad">' + esc(hk.err) + '</p>'
@@ -2393,7 +2425,7 @@
   // A session key created in this browser may trade for it - only in this umbrella's pools
   // and primary sales, until an expiry, up to a volume cap and within price limits around
   // NAV - and may send funds back to the owner, never anywhere else. Like an agent key on
-  // Hyperliquid: orders go out without a wallet pop-up. The key itself holds only gas.
+  // Agent key: orders go out without a wallet pop-up. The key itself holds only gas.
   const TK = 'perma.tk.' + CFG.chainId
   const store = {
     get: (k) => { try { return localStorage.getItem(k) } catch (e) { return null } },
@@ -2458,7 +2490,7 @@
       let h = '<div class="card tkcard"><h3>Fast trading</h3>'
       if (mode === 'none') h += '<p class="lead">Fast trading needs the trading-account contract, which is not deployed on ' + esc(CFG.network) + ' yet.</p>'
       else if (mode === 'connect') h += '<p class="lead">Connect MetaMask: the trading account belongs to your wallet.</p>'
-      else if (mode === 'create') h += '<p class="lead">Trade without a wallet pop-up for every order, like an agent key on Hyperliquid. Your funds sit in a trading account that only your wallet owns. ' +
+      else if (mode === 'create') h += '<p class="lead">Trade without a wallet pop-up for every order, with a separate trading key. Your funds sit in a trading account that only your wallet owns. ' +
         'A session key in this browser may trade for it within the limits below and can send funds back to you, never anywhere else.</p>' + tkForm('Create trading account and start session', 'create')
       else if (mode === 'start') h += '<p class="lead">No active session in this browser. Start one: a new session key is allowed to trade for your account within these limits.</p>' + tkForm('Start session', 'start')
       else h += '<p class="lead">Orders are signed by the session key: no pop-ups. It can only trade within the limits shown and send funds back to your wallet.</p>'
@@ -3239,6 +3271,10 @@
     refresh(true)
   }
   function setTab(t) { state.tab = t; state.fsel = false; renderTop(); window.scrollTo(0, 0) }
+  // The (i) on an option card opens its explanation without choosing the option.
+  const tipToggle = (el) => { const card = el.closest('.utier'), on = !card.classList.contains('tipon'); document.querySelectorAll('.utier.tipon').forEach((c) => c.classList.remove('tipon')); if (on) card.classList.add('tipon') }
+  document.addEventListener('click', (e) => { const i = e.target.closest && e.target.closest('.uinfo'); if (i) { e.preventDefault(); e.stopPropagation(); tipToggle(i); return } if (!(e.target.closest && e.target.closest('.utip'))) document.querySelectorAll('.utier.tipon').forEach((c) => c.classList.remove('tipon')) }, true)
+  document.addEventListener('keydown', (e) => { const i = e.target.closest && e.target.closest('.uinfo'); if (i && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); tipToggle(i) } else if (e.key === 'Escape') document.querySelectorAll('.utier.tipon').forEach((c) => c.classList.remove('tipon')) }, true)
   document.addEventListener('click', (e) => {
     const t = e.target
     const tkB = t.closest('[data-tk]'); if (tkB) { if (!tkB.disabled) tkClick(tkB.dataset.tk); return }
@@ -3251,7 +3287,7 @@
     const vPn0 = t.closest('button[data-vpanel]'); if (vPn0 || t.id === 'act-vault') { if (vPn0 || vView() === 'detail') { setPanel(false); return } }
     const vNav = t.closest('[data-vnav]'); if (vNav) { setPanel(false); state.vview = vNav.dataset.vnav; if (state.vview === 'new') state.vstep = 1; if (state.vview === 'newpos') { state.vpstep = 1; state.vpool = null; state.vfull = false; state.vpre = '' } renderVaults(); window.scrollTo(0, 0); return }
     const vOpt = t.closest('[data-vopt]'); if (vOpt) { const n = newVaultDefaults(), [k, x] = vOpt.dataset.vopt.split(':')
-      if (k === 'band') { n.band = x; n.disc = BANDS[x][0]; n.prem = BANDS[x][1]; n.bdc = n.bpc = ''; document.querySelectorAll('[data-vc="bdc"],[data-vc="bpc"]').forEach((el) => { el.value = '' }) } else if (k === 'lock') n.lock = x === 'def' ? 'def' : x; else if (k === 'al') n.al = x === '1'; else { n[k] = Number(x); if (k === 'ps') { n.psc = ''; const el = document.querySelector('[data-vc="psc"]'); if (el) el.value = '' } }
+      if (k === 'band') { n.band = x; n.disc = BANDS[x][0]; n.prem = BANDS[x][1]; n.bdc = n.bpc = ''; document.querySelectorAll('[data-vc="bdc"],[data-vc="bpc"]').forEach((el) => { el.value = '' }) } else if (k === 'lock') n.lock = x === 'def' ? 'def' : x; else if (k === 'al') n.al = x === '1'; else { n[k] = Number(x); if (k === 'ps' || k === 'mr') { const ck = k + 'c'; n[ck] = ''; const el = document.querySelector('[data-vc="' + ck + '"]'); if (el) el.value = '' } }
       updateActions(); return }
     const vFd = t.closest('[data-vfund]'); if (vFd) { const n = newVaultDefaults(), i = Number(vFd.dataset.vfund); n.mask[i] = !n.mask[i]; updateActions(); return }
     const vNx = t.closest('[data-vnext]'); if (vNx) { if (vNx.dataset.vnext === '2') { const bad = newCfgProblem(newCfg()); if (bad) { log(bad, true); return } } state.vstep = Number(vNx.dataset.vnext); renderVaults(); window.scrollTo(0, 0); return }
