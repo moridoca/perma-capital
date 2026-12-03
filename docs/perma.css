@@ -624,3 +624,81 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .uform [data-vm][hidden] { display: none; }
 .uform [data-vm="manage"] h3 { font-size: 14px; margin: 6px 0 0; }
 .chips .chip.on { border-color: var(--accent); }
+
+/* ---------- Light theme (default), after Uniswap's app: white page, soft grey surfaces, round corners ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #FFFFFF; --panel: #F9F9F9; --panel2: #F0F0F0; --line: #E9E9E9;
+  --ink: #131313; --muted: #7A7A7A; --faint: #A6A6A6;
+  --lime: #C5F442; --lime-ink: #12140F;
+  --accent: #4F7D00; --accent-soft: #F2F8E3; --accent-line: #CFE3A3;
+  --sell: #E8590C; --sell-soft: #FFF1E8; --sell-line: #F6D3BD;
+  --ok: #1F9D55; --bad: #E5484D; --info: #3B6FE0; --info-soft: #EEF3FF;
+  --up: #1F9D55; --dn: #E5484D; --up-soft: rgba(31, 157, 85, 0.12); --dn-soft: rgba(229, 72, 77, 0.12); --navline: #3B6FE0;
+}
+:root[data-theme="light"] .card.in { border-color: #C9D7F7; }
+:root[data-theme="light"] .ucard, :root[data-theme="light"] .ustats > div { border-color: transparent; }
+:root[data-theme="light"] .uin, :root[data-theme="light"] .ufield, :root[data-theme="light"] .upos, :root[data-theme="light"] .utier, :root[data-theme="light"] .ubox, :root[data-theme="light"] .uchart { background: #FFFFFF; }
+:root[data-theme="light"] .uavatar { color: #12140F; }
+.themebtn { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; width: 34px; height: 34px; font-size: 15px; flex: none; }
+
+/* ---------- Vaults, fourth pass: Uniswap's Pool page, Explore, pool page with chart and stats, swap page, modals ---------- */
+.btn.soft { background: var(--accent-soft); color: var(--accent); border: 0; }
+:root[data-theme="dark"] .btn.soft { color: var(--lime); }
+.uhero { display: flex; flex-direction: column; gap: 10px; padding: 8px 0 4px; }
+.uhero h1 { font: 600 34px var(--display); letter-spacing: -0.02em; margin: 0; }
+.uhero .lead { margin: 0; max-width: 680px; }
+.uhero .uactions .btn { border-radius: 14px; padding: 10px 18px; }
+.ustats small { color: var(--muted); font-size: 12px; }
+.uwithbtn { position: relative; }
+.uwithbtn [data-a] { position: absolute; right: 14px; top: 12px; }
+.uwithbtn [data-a] .why { display: none; }
+.uhint { text-align: center; background: linear-gradient(135deg, var(--accent-soft), var(--panel)); }
+.uhint h3 { justify-content: center; }
+.ucrumb { color: var(--muted); font-size: 13.5px; } .ucrumb a { color: var(--muted); cursor: pointer; text-decoration: none; } .ucrumb a:hover { color: var(--ink); }
+.uspacer { flex: 1; }
+.utabs.big { display: flex; align-items: center; }
+.utabs.sm { display: flex; gap: 2px; background: var(--panel2); border-radius: 12px; padding: 3px; }
+.utabs.sm button { border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 13px; padding: 5px 10px; border-radius: 9px; }
+.utabs.sm button[aria-pressed="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.upg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); gap: 16px; align-items: start; }
+@media (max-width: 980px) { .upg { grid-template-columns: minmax(0, 1fr); } }
+.upgl, .upgr { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.uchead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.uchead > div:first-child { display: flex; flex-direction: column; }
+.uchead small.up { color: var(--up); } .uchead small.dn { color: var(--dn); } .uchead small { color: var(--muted); font-size: 13px; }
+.uchart2 svg { width: 100%; height: 240px; display: block; }
+.uchart-empty { height: 240px; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--faint); font-size: 13px; padding: 0 30px; background: var(--panel2); border-radius: 14px; }
+.uline .ln { fill: none; stroke-width: 2.2; vector-effect: non-scaling-stroke; } .uline.up .ln { stroke: var(--up); } .uline.dn .ln { stroke: var(--dn); }
+.uline .area { opacity: 0.12; } .uline.up .area { fill: var(--up); } .uline.dn .area { fill: var(--dn); }
+.uline .ref { stroke: var(--faint); stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
+.ubars rect { fill: var(--faint); opacity: 0.45; } .ubars rect.me { fill: var(--accent); opacity: 1; } .ubars rect.band { fill: var(--up); opacity: 0.45; }
+.ubars rect.bid { fill: var(--dn); opacity: 0.6; } .ubars rect.ask { fill: var(--up); opacity: 0.6; }
+.ukey b.me { background: var(--accent); height: 8px; } .ukey b.band { background: var(--up); opacity: 0.5; height: 8px; } .ukey b.bid { background: var(--dn); height: 8px; } .ukey b.ask { background: var(--up); height: 8px; }
+.uranges { display: flex; gap: 4px; justify-content: flex-end; }
+.uranges button { border: 0; background: transparent; color: var(--muted); font-weight: 600; font-size: 12.5px; padding: 4px 9px; border-radius: 8px; }
+.uranges button[aria-pressed="true"] { background: var(--panel2); color: var(--ink); }
+.ustatsbox { gap: 16px; }
+.usb { display: flex; flex-direction: column; gap: 4px; }
+.usb small { color: var(--muted); font-size: 12px; }
+.usb [data-a] { margin-top: 4px; }
+.ubig2 { font: 600 26px var(--display); letter-spacing: -0.01em; } .ubig2.up { color: var(--up); } .ubig2.dn { color: var(--dn); }
+.usplit { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; font-weight: 600; }
+.utbl2 th button.usort { border: 0; background: none; color: inherit; font: inherit; padding: 0; text-transform: inherit; letter-spacing: inherit; }
+.utbl2 td, .utx td { padding-top: 12px; padding-bottom: 12px; }
+.utbl2 .utags { margin-top: 3px; }
+.utx b.up { color: var(--up); } .utx b.dn { color: var(--dn); }
+.ulink { color: var(--ink); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); }
+[data-vview="detail"] .uwrap, [data-vview="list"] .uwrap, [data-vview="explore"] .uwrap { grid-template-columns: minmax(0, 1fr); }
+[data-vview="detail"] #act-vault { display: none; }
+[data-vview="detail"][data-vpanel="1"] #act-vault { display: flex; position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.42); align-items: center; justify-content: center; padding: 20px; }
+[data-vview="detail"][data-vpanel="1"] #act-vault > .ucard { width: min(460px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; background: var(--bg); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); border-radius: 24px; }
+.uclose { border: 0; background: var(--panel2); width: 32px; height: 32px; border-radius: 50%; font-size: 18px; line-height: 1; }
+[data-vview="swap"] .uwrap { grid-template-columns: minmax(0, 480px); justify-content: center; }
+[data-vview="swap"] #vl { gap: 8px; }
+.uswapcard { border-radius: 24px; }
+.uh2 { font: 600 20px var(--display); margin: 10px 0 0; text-transform: none; letter-spacing: -0.01em; color: var(--ink); }
+.ucard, .ustats > div, .upos { border-radius: 20px; }
+.uactions .btn { width: auto; }
+.uswapcard [data-a] { display: flex; flex-direction: column; gap: 10px; }
+.uswapcard > div { display: flex; flex-direction: column; gap: 10px; }

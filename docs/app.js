@@ -1300,45 +1300,6 @@
         '<div><span>PoolManager</span><b>' + link(m.manager) + '</b><small>singleton holding every v4 pool</small></div><div><span>Entry contract</span><b>' + link(state.funds[state.selected].pool) + '</b><small>FundPool: provide, remove, collect, swap, quote</small></div></div>' +
         '<p class="note">Any Uniswap v4 tool reaches this same pool through the PoolManager. The vault trades through the fund\'s FundPool entry because its limits (its price band, at most NAV −55% to +5%) are checked there.</p></details>' : '') + '</div>'
   }
-  // The vault's history from its events, like the transactions list of a Uniswap pool. Read in block chunks and kept.
-  async function scanVault(p, v) {
-    const sc = state.vlog[v.addr] || (state.vlog[v.addr] = { next: CFG.deployBlock, ev: [], ts: {} })
-    let g = 0
-    while (sc.next <= state.block && g++ < 40) {
-      const end = Math.min(sc.next + CFG.logChunk - 1, state.block)
-      const logs = await p.getLogs({ address: v.addr, fromBlock: sc.next, toBlock: end })
-      for (const lg of logs) { let x = null; try { x = IFACE.vault.parseLog(lg) } catch (e) { x = null } if (x) sc.ev.push({ name: x.name, args: x.args, block: lg.blockNumber, tx: lg.transactionHash }) }
-      sc.next = end + 1
-    }
-    const need = [...new Set(sc.ev.slice(-25).map((e) => e.block))].filter((b) => sc.ts[b] === undefined)
-    const bs = await Promise.all(need.map((b) => p.getBlock(b)))
-    bs.forEach((b, i) => { if (b) sc.ts[need[i]] = Number(b.timestamp) })
-    return sc
-  }
-  function activityCard(v) {
-    const sc = state.vlog[v.addr]
-    if (!sc || sc.at !== state.block) {
-      if (!state.vlogBusy) { state.vlogBusy = true; const s0 = state.block; read((p) => scanVault(p, v)).then((x) => { x.at = s0; state.vlogBusy = false; renderVaults() }, () => { (state.vlog[v.addr] || {}).at = s0; state.vlogBusy = false }) }
-      if (!sc) return '<div class="ucard"><h3>Activity</h3><p class="note">Reading the vault\'s history…</p></div>'
-    }
-    const S = (i) => esc(symOf(Number(i))), px = (x) => num(x).toFixed(4)
-    const row = (e) => { const a = e.args
-      switch (e.name) {
-        case 'Deposited': return ['Deposit', short(a[0]), '+ ' + amt(a[1]) + ' mUSDC', amt(a[2]) + ' shares']
-        case 'Redeemed': return ['Withdraw', short(a[0]), '− ' + amt(a[3]) + ' mUSDC', amt(a[1]) + ' shares' + (a[2] > 0n ? ' · ' + amt(a[2]) + ' to the leader' : '')]
-        case 'Traded': return [a[1] ? 'Buy ' + S(a[0]) : 'Sell ' + S(a[0]), 'swap', amt(a[2]) + ' ' + S(a[0]), amt(a[3]) + ' mUSDC' + (a[2] > 0n ? ' · avg ' + ((num(a[3]) / num(a[2])) || 0).toFixed(4) : '')]
-        case 'RangeAdded': return ['Add liquidity', S(a[0]) + ' #' + a[1] + ' · asked ' + px(a[2]) + ' – ' + px(a[3]), amt(a[4]) + ' mUSDC', amt(a[5]) + ' ' + S(a[0])]
-        case 'RangeRemoved': return ['Remove liquidity', S(a[0]) + ' #' + a[1], amt(a[2]) + ' mUSDC', amt(a[3]) + ' ' + S(a[0])]
-        case 'FeesCollected': return ['Collect fees', S(a[0]) + ' #' + a[1], amt(a[2]) + ' mUSDC', amt(a[3]) + ' ' + S(a[0])]
-        case 'AgentSet': return [a[1] ? 'Agent set' : 'Agent ended', short(a[0]), '', '']
-        case 'Closed': return ['Closed', '', '', '']
-        default: return [e.name, '', '', '']
-      } }
-    const ev = sc.ev.slice(-25).reverse()
-    return '<div class="ucard"><h3>Activity <span class="pill">' + sc.ev.length + '</span></h3>' + (ev.length ? '<table class="tt"><thead><tr><th class="l">Time</th><th class="l">Action</th><th class="l">Detail</th><th>Amount</th><th>Also</th><th></th></tr></thead><tbody>' +
-      ev.map((e) => { const r = row(e); return '<tr><td class="l">' + (sc.ts[e.block] ? clock(sc.ts[e.block], true) : 'block ' + e.block) + '</td><td class="l"><b>' + r[0] + '</b></td><td class="l">' + r[1] + '</td><td>' + r[2] + '</td><td>' + r[3] + '</td><td><a target="_blank" rel="noopener" href="' + esc(CFG.explorer) + '/tx/' + esc(e.tx) + '">tx</a></td></tr>' }).join('') + '</tbody></table>'
-      : '<p class="note">No events yet.</p>') + '<p class="note">Removed positions stay listed here, like closed positions on Uniswap.</p></div>'
-  }
   // ---- Vault terms (VaultConfig), the vault's equivalent of a Uniswap v4 PoolKey: fixed at creation ----
   const ZERO = '0x0000000000000000000000000000000000000000'
   const HOOK_NAMES = ['before deposit', 'after deposit', 'before withdraw (told only)', 'after withdraw (told only)', 'before trade', 'after trade', 'before add liquidity', 'after add liquidity', 'before remove liquidity', 'after remove liquidity']
@@ -1360,10 +1321,160 @@
   const vtag = (v) => { const c = cfgOf(v); return '<span class="pill">' + bp(c.ps) + ' share</span><span class="pill">' + bandTxt(v) + '</span>' + (c.al ? '<span class="pill">allowlist</span>' : '') + (BigInt(c.hooks || 0) !== 0n ? '<span class="pill hook">hook</span>' : '') }
 
   // ---- Views, as in Uniswap's app: Explore, Your vaults, New vault (2 steps), the vault's page, New position (2 steps) ----
-  const vView = () => { const v = state.vview; return !CFG.vaults ? 'list' : (v === 'detail' || v === 'newpos') && !curV() ? 'list' : v === 'newpos' && !(isLeader() && !curV().closed) ? 'detail' : v }
+  const vView = () => { const v = state.vview; return !CFG.vaults && v !== 'explore' ? 'list' : (v === 'detail' || v === 'newpos' || v === 'swap') && !curV() ? 'list' : (v === 'newpos' || v === 'swap') && !(isLeader() && !curV().closed) ? 'detail' : v }
   const stepper = (steps, at) => '<ol class="ustepper2">' + steps.map((s, i) => '<li class="' + (i + 1 === at ? 'on' : i + 1 < at ? 'done' : '') + '" data-vgo="' + (i + 1) + '"><b>' + (i + 1 < at ? '✓' : i + 1) + '</b><div><span>Step ' + (i + 1) + '</span>' + s + '</div></li>').join('') + '</ol>'
+  // ---- Every vault's events in one log scan (all vault addresses per request): activity, volume, share-price history ----
+  async function scanAllVaults(p, addrs) {
+    let sc = state.vall
+    if (!sc || sc.key !== addrs.join()) sc = state.vall = { key: addrs.join(), next: CFG.vaultsBlock || CFG.deployBlock, ev: [], ts: {} }
+    let g = 0
+    while (sc.next <= state.block && g++ < 40) {
+      const end = Math.min(sc.next + CFG.logChunk - 1, state.block)
+      const logs = await p.getLogs({ address: addrs, fromBlock: sc.next, toBlock: end })
+      for (const lg of logs) { let x = null; try { x = IFACE.vault.parseLog(lg) } catch (e) { x = null } if (x) sc.ev.push({ v: lg.address.toLowerCase(), name: x.name, args: x.args, block: lg.blockNumber, tx: lg.transactionHash }) }
+      sc.next = end + 1
+    }
+    const need = [...new Set(sc.ev.map((e) => e.block))].filter((b) => sc.ts[b] === undefined).slice(-120)
+    const bs = await Promise.all(need.map((b) => p.getBlock(b).catch(() => null)))
+    bs.forEach((b, i) => { if (b) sc.ts[need[i]] = Number(b.timestamp) })
+    return sc
+  }
+  function vaultEvents() {
+    const vs = state.vaults
+    if (vs.length && !state.vallBusy && (!state.vall || state.vall.at !== state.block || state.vall.key !== vs.map((v) => v.addr).join())) {
+      state.vallBusy = true
+      const s0 = state.block
+      read((p) => scanAllVaults(p, vs.map((v) => v.addr))).then((x) => { x.at = s0; state.vallBusy = false; renderVaults() }, () => { if (state.vall) state.vall.at = s0; state.vallBusy = false })
+    }
+    return state.vall || { ev: [], ts: {} }
+  }
+  // An event's time: its block's timestamp, or, for older blocks not fetched, estimated from the chain's block rate.
+  function evTime(sc, e) {
+    if (sc.ts[e.block] !== undefined) return sc.ts[e.block]
+    const known = Object.keys(sc.ts).map(Number).sort((a, b) => a - b)
+    if (!known.length || !state.block) return null
+    const b0 = known[0], t0 = sc.ts[b0], rate = state.block > b0 ? (state.chainTime - t0) / (state.block - b0) : 0.25
+    return t0 + (e.block - b0) * rate
+  }
+  // Per vault: trading volume over 1 and 30 days, when it began, and its share price over time (each deposit's
+  // price, plus what this page has seen while open).
+  function vaultStats(v) {
+    const sc = state.vall || { ev: [], ts: {} }, a = v.addr.toLowerCase(), t = now()
+    let vol1 = 0, vol30 = 0, start = null
+    const hist = []
+    for (const e of sc.ev) {
+      if (e.v !== a) continue
+      const et = evTime(sc, e)
+      if (e.name === 'Deposited') { if (start === null || (et !== null && et < start)) start = et; if (e.args[2] > 0n && et !== null) hist.push({ t: et, y: num(e.args[1]) / num(e.args[2]) }) }
+      if (e.name === 'Traded' && et !== null) { const u = num(e.args[3]); if (et > t - 86400) vol1 += u; if (et > t - 30 * 86400) vol30 += u }
+    }
+    const live = (state.vlive || {})[a] || []
+    const pts = hist.concat(live).sort((x, y) => x.t - y.t)
+    const age = start !== null ? t - start : null, ret = num(v.price) - 1
+    return { vol1, vol30, start, age, ret, apr: age !== null && age >= 7 * 86400 ? ret * (365 * 86400 / age) : null, hist: pts }
+  }
+  function recordLive() {
+    const L = state.vlive || (state.vlive = {}), t = now()
+    for (const v of state.vaults) {
+      const a = v.addr.toLowerCase(), s = L[a] || (L[a] = [])
+      if (!s.length || t - s[s.length - 1].t > 15) { s.push({ t, y: num(v.price) }); if (s.length > 500) s.shift() }
+    }
+  }
+
+  // ---- Charts, drawn in SVG like the pool page charts: a line, bars, liquidity by price, depth ----
+  const VRANGES = [['1H', 3600], ['1D', 86400], ['1W', 7 * 86400], ['1M', 30 * 86400], ['All', 0]]
+  function svgLine(pts, opt) {
+    const W = 640, H = 220, P = 6
+    if (pts.length < 2) return '<div class="uchart-empty">' + (opt.empty || 'Not enough history yet.') + '</div>'
+    const xs = pts.map((p) => p.t), ys = pts.map((p) => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs)
+    let y0 = Math.min(...ys), y1 = Math.max(...ys); if (y1 - y0 < 1e-9) { y0 -= 0.01; y1 += 0.01 } const pad = (y1 - y0) * 0.12; y0 -= pad; y1 += pad
+    const X = (t) => P + ((t - x0) / (x1 - x0 || 1)) * (W - 2 * P), Y = (y) => H - P - ((y - y0) / (y1 - y0)) * (H - 2 * P)
+    const d = pts.map((p, i) => (i ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join(' ')
+    const up = pts[pts.length - 1].y >= pts[0].y
+    return '<svg class="uline ' + (up ? 'up' : 'dn') + '" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none"><path class="area" d="' + d + ' L ' + X(x1) + ' ' + H + ' L ' + X(x0) + ' ' + H + ' Z"/><path class="ln" d="' + d + '"/>' +
+      (opt.ref ? '<line class="ref" x1="0" x2="' + W + '" y1="' + Y(opt.ref) + '" y2="' + Y(opt.ref) + '"/>' : '') + '</svg>' +
+      '<div class="uaxis"><span>' + clock(x0, true) + '</span><span>' + y0.toFixed(4) + ' – ' + y1.toFixed(4) + '</span><span>' + clock(x1, true) + '</span></div>'
+  }
+  function svgBars(bars, opt) {
+    const W = 640, H = 220, n = bars.length, mx = Math.max(...bars.map((b) => b.y), 0)
+    if (!n || mx <= 0) return '<div class="uchart-empty">' + (opt.empty || 'Nothing in this period.') + '</div>'
+    const bw = W / n
+    return '<svg class="ubars" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + bars.map((b, i) => '<rect class="' + (b.cls || '') + '" x="' + (i * bw + bw * 0.12).toFixed(1) + '" y="' + (H - (b.y / mx) * (H - 8)).toFixed(1) + '" width="' + (bw * 0.76).toFixed(1) + '" height="' + ((b.y / mx) * (H - 8)).toFixed(1) + '"><title>' + esc(b.label || '') + '</title></rect>').join('') + '</svg>' +
+      '<div class="uaxis"><span>' + esc(bars[0].label || '') + '</span><span>max ' + (opt.fmt || cmp)(mx) + '</span><span>' + esc(bars[n - 1].label || '') + '</span></div>'
+  }
+  function vaultChart(v) {
+    const tab = state.vctab || 'price', rg = state.vrange || 'All', span = (VRANGES.find((r) => r[0] === rg) || VRANGES[4])[1], t = now(), st = vaultStats(v)
+    let body = ''
+    if (tab === 'price') {
+      const pts = st.hist.filter((p) => !span || p.t >= t - span).concat([{ t, y: num(v.price) }])
+      body = svgLine(pts, { ref: 1, empty: 'The share price appears here as deposits come in and while this page is open.' })
+    } else if (tab === 'volume') {
+      const sc = state.vall || { ev: [], ts: {} }, a = v.addr.toLowerCase(), sp = span || Math.max(86400, st.age || 86400), nb = 24, bw = sp / nb
+      const bars = Array.from({ length: nb }, (_, i) => ({ y: 0, label: clock(t - sp + i * bw, true) }))
+      for (const e of sc.ev) { if (e.v !== a || e.name !== 'Traded') continue; const et = evTime(sc, e); if (et === null || et < t - sp) continue; const i = Math.min(nb - 1, Math.floor((et - (t - sp)) / bw)); bars[i].y += num(e.args[3]) }
+      body = svgBars(bars, { empty: 'No trades by this vault in this period.', fmt: (x) => '$' + cmp(x) })
+    } else if (tab === 'liquidity') {
+      const d = state.detail, pos = d.positions || [], p = num(d.marketPrice), nav = num(d.navPerToken), bd = bandOf(v)
+      const a = Math.min(nav * bd.lo * 0.95, p * 0.8), b = Math.max(nav * bd.hi * 1.05, p * 1.2), N = 48
+      const mine = new Set(v.ranges.filter((r) => r.fund === state.selected).map((r) => String(r.pos)))
+      const bars = Array.from({ length: N }, (_, i) => { const c = a + ((i + 0.5) * (b - a)) / N; let L = 0, M = 0; for (const x of pos) { if (num(x.low) <= c && c <= num(x.high)) { L += Number(x.liq); if (mine.has(String(x.pos))) M += Number(x.liq) } } return { y: L / 1e12, cls: M > 0 ? 'me' : c >= nav * bd.lo && c <= nav * bd.hi ? 'band' : '', label: c.toFixed(4) + (M > 0 ? ' · this vault' : '') } })
+      body = svgBars(bars, { empty: 'No liquidity in this pool.', fmt: (x) => cmp(x) + ' L' }) + '<div class="ukey"><span><b class="me"></b>this vault\'s positions</span><span><b class="band"></b>inside its band</span><span>pool price ' + p.toFixed(4) + ' · NAV ' + nav.toFixed(4) + '</span></div>'
+    } else {
+      const dp = state.detail.depth || { bids: [], asks: [] }
+      const bars = dp.bids.slice().reverse().map((x) => ({ y: num(x.sz), cls: 'bid', label: 'sell ' + amt(x.sz) + ' at avg ' + num(x.px).toFixed(4) })).concat(dp.asks.map((x) => ({ y: num(x.sz), cls: 'ask', label: 'buy ' + amt(x.sz) + ' at avg ' + num(x.px).toFixed(4) })))
+      body = svgBars(bars, { empty: 'The pool has no depth to show yet.', fmt: (x) => cmp(x) + ' ' + esc(state.detail.symbol) }) + '<div class="ukey"><span><b class="bid"></b>selling into the pool</span><span><b class="ask"></b>buying from it</span><span>average price per size, from the pool\'s quotes</span></div>'
+    }
+    const tabs = [['price', 'Share price'], ['volume', 'Volume'], ['liquidity', 'Liquidity'], ['depth', 'Depth']]
+    const head = tab === 'price' ? '<b class="ubigv num">' + num(v.price).toFixed(4) + '</b><small class="' + (st.ret >= 0 ? 'up' : 'dn') + '">' + pcs(st.ret) + ' since start</small>'
+      : tab === 'volume' ? '<b class="ubigv num">$' + cmp(span === 86400 || !span ? st.vol1 : st.vol30) + '</b><small>' + (span === 86400 ? '24 h' : '30 d') + ' trading volume</small>'
+      : '<b class="ubigv num">' + esc(symOf(state.selected)) + ' / mUSDC</b><small>' + (tab === 'liquidity' ? 'liquidity by price in the pool' : 'what each size would fetch') + '</small>'
+    return '<div class="ucard uchartcard"><div class="uchead"><div>' + head + '</div><div class="utabs sm">' + tabs.map((x) => '<button data-vctab="' + x[0] + '" aria-pressed="' + (x[0] === tab) + '">' + x[1] + '</button>').join('') + '</div></div>' +
+      '<div class="uchart2">' + body + '</div>' + (tab === 'price' || tab === 'volume' ? '<div class="uranges">' + VRANGES.map((r) => '<button data-vrange="' + r[0] + '" aria-pressed="' + (r[0] === rg) + '">' + r[0] + '</button>').join('') + '</div>' : '') +
+      (tab === 'price' ? '<p class="note">Share price at each deposit, and every 15 s while this page is open. <em class="est">data</em> Earlier points between deposits are not on chain as events.</p>' : '') + '</div>'
+  }
+
+  // ---- Transactions table (all vaults or one), like Uniswap's Transactions list ----
+  function txTable(filterAddr, limit) {
+    const sc = state.vall || { ev: [], ts: {} }, S = (i) => esc(symOf(Number(i))), byAddr = {}
+    state.vaults.forEach((v, i) => { byAddr[v.addr.toLowerCase()] = [v, i] })
+    const ev = sc.ev.filter((e) => !filterAddr || e.v === filterAddr.toLowerCase()).slice(-(limit || 50)).reverse()
+    const row = (e) => { const a = e.args
+      switch (e.name) {
+        case 'Deposited': return ['Deposit', '+ $' + amt(a[1]), amt(a[2]) + ' shares', short(a[0]), 'up']
+        case 'Redeemed': return ['Withdraw', amt(a[1]) + ' shares', a[2] > 0n ? amt(a[2]) + ' shares to the leader' : '', short(a[0]), 'dn']
+        case 'Traded': return [a[1] ? 'Buy ' + S(a[0]) : 'Sell ' + S(a[0]), '$' + amt(a[3]), amt(a[2]) + ' ' + S(a[0]), 'swap', a[1] ? 'up' : 'dn']
+        case 'RangeAdded': return ['Add liquidity', '$' + amt(a[4]), amt(a[5]) + ' ' + S(a[0]), S(a[0]) + ' #' + a[1], '']
+        case 'RangeRemoved': return ['Remove liquidity', '$' + amt(a[2]), amt(a[3]) + ' ' + S(a[0]), S(a[0]) + ' #' + a[1], '']
+        case 'FeesCollected': return ['Collect fees', '$' + amt(a[2]), amt(a[3]) + ' ' + S(a[0]), S(a[0]) + ' #' + a[1], '']
+        case 'AgentSet': return [a[1] ? 'Agent set' : 'Agent ended', '', '', short(a[0]), '']
+        case 'AllowedSet': return [a[1] ? 'Allowed' : 'Removed from allowlist', '', '', short(a[0]), '']
+        case 'Closed': return ['Closed', '', '', '', '']
+        default: return [e.name, '', '', '', '']
+      } }
+    if (!ev.length) return '<p class="note">' + (state.vall ? 'No transactions yet.' : 'Reading the vaults\' history…') + '</p>'
+    return '<table class="tt utx"><thead><tr><th class="l">Time</th><th class="l">Type</th>' + (filterAddr ? '' : '<th class="l">Vault</th>') + '<th>Amount</th><th>Also</th><th>Wallet / detail</th><th></th></tr></thead><tbody>' +
+      ev.map((e) => { const r = row(e), et = evTime(sc, e), vv = byAddr[e.v]
+        return '<tr><td class="l">' + (et !== null ? ago(et) : 'block ' + e.block) + '</td><td class="l"><b class="' + r[4] + '">' + r[0] + '</b></td>' + (filterAddr ? '' : '<td class="l">' + (vv ? '<a class="ulink" data-vault="' + vv[1] + '">' + esc(vv[0].name) + '</a>' : short(e.v)) + '</td>') +
+          '<td>' + r[1] + '</td><td>' + r[2] + '</td><td>' + r[3] + '</td><td><a target="_blank" rel="noopener" href="' + esc(CFG.explorer) + '/tx/' + esc(e.tx) + '">↗</a></td></tr>' }).join('') + '</tbody></table>'
+  }
+  const ago = (t) => { const s = Math.max(0, now() - t); return s < 60 ? Math.round(s) + 's ago' : s < 3600 ? Math.round(s / 60) + 'm ago' : s < 86400 ? Math.round(s / 3600) + 'h ago' : Math.round(s / 86400) + 'd ago' }
+
+  // ---- The vaults table, with Uniswap's pool columns: TVL, 1D vol, 30D vol, 1D vol/TVL, and the vault's return ----
+  function vaultTable(list, sortKey) {
+    const rows = list.map(([v, i]) => [v, i, vaultStats(v)])
+    const key = sortKey || state.vsort || 'tvl'
+    const val = (r) => (key === 'vol1' ? r[2].vol1 : key === 'vol30' ? r[2].vol30 : key === 'ret' ? r[2].ret : num(r[0].value))
+    rows.sort((a, b) => val(b) - val(a))
+    const th = (k, l) => '<th><button class="usort" data-vsort="' + k + '">' + (key === k ? '↓ ' : '') + l + '</button></th>'
+    return '<table class="tt utbl2"><thead><tr><th class="l">#</th><th class="l">Vault</th>' + th('tvl', 'TVL') + th('vol1', '1D vol') + th('vol30', '30D vol') + '<th>1D vol/TVL</th>' + th('ret', 'Return') + '<th>Return p.a.</th></tr></thead><tbody>' +
+      rows.map(([v, i, s], k) => { const tv = num(v.value)
+        return '<tr class="click" data-vault="' + i + '"><td class="l">' + (k + 1) + '</td><td class="l"><div class="upair"><span class="uavatar sm">' + esc(v.name.slice(0, 1).toUpperCase()) + '</span><div><b>' + esc(v.name) + '</b>' + (v.closed ? ' <span class="pill warn">closed</span>' : '') + '<div class="utags">' + vtag(v) + '</div></div></div></td>' +
+          '<td>$' + cmp(tv) + '</td><td>$' + cmp(s.vol1) + '</td><td>$' + cmp(s.vol30) + '</td><td>' + (tv > 0 ? (s.vol1 / tv).toFixed(2) : '–') + '</td><td class="' + (s.ret >= 0 ? 'up' : 'dn') + '">' + pcs(s.ret) + '</td><td>' + (s.apr !== null ? pcs(s.apr) : '<small>' + (s.age !== null ? 'under 7 days' : '–') + '</small>') + '</td></tr>' }).join('') + '</tbody></table>'
+  }
+
   function renderVaults() {
     const vs = state.vaults, view = vView()
+    recordLive(); vaultEvents()
     let h = ''
     if (view === 'new') {
       h = '<a class="uback" data-vnav="list">← Vaults</a><h1 class="utitle">New vault</h1>' + stepper(['Choose the vault\'s terms', 'Name it and make the first deposit'], state.vstep || 1) +
@@ -1372,59 +1483,62 @@
       const v = curV()
       h = '<a class="uback" data-vnav="detail">← ' + esc(v.name) + '</a><h1 class="utitle">New position</h1>' + stepper(['Select pair and fee tier', 'Set price range and deposit amounts'], state.vpstep || 1) +
         '<p class="note">Paid from the vault\'s cash and tokens. The range must lie inside this vault\'s band, ' + bandTxt(v) + '; ' + v.ranges.length + ' of ' + cfgOf(v).mr + ' positions used.</p>'
+    } else if (view === 'swap') {
+      const v = curV()
+      h = '<div class="ucrumb"><a data-vnav="list">Vaults</a> › <a data-vnav="detail">' + esc(v.name) + '</a> › Swap</div>'
     } else if (view === 'detail') {
-      const v = curV(), c = cfgOf(v), lead = isLeader() && !v.closed, ps = poolStats(), pp = vaultParts(v)
+      const v = curV(), c = cfgOf(v), lead = isLeader() && !v.closed, ps = poolStats(), pp = vaultParts(v), st = vaultStats(v)
       if (state.vrm && !v.ranges.some((r) => r.pos.toString() === state.vrm)) state.vrm = null
       const unc = v.ranges.reduce((a, r) => a + (r.feeU || 0n) + (r.feeT ? (r.feeT * priceOf(r.fund)) / U6 : 0n), 0n)
       const share = v.shares > 0n ? (Number((v.leaderShares * 10000n) / v.shares) / 100).toFixed(1) + '%' : '–'
       const pc = (x) => (pp.all > 0n ? ((num(x) / num(pp.all)) * 100).toFixed(1) + '%' : '–')
-      h = '<a class="uback" data-vnav="list">← Vaults</a>' +
+      const feeDay = v.ranges.map((r) => feeEstimate(r, ps)).filter(Boolean).reduce((a, e) => a + e.day, 0), tv = num(v.value)
+      h = '<div class="ucrumb"><a data-vnav="list">Vaults</a> › ' + esc(v.name) + '</div>' +
         '<section class="uhead2"><div class="uhl"><div class="uavatar">' + esc(v.name.slice(0, 1).toUpperCase()) + '</div><div><h1>' + esc(v.name) + '</h1><div class="umeta">' +
-        (v.closed ? '<span class="pill warn">Closed</span>' : '<span class="ustat on"><i></i>Open</span>') + vtag(v) + '</div></div></div>' +
-        '<div class="uactions">' + (lead ? '<button class="btn sm" data-vnav="newpos">+ New position</button><button class="btn ghost sm" data-vmode="swap">Swap</button>' : '') +
-        (!v.closed ? '<button class="btn ghost sm" data-vmode="deposit">Deposit</button>' : '') + '<button class="btn ghost sm" data-vmode="withdraw">Withdraw</button></div></section>' +
+        (v.closed ? '<span class="pill warn">Closed</span>' : '<span class="ustat on"><i></i>Open</span>') + vtag(v) + '<span class="mono">' + short(v.addr) + '</span></div></div></div>' +
+        '<div class="uactions">' + (lead ? '<button class="btn soft sm" data-vnav="swap">⇄ Swap</button><button class="btn soft sm" data-vnav="newpos">+ Add liquidity</button>' : '') +
+        (!v.closed ? '<button class="btn soft sm" data-vmode="deposit">Deposit</button>' : '') + '<button class="btn soft sm" data-vmode="withdraw">Withdraw</button></div></section>' +
         (v.desc ? '<p class="lead">' + esc(v.desc) + '</p>' : '') +
-        '<div class="ugrid2"><div class="ucard"><span class="ulbl">Vault value</span><b class="ubigv num">$' + cmp(num(v.value)) + '</b>' +
-        '<small class="' + (v.price >= U6 ? 'up' : 'dn') + '">' + pcs(num(v.price) - 1) + ' since start · share ' + num(v.price).toFixed(4) + '</small>' + compBar(v) +
-        '<div class="urows"><div><span><i class="dot c"></i>mUSDC</span><b>' + amt(pp.cash) + ' <small>' + pc(pp.cash) + '</small></b></div><div><span><i class="dot t"></i>Fund tokens</span><b>$' + cmp(num(pp.tok)) + ' <small>' + pc(pp.tok) + '</small></b></div>' +
-        '<div><span><i class="dot r"></i>In liquidity positions</span><b>$' + cmp(num(pp.rng)) + ' <small>' + pc(pp.rng) + '</small></b></div></div></div>' +
-        '<div class="ucard"><span class="ulbl">Fees earned, not collected</span><b class="ubigv num">$' + amt(unc) + '</b><small>across ' + v.ranges.length + ' position' + (v.ranges.length === 1 ? '' : 's') + '</small>' +
-        '<div class="urows">' + [...new Set(v.ranges.map((r) => r.fund))].map((fi) => { const rs = v.ranges.filter((r) => r.fund === fi); return '<div><span>' + esc(symOf(fi)) + ' / mUSDC</span><b>' + amt(rs.reduce((a, r) => a + (r.feeU || 0n), 0n)) + ' mUSDC · ' + amt(rs.reduce((a, r) => a + (r.feeT || 0n), 0n)) + ' ' + esc(symOf(fi)) + '</b></div>' }).join('') + '</div>' +
-        (v.ranges.length ? '<span data-a="vfees"><button class="btn ghost sm go">Collect fees</button><span class="note why"></span></span>' : '') + '</div></div>' +
-        '<div class="ucard"><div class="ucardh"><h3>Positions <span class="pill">' + v.ranges.length + ' of ' + c.mr + '</span></h3>' + (lead ? '<button class="btn ghost sm" data-vnav="newpos">+ New</button>' : '') + '</div>' +
-        (v.ranges.length ? v.ranges.map((r) => positionCard(v, r, lead, ps)).join('') : '<p class="note">No liquidity positions.' + (lead ? ' Open one with + New position.' : '') + '</p>') + '</div>' +
-        '<div class="ucard"><div class="ucardh"><h3>Terms</h3><small class="note">fixed at creation' + (c.legacy ? ' · a vault from before configurable vaults' : '') + '</small></div>' + kvRows(termsRows(c, v.lock).concat([['Leader', link(v.leader) + ' · owns ' + share]])) + '</div>' +
-        '<div class="ucard"><h3>Tokens held</h3>' + (v.pos.filter((p) => p.tokens > 0n).length ? '<table class="tt"><thead><tr><th class="l">Token</th><th>Free</th><th>In positions</th><th>Total</th><th>Counted at</th><th>Value</th></tr></thead><tbody>' +
-          v.pos.filter((p) => p.tokens > 0n).map((p) => { const f = vFree(v, p.fund).tok; return '<tr><td class="l"><b>' + esc(symOf(p.fund)) + '</b></td><td>' + amt(f) + '</td><td>' + amt(p.tokens - f) + '</td><td>' + amt(p.tokens) + '</td><td>' + num(p.price).toFixed(4) + '</td><td>$' + cmp(num((p.tokens * p.price) / U6)) + '</td></tr>' }).join('') + '</tbody></table>'
-          : '<p class="note">Only mUSDC and liquidity positions right now.</p>') +
-        '<p class="note">Tokens count at the lower of pool price and NAV; new shares are priced at the higher of the two, so nobody enters cheaply at a pushed-down pool price.</p></div>' +
-        poolCard(v) + activityCard(v)
+        '<div class="upg"><div class="upgl">' + vaultChart(v) +
+        '<div class="ucard"><div class="ucardh"><h3>Positions <span class="pill">' + v.ranges.length + ' of ' + c.mr + '</span></h3>' + (lead ? '<button class="btn soft sm" data-vnav="newpos">+ New</button>' : '') + '</div>' +
+        (v.ranges.length ? v.ranges.map((r) => positionCard(v, r, lead, ps)).join('') : '<p class="note">No liquidity positions.' + (lead ? ' Open one with Add liquidity.' : '') + '</p>') + '</div>' +
+        '<div class="ucard"><h3>Transactions</h3>' + txTable(v.addr, 30) + '</div></div>' +
+        '<div class="upgr"><div class="ucard ustatsbox"><h3>Stats</h3>' +
+        '<div class="usb"><span class="ulbl">Vault holdings</span><div class="usplit"><span>' + amt(pp.cash) + ' mUSDC</span><span>$' + cmp(num(pp.tok + pp.rng)) + ' in tokens and positions</span></div>' + compBar(v) + '</div>' +
+        '<div class="usb"><span class="ulbl">Return since start</span><b class="ubig2 ' + (st.ret >= 0 ? 'up' : 'dn') + '">' + pcs(st.ret) + '</b><small>' + (st.apr !== null ? pcs(st.apr) + ' a year' : 'share ' + num(v.price).toFixed(4)) + '</small></div>' +
+        '<div class="usb"><span class="ulbl">TVL</span><b class="ubig2">$' + cmp(tv) + '</b></div>' +
+        '<div class="usb"><span class="ulbl">24H volume</span><b class="ubig2">$' + cmp(st.vol1) + '</b></div>' +
+        '<div class="usb"><span class="ulbl">Fees earned, not collected</span><b class="ubig2">$' + amt(unc) + '</b>' + (v.ranges.length ? '<span data-a="vfees"><button class="btn soft sm go">Collect</button><span class="note why"></span></span>' : '') + '</div>' +
+        '<div class="usb"><span class="ulbl">Fee APR <em class="est">estimate</em></span><b class="ubig2">' + (tv > 0 && feeDay > 0 ? ((feeDay * 365) / tv * 100).toFixed(1) + '%' : '–') + '</b><small>' + (feeDay > 0 ? '≈ $' + feeDay.toFixed(2) + ' a day at the last 24 h volume' : 'from positions in the selected pool') + '</small></div></div>' +
+        '<div class="ucard"><div class="ucardh"><h3>Terms</h3><small class="note">fixed at creation</small></div>' + kvRows(termsRows(c, v.lock).concat([['Leader', link(v.leader) + ' · owns ' + share]])) + '</div>' +
+        '<div class="ucard"><h3>Holdings</h3><div class="urows"><div><span><i class="dot c"></i>mUSDC</span><b>' + amt(pp.cash) + ' <small>' + pc(pp.cash) + '</small></b></div><div><span><i class="dot t"></i>Fund tokens</span><b>$' + cmp(num(pp.tok)) + ' <small>' + pc(pp.tok) + '</small></b></div><div><span><i class="dot r"></i>In positions</span><b>$' + cmp(num(pp.rng)) + ' <small>' + pc(pp.rng) + '</small></b></div></div>' +
+        (v.pos.filter((p) => p.tokens > 0n).length ? '<div class="urows">' + v.pos.filter((p) => p.tokens > 0n).map((p) => { const f = vFree(v, p.fund).tok; return '<div><span>' + esc(symOf(p.fund)) + '</span><b>' + amt(p.tokens) + ' <small>' + amt(f) + ' free</small></b></div>' }).join('') + '</div>' : '') + '</div></div></div>' +
+        poolCard(v)
+    } else if (view === 'explore') {
+      const t = state.vxtab || 'vaults'
+      h = '<div class="utabs big"><button data-vxtab="vaults" aria-pressed="' + (t === 'vaults') + '">Vaults</button><button data-vxtab="tx" aria-pressed="' + (t === 'tx') + '">Transactions</button><span class="uspacer"></span><button class="btn sm" data-vnav="new">+ New vault</button></div>' +
+        (!CFG.vaults ? '<div class="ucard"><p class="note">Vaults are not deployed on ' + esc(CFG.network) + ' yet.</p></div>'
+          : t === 'tx' ? '<div class="ucard utbl">' + txTable(null, 100) + '</div>'
+            : vs.length ? '<div class="ucard utbl">' + vaultTable(vs.map((v, i) => [v, i])) + '</div>' : '<div class="ucard uempty"><p>No vault yet.</p><button class="btn sm" data-vnav="new">+ New vault</button></div>')
     } else {
-      const tvl = vs.reduce((a, v) => a + v.value, 0n), mineAll = vs.reduce((a, v) => a + (v.me ? v.me.worth : 0n), 0n)
-      const mineIdx = vs.map((v, i) => [v, i]).filter((x) => (x[0].me && x[0].me.shares > 0n) || (state.account && x[0].leader.toLowerCase() === state.account.toLowerCase()))
-      const tab = state.vfilter === 'mine' ? 'mine' : 'all'
-      h = '<section class="uhead2"><div><h1>Vaults</h1><p class="lead">Vaults run by their leaders in the Uniswap v4 pools of this umbrella\'s funds. Each sets its own terms when it is opened (profit share, price band, deposits, a hook), like a pool\'s fee tier and hook.</p></div>' +
-        (CFG.vaults ? '<div class="uactions"><button class="btn sm" data-vnav="new">+ New vault</button></div>' : '') + '</section>'
-      if (!CFG.vaults) h += '<div class="ucard"><p class="note">Vaults are not deployed on ' + esc(CFG.network) + ' yet.</p></div>'
-      else {
-        h += '<div class="utabs big"><button data-vfilter="all" aria-pressed="' + (tab === 'all') + '">Explore</button><button data-vfilter="mine" aria-pressed="' + (tab === 'mine') + '">Your vaults' + (mineIdx.length ? ' <span class="pill">' + mineIdx.length + '</span>' : '') + '</button></div>'
-        if (tab === 'mine') {
-          h += !state.account ? '<div class="ucard uempty"><p>Connect a wallet to see your vaults.</p></div>' : !mineIdx.length ? '<div class="ucard uempty"><p>No deposits yet. Your vaults and deposits appear here.</p><button class="btn sm" data-vfilter="all">Explore vaults</button></div>'
-            : '<div class="ustats"><div><span>Your deposits</span><b class="num">$' + cmp(num(mineAll)) + '</b></div><div><span>Vaults</span><b class="num">' + mineIdx.length + '</b></div><div><span>Result</span><b class="num">' + pcs(mineIdx.reduce((a, x) => a + num(x[0].me ? x[0].me.paid : 0n), 0) ? mineIdx.reduce((a, x) => a + num(x[0].me ? x[0].me.worth : 0n), 0) / mineIdx.reduce((a, x) => a + num(x[0].me ? x[0].me.paid : 0n), 0) - 1 : null) + '</b></div></div>' +
-              mineIdx.map(([v, i]) => { const m = v.me || { shares: 0n, worth: 0n, paid: 0n }, n = v.ranges.length, on = v.ranges.filter(inRange).length, lead = state.account && v.leader.toLowerCase() === state.account.toLowerCase()
-                return '<div class="ucard upcard click" data-vault="' + i + '"><div class="uposh"><div class="upair"><span class="uavatar sm">' + esc(v.name.slice(0, 1).toUpperCase()) + '</span><b>' + esc(v.name) + '</b>' + (lead ? '<span class="pill">you lead</span>' : '') + vtag(v) + '</div>' +
-                  (v.closed ? '<span class="pill warn">Closed</span>' : n ? '<span class="ustat ' + (on === n ? 'on' : 'off') + '"><i></i>' + on + ' of ' + n + ' in range</span>' : '<span class="ustat"><i></i>No positions</span>') + '</div>' +
-                  '<div class="ukv"><div><span>Your value</span><b class="num">$' + cmp(num(m.worth)) + '</b></div><div><span>Paid in</span><b class="num">$' + cmp(num(m.paid)) + '</b></div><div><span>Result</span><b class="num ' + (m.worth >= m.paid ? 'up' : 'dn') + '">' + (m.paid > 0n ? pcs(num(m.worth) / num(m.paid) - 1) : '–') + '</b></div><div><span>Vault value</span><b class="num">$' + cmp(num(v.value)) + '</b></div></div></div>' }).join('')
-        } else {
-          h += '<div class="ustats"><div><span>Total value locked</span><b class="num">$' + cmp(num(tvl)) + '</b></div><div><span>Vaults</span><b class="num">' + vs.length + '</b></div><div><span>Your deposits</span><b class="num">' + (state.account ? '$' + cmp(num(mineAll)) : '–') + '</b></div></div>'
-          if (!vs.length) h += '<div class="ucard uempty"><p>No vault yet.</p><button class="btn sm" data-vnav="new">+ New vault</button></div>'
-          else h += '<div class="ucard utbl"><table class="tt"><thead><tr><th class="l">#</th><th class="l">Vault</th><th class="l">Terms</th><th>TVL</th><th>Share price</th><th>Since start</th><th class="l">Positions</th><th class="l">Holdings</th><th>Your value</th></tr></thead><tbody>' +
-            vs.map((v, i) => { const n = v.ranges.length, on = v.ranges.filter(inRange).length
-              return '<tr class="click" data-vault="' + i + '"><td class="l">' + (i + 1) + '</td><td class="l"><div class="upair"><span class="uavatar sm">' + esc(v.name.slice(0, 1).toUpperCase()) + '</span><div><b>' + esc(v.name) + '</b>' + (v.closed ? ' <span class="pill warn">closed</span>' : '') + '<br><small>' + short(v.leader) + '</small></div></div></td><td class="l"><div class="utags">' + vtag(v) + '</div></td><td>$' + cmp(num(v.value)) + '</td><td>' + num(v.price).toFixed(4) +
-                '</td><td class="' + (v.price >= U6 ? 'up' : 'dn') + '">' + pcs(num(v.price) - 1) + '</td><td class="l">' + (n ? '<span class="ustat ' + (on === n ? 'on' : 'off') + '"><i></i>' + on + ' of ' + n + ' in range</span>' : '<small>none</small>') + '</td><td class="l" style="min-width:120px">' + compBar(v) +
-                '</td><td>' + (v.me && v.me.shares > 0n ? '$' + cmp(num(v.me.worth)) : '–') + '</td></tr>' }).join('') + '</tbody></table></div>'
-        }
-      }
+      // Landing, like Uniswap's Pool page: what to do, your totals, your vaults, the top vaults.
+      const me = state.account ? state.account.toLowerCase() : null
+      const mine = vs.map((v, i) => [v, i]).filter((x) => (x[0].me && x[0].me.shares > 0n) || (me && x[0].leader.toLowerCase() === me))
+      const worth = vs.reduce((a, v) => a + (v.me ? num(v.me.worth) : 0), 0), paid = vs.reduce((a, v) => a + (v.me ? num(v.me.paid) : 0), 0)
+      const led = me ? vs.filter((v) => v.leader.toLowerCase() === me && !v.closed) : []
+      const unc = led.reduce((a, v) => a + v.ranges.reduce((b, r) => b + num(r.feeU || 0n) + num(r.feeT || 0n) * num(priceOf(r.fund)), 0), 0)
+      h = '<section class="uhero"><h1>Lead a vault or join one</h1><p class="lead">Vaults trade and provide liquidity in the funds\' Uniswap v4 pools. Each sets its terms when it is opened, like a pool\'s fee tier and hook.</p>' +
+        '<div class="uactions"><button class="btn" data-vnav="new">+ Create vault</button><button class="btn soft" data-vnav="explore">Explore vaults</button></div></section>' +
+        (CFG.vaults ? '<div class="ustats"><div><span>Your deposits</span><b class="num">' + (me ? '$' + cmp(worth) : '–') + '</b></div><div><span>Profit</span><b class="num ' + (worth >= paid ? 'up' : 'dn') + '">' + (me ? '$' + cmp(worth - paid) : '–') + '</b><small>' + (paid > 0 ? pcs(worth / paid - 1) : '') + '</small></div>' +
+          '<div class="uwithbtn"><span>Fees to collect in your vaults</span><b class="num">' + (me ? '$' + cmp(unc) : '–') + '</b><span data-a="vfeesall"><button class="btn soft sm go">Collect</button><span class="note why"></span></span></div></div>' : '') +
+        (!CFG.vaults ? '<div class="ucard"><p class="note">Vaults are not deployed on ' + esc(CFG.network) + ' yet.</p></div>'
+          : (!mine.length ? '<div class="ucard uempty uhint"><h3>No vaults</h3><p>' + (me ? 'You have not opened or joined a vault yet. Create one to trade for depositors, or explore the vaults below.' : 'Connect a wallet to see your vaults.') + '</p></div>'
+            : '<h2 class="uh2">Your vaults</h2>' + mine.map(([v, i]) => { const m = v.me || { shares: 0n, worth: 0n, paid: 0n }, n = v.ranges.length, on = v.ranges.filter(inRange).length, lead = me && v.leader.toLowerCase() === me
+              return '<div class="ucard upcard click" data-vault="' + i + '"><div class="uposh"><div class="upair"><span class="uavatar sm">' + esc(v.name.slice(0, 1).toUpperCase()) + '</span><b>' + esc(v.name) + '</b>' + (lead ? '<span class="pill">you lead</span>' : '') + vtag(v) + '</div>' +
+                (v.closed ? '<span class="pill warn">Closed</span>' : n ? '<span class="ustat ' + (on === n ? 'on' : 'off') + '"><i></i>' + on + ' of ' + n + ' in range</span>' : '<span class="ustat"><i></i>No positions</span>') + '</div>' +
+                '<div class="ukv"><div><span>Your value</span><b class="num">$' + cmp(num(m.worth)) + '</b></div><div><span>Paid in</span><b class="num">$' + cmp(num(m.paid)) + '</b></div><div><span>Result</span><b class="num ' + (m.worth >= m.paid ? 'up' : 'dn') + '">' + (m.paid > 0n ? pcs(num(m.worth) / num(m.paid) - 1) : '–') + '</b></div><div><span>Vault TVL</span><b class="num">$' + cmp(num(v.value)) + '</b></div></div></div>' }).join('')) +
+            '<div class="ucardh"><h2 class="uh2">Top vaults</h2><button class="btn ghost sm" data-vnav="explore">Explore more vaults →</button></div>' +
+            (vs.length ? '<div class="ucard utbl">' + vaultTable(vs.map((v, i) => [v, i]).slice(0, 10)) + '</div>' : '<div class="ucard uempty"><p>No vault yet.</p></div>'))
     }
     PUT('vl').h = h
     document.querySelector('[data-view="vaults"]').dataset.vview = view
@@ -1503,31 +1617,38 @@
     return s1 + s2
   }
   function sidePanelHtml(v) {
-    const lead = isLeader() && !v.closed, f = cur() || {}, sym = esc(f.symbol || 'token'), c = cfgOf(v)
-    const tabs = [['deposit', 'Deposit'], ['withdraw', 'Withdraw']].concat(lead ? [['swap', 'Swap'], ['manage', 'Manage']] : [])
-    return '<div class="ucard uform"><div id="vme"></div><div class="useg" role="group">' + tabs.map((t) => '<button data-vmode="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' +
+    const lead = isLeader() && !v.closed, c = cfgOf(v)
+    const tabs = [['deposit', 'Deposit'], ['withdraw', 'Withdraw']].concat(lead ? [['manage', 'Manage']] : [])
+    return '<div class="ucard uform umodal"><div class="ucardh"><h3>' + esc(v.name) + '</h3><button type="button" class="uclose" data-vpanel="0" title="Close">×</button></div><div id="vme"></div><div class="useg" role="group">' + tabs.map((t) => '<button data-vmode="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' +
       '<div data-a="vdeposit" data-vm="deposit">' + uIn('a', 'You deposit', 'mUSDC') + '<div class="chips">' + ACT.vdeposit.chips.map((x, i) => '<button type="button" class="chip" data-chip="' + i + '">' + x.l + '</button>').join('') + '</div><p class="note pre"></p><p class="note why"></p><button class="btn go">Deposit</button></div>' +
       '<div data-a="vredeem" data-vm="withdraw">' + uIn('a', 'Shares to withdraw', 'shares') + '<div class="chips">' + ACT.vredeem.chips.map((x, i) => '<button type="button" class="chip" data-chip="' + i + '">' + x.l + '</button>').join('') + '</div><p class="note pre"></p><p class="note why"></p><button class="btn go">Withdraw</button></div>' +
-      (lead ? '<div data-vm="swap"><div class="ucardh"><span class="pill">' + sym + ' pool</span><div class="upairs sm">' + state.funds.map((x, i) => '<button data-vpair="' + i + '" aria-pressed="' + (i === state.selected) + '"' + (x.saleClosed ? '' : ' disabled') + '>' + esc(x.symbol) + '</button>').join('') + '</div></div>' +
+      (lead ? '<div data-vm="manage">' + manageHtml(v, c) + '</div>' : '') + '</div>'
+  }
+  function swapPageHtml(v) {
+    const f = cur() || {}, sym = esc(f.symbol || 'token'), c = cfgOf(v)
+    return '<div class="ucard uform uswapcard"><div class="ucardh"><div class="utabs sm"><button aria-pressed="true">Swap</button></div><small class="note">for ' + esc(v.name) + ' · its band ' + bandTxt(v) + '</small></div>' +
+      '<div><div class="ucardh"><span class="pill">' + sym + ' pool</span><div class="upairs sm">' + state.funds.map((x, i) => '<button data-vpair="' + i + '" aria-pressed="' + (i === state.selected) + '"' + (x.saleClosed ? '' : ' disabled') + '>' + esc(x.symbol) + '</button>').join('') + '</div></div>' +
         '<div class="uslip"><span>Max slippage</span>' + SLIPS.map((x) => '<button type="button" data-vslip="' + x + '">' + x + '%</button>').join('') + '</div>' +
         '<div data-a="vbuy" data-vs="buy">' + uIn('a', 'Sell', 'mUSDC', false, 'buy') + '<button class="uflip" data-vswap="sell" title="Switch">↓</button><div class="uin ro"><span class="ul">Buy (estimate)</span><b class="uest" id="vsw-buy">0</b><span class="ut">' + sym + '</span></div><div class="uquote" id="vsw-q-buy"></div>' +
         '<label class="ufield sm"><span>Stop at price, optional</span><input data-k="p" inputmode="decimal" autocomplete="off" placeholder="NAV +' + bp(c.prem) + ' at most"></label><p class="note pre"></p><p class="note why"></p><button class="btn go">Swap</button></div>' +
         '<div data-a="vsell" data-vs="sell">' + uIn('a', 'Sell', sym, false, 'sell') + '<button class="uflip" data-vswap="buy" title="Switch">↓</button><div class="uin ro"><span class="ul">Buy (estimate)</span><b class="uest" id="vsw-sell">0</b><span class="ut">mUSDC</span></div><div class="uquote" id="vsw-q-sell"></div>' +
-        '<label class="ufield sm"><span>Stop at price, optional</span><input data-k="p" inputmode="decimal" autocomplete="off" placeholder="NAV −' + bp(c.disc) + ' at least"></label><p class="note pre"></p><p class="note why"></p><button class="btn go">Swap</button></div></div>' +
-        '<div data-vm="manage">' +
+        '<label class="ufield sm"><span>Stop at price, optional</span><input data-k="p" inputmode="decimal" autocomplete="off" placeholder="NAV −' + bp(c.disc) + ' at least"></label><p class="note pre"></p><p class="note why"></p><button class="btn go">Swap</button></div></div></div>'
+  }
+  function manageHtml(v, c) {
+    return '' +
         (c.al ? '<div data-a="vallow"><h3>Allowlist</h3><p class="lead">Addresses that may deposit and hold shares. Separate several with commas. Taking one off does not touch shares already held.</p><label class="ufield sm"><span>Addresses</span><input data-k="w" autocomplete="off" spellcheck="false" placeholder="0x…, 0x…"></label><div class="chips"><button type="button" class="chip" data-vallow="1">Allow</button><button type="button" class="chip" data-vallow="0">Remove</button></div><input type="hidden" data-k="on" value="1"><p class="note why"></p><button class="btn ghost sm go">Save allowlist</button></div>' : '') +
         '<div data-a="vagent"><h3>Agent</h3><p class="lead">Another address that may trade for the vault and nothing else. 0 in the second field ends it.</p>' +
         '<label class="ufield sm"><span>Agent address</span><input data-k="g" autocomplete="off" spellcheck="false" placeholder="0x…"></label><label class="ufield sm"><span>1 = allow, 0 = end</span><input data-k="on" autocomplete="off" placeholder="1"></label><p class="note why"></p><button class="btn ghost sm go">Set agent</button></div>' +
-        '<div data-a="vclose"><h3>Close</h3><p class="lead">Once every position is removed and every token sold. Ends trading and deposits; everyone withdraws without a lock. Cannot be undone.</p><p class="note why"></p><button class="btn ghost sm go">Close the vault</button></div></div>' : '') + '</div>'
+        '<div data-a="vclose"><h3>Close</h3><p class="lead">Once every position is removed and every token sold. Ends trading and deposits; everyone withdraws without a lock. Cannot be undone.</p><p class="note why"></p><button class="btn ghost sm go">Close the vault</button></div>'
   }
   function buildVaultForms(force) {
     const view = vView(), v = curV()
-    const lead = (view === 'detail' || view === 'newpos') && isLeader() && !v.closed
-    const key = [view, view === 'detail' || view === 'newpos' ? v.addr : '', lead, state.selected, state.signer ? state.account : 'none', v ? v.closed : '', state.vstep, state.vpstep, state.funds.length].join('|')
+    const lead = (view === 'detail' || view === 'newpos' || view === 'swap') && isLeader() && !v.closed
+    const key = [view, view === 'detail' || view === 'newpos' || view === 'swap' ? v.addr : '', lead, state.selected, state.signer ? state.account : 'none', v ? v.closed : '', state.vstep, state.vpstep, state.funds.length].join('|')
     if (!force && key === state.vformsKey) { applyPrefill(); return }
     state.vformsKey = key
-    if (lead || view !== 'detail') { const ok = ['deposit', 'withdraw', 'swap', 'manage']; if (!ok.includes(state.vmode)) state.vmode = 'deposit' } else if (!['deposit', 'withdraw'].includes(state.vmode)) state.vmode = 'deposit'
-    $('act-vault').innerHTML = view === 'new' ? newVaultHtml() : view === 'newpos' ? newPosHtml(v) : view === 'detail' ? sidePanelHtml(v) : ''
+    if (!(lead ? ['deposit', 'withdraw', 'manage'] : ['deposit', 'withdraw']).includes(state.vmode)) state.vmode = 'deposit'
+    $('act-vault').innerHTML = view === 'new' ? newVaultHtml() : view === 'newpos' ? newPosHtml(v) : view === 'detail' ? sidePanelHtml(v) : view === 'swap' ? swapPageHtml(v) : ''
     $('act-vlead').innerHTML = ''
     if (view === 'new') {
       const n = newVaultDefaults(), box = $('act-vault')
@@ -1703,6 +1824,13 @@
     read((p) => new E.Contract(addr, ABI.hook, p).getHookPermissions()).then((f) => {
       const x = Number(f); state.vhook = x > 0 && x < 1024 ? { addr, flags: x } : { addr, err: 'getHookPermissions() asks for no valid calls (' + x + ').' }; newVaultDefaults().hookFlags = x; updateActions()
     }, () => { state.vhook = { addr, err: 'No vault hook at this address: it does not answer getHookPermissions().' }; updateActions() })
+  }
+  // Deposit / Withdraw / Manage open over the vault's page, as Uniswap's Add and Remove liquidity do.
+  function setPanel(on) {
+    const sec = document.querySelector('[data-view="vaults"]')
+    if (!sec || (sec.dataset.vpanel === '1') === on) return
+    sec.dataset.vpanel = on ? '1' : '0'
+    if (on) setTimeout(() => { const el = document.querySelector('#act-vault [data-vm]:not([hidden]) input'); if (el) el.focus() }, 50)
   }
   // Max, as on Uniswap's inputs: everything the vault holds of that asset.
   function vMax(which) {
@@ -2621,6 +2749,9 @@
         return [await approval(c, c.usdc, CFG.vaults, v.a, 'mUSDC'), ['Opening the vault ' + v.n, c.vf, call[0], call[1]]]
       },
       pre: (d, m, v) => v.a < 100n * U6 ? 'At least 100 mUSDC.' : 'You get about ' + amt(v.a) + ' shares at 1.0000 and become the leader.' },
+    { id: 'vfeesall', title: 'Collect the fees of your vaults', btn: 'Collect', fields: [],
+      why: () => { const me = state.account && state.account.toLowerCase(); return need(!!me, 'Connect a wallet.') || need(state.vaults.some((v) => v.leader.toLowerCase() === me && !v.closed && v.ranges.length), 'None of your vaults has a liquidity position.') },
+      steps: async (c) => { const me = state.account.toLowerCase(); return state.vaults.filter((v) => v.leader.toLowerCase() === me && !v.closed && v.ranges.length).map((v) => ['Collecting the fees of ' + v.name, new E.Contract(v.addr, ABI.vault, c.vault ? c.vault.runner : c.usdc.runner), 'collectDividends', []]) } },
     { id: 'vallow', title: 'Leader: allowlist', btn: 'Save allowlist', fields: [F.text('w'), F.text('on')],
       why: (d) => vaultOpen(d) || need(isLeader(), 'Only the leader can change the allowlist.'),
       steps: async (c, x) => {
@@ -2923,7 +3054,12 @@
     const tkB = t.closest('[data-tk]'); if (tkB) { if (!tkB.disabled) tkClick(tkB.dataset.tk); return }
     const tabB = t.closest('[data-tab]'); if (tabB) { setTab(tabB.dataset.tab); return }
     const vRow = t.closest('[data-vault]'); if (vRow && !t.closest('a')) { state.vsel = Number(vRow.dataset.vault); state.vview = 'detail'; renderVaults(); updateActions(); renderStrat(); window.scrollTo(0, 0); return }
-    const vNav = t.closest('[data-vnav]'); if (vNav) { state.vview = vNav.dataset.vnav; if (state.vview === 'new') state.vstep = 1; if (state.vview === 'newpos') state.vpstep = 1; renderVaults(); window.scrollTo(0, 0); return }
+    const vCt = t.closest('[data-vctab]'); if (vCt) { state.vctab = vCt.dataset.vctab; renderVaults(); return }
+    const vRg = t.closest('[data-vrange]'); if (vRg) { state.vrange = vRg.dataset.vrange; renderVaults(); return }
+    const vXt = t.closest('[data-vxtab]'); if (vXt) { state.vxtab = vXt.dataset.vxtab; renderVaults(); return }
+    const vSo = t.closest('[data-vsort]'); if (vSo) { state.vsort = vSo.dataset.vsort; renderVaults(); return }
+    const vPn0 = t.closest('button[data-vpanel]'); if (vPn0 || t.id === 'act-vault') { if (vPn0 || vView() === 'detail') { setPanel(false); return } }
+    const vNav = t.closest('[data-vnav]'); if (vNav) { setPanel(false); state.vview = vNav.dataset.vnav; if (state.vview === 'new') state.vstep = 1; if (state.vview === 'newpos') state.vpstep = 1; renderVaults(); window.scrollTo(0, 0); return }
     const vOpt = t.closest('[data-vopt]'); if (vOpt) { const n = newVaultDefaults(), [k, x] = vOpt.dataset.vopt.split(':')
       if (k === 'band') { n.band = x; n.disc = BANDS[x][0]; n.prem = BANDS[x][1] } else if (k === 'lock') n.lock = x === 'def' ? 'def' : x; else if (k === 'al') n.al = x === '1'; else { n[k] = Number(x); if (k === 'ps') { n.psc = ''; const el = document.querySelector('[data-vc="psc"]'); if (el) el.value = '' } }
       updateActions(); return }
@@ -2933,7 +3069,7 @@
     const vGo = t.closest('[data-vgo]'); if (vGo) { const k = Number(vGo.dataset.vgo); if (vView() === 'new' && k < (state.vstep || 1)) { state.vstep = k; renderVaults() } else if (vView() === 'newpos' && k < (state.vpstep || 1)) { state.vpstep = k; renderVaults() } return }
     const vAl = t.closest('[data-vallow]'); if (vAl) { const row = vAl.closest('[data-a]'); row.querySelector('[data-k="on"]').value = vAl.dataset.vallow; row.querySelectorAll('[data-vallow]').forEach((b) => b.classList.toggle('on', b === vAl)); return }
     const vFil = t.closest('[data-vfilter]'); if (vFil) { state.vfilter = vFil.dataset.vfilter; renderVaults(); return }
-    const vMode = t.closest('[data-vmode]'); if (vMode) { state.vmode = vMode.dataset.vmode; updateActions(); return }
+    const vMode = t.closest('[data-vmode]'); if (vMode) { state.vmode = vMode.dataset.vmode; setPanel(true); updateActions(); return }
     const vSw = t.closest('[data-vswap]'); if (vSw) { state.vswap = vSw.dataset.vswap; updateActions(); return }
     const vPair = t.closest('[data-vpair]'); if (vPair) { if (!vPair.disabled) selectFund(Number(vPair.dataset.vpair)); return }
     const vPre = t.closest('[data-vpreset]'); if (vPre) { vRange(vPre.dataset.vpreset); return }
@@ -3000,7 +3136,11 @@
     const lp = e.target.closest('[data-a="vaddlp"]'); if (lp && e.target.dataset.k) { if (e.target.dataset.k === 'u' || e.target.dataset.k === 't') pairAmounts(lp, e.target.dataset.k); else pairAmounts(lp, 'u') }
     if (e.target.closest('[data-a]')) updateActions()
   })
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.fsel) { state.fsel = false; renderTop() } })
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { setPanel(false); if (state.fsel) { state.fsel = false; renderTop() } } })
+  // Light (as Uniswap's app) or dark; remembered in this browser.
+  const applyTheme = (t) => { document.documentElement.dataset.theme = t; const b = $('themeBtn'); if (b) { b.textContent = t === 'light' ? '☾' : '☀'; b.title = t === 'light' ? 'Dark mode' : 'Light mode' } const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'light' ? '#FFFFFF' : '#0D0E0C' }
+  applyTheme(store.get('perma.theme') || 'light')
+  if ($('themeBtn')) $('themeBtn').onclick = () => { const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; store.set('perma.theme', t); applyTheme(t); render() }
   window.addEventListener('resize', () => { if (state.fsel) placePanel() })
   $('walletChip').onclick = () => { if (!state.account) connect(); else if (!state.walletChainOk) switchChain() }
   $('chartBox').addEventListener('mousemove', chartHover)
