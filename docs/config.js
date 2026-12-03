@@ -85,10 +85,12 @@ window.PERMA_NETWORKS = {
     fees: { priorityGwei: '0', maxGwei: '0.2' },
     tradingAccounts: '0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA',
     // VaultFactory; deposits lock for 120 seconds here.
-    // Configurable vaults (VaultConfig + hooks, EIP-1167 clones), deployed 3 Dec 2026 with docs/deploy-vaults.html.
-    // The earlier factory 0x97aA64650467703aF2b906F2267a298c15Ecc499 (fixed terms) stays on chain with its vaults.
-    vaults: '0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181',
-    vaultsBlock: 334764545, // the factory's deploy block: vault events are read from here
+    // Vaults on Uniswap's periphery (positions as NFTs in the PositionManager, trades through the Universal Router),
+    // configurable (VaultConfig + hooks), EIP-1167 clones; deployed 3 Dec 2026 with docs/deploy-vaults.html.
+    // Earlier factories stay on chain with their vaults: 0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181 (configurable, FundPool
+    // positions) and 0x97aA64650467703aF2b906F2267a298c15Ecc499 (fixed terms).
+    vaults: '0x6299c44FC473720012e3281FfDC8C5B6B5642793',
+    vaultsBlock: 334776913, // the factory's deploy block: vault events are read from here
     // Uniswap's own v4 deployment on Arbitrum Sepolia (scripts/perma/uniswap-v4-deployments.json, checked on-chain).
     uniswap: { positionManager: '0xAc631556d3d4019C95769033B5E719dD77124BAc', universalRouter: '0xefd1d4bd4cf1e86da286bb4cb1b8bced9c10ba47', permit2: '0x000000000022D473030F116dDEE9F6B43aC78BA3', stateView: '0x9d467fa9062b6e9b1a46e26007ad82db116c67cb', quoter: '0x421A00F1d80D41a8904Ba6079A92A848696f331E', app: null },
     // ReportRegistry: off-chain financials anchored by hash
