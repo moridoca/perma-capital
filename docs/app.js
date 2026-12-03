@@ -491,6 +491,191 @@
     return REPFILE[k]
   }
 
+  // ---------- report checks: run before a report is recorded (Publish) and while one is built (Report builder) ----------
+  // A recorded report cannot be taken back, only followed by a correction, so mistakes are caught before signing.
+  const qOf = (t) => { const x = new Date(t * 1000); return x.getUTCFullYear() + '-Q' + (Math.floor(x.getUTCMonth() / 3) + 1) }
+  const prevQ = (q) => { const m = /^(\d{4})-Q([1-4])$/.exec(q || ''); if (!m) return ''; const y = +m[1], k = +m[2]; return k === 1 ? (y - 1) + '-Q4' : y + '-Q' + (k - 1) }
+  const nextQ = (q) => { const m = /^(\d{4})-Q([1-4])$/.exec(q || ''); if (!m) return ''; const y = +m[1], k = +m[2]; return k === 4 ? (y + 1) + '-Q1' : y + '-Q' + (k + 1) }
+  // The quarter that should have a report by now: the last one that has ended.
+  const dueQ = () => prevQ(qOf(now()))
+  const isNum = (x) => typeof x === 'number' && isFinite(x)
+  function checkReport(j, o) {
+    o = o || {}
+    const err = [], warn = [], fmt = (x) => Number(x).toLocaleString('en-US', { maximumFractionDigits: 0 })
+    if (!j || typeof j !== 'object') return { err: ['The file is not JSON.'], warn }
+    if (j.schema !== 'perma-report/1') err.push('schema must be "perma-report/1" (found ' + JSON.stringify(j.schema === undefined ? null : j.schema) + ').')
+    if (!j.period) err.push('The file has no period.')
+    else if (o.period && j.period !== o.period) err.push('The file is for ' + j.period + ', the form says ' + o.period + '.')
+    if (j.period && !/^\d{4}-(Q[1-4]|H[12]|FY)$/.test(j.period)) warn.push('Period "' + j.period + '" is not in the form 2026-Q4, 2026-H2 or 2026-FY.')
+    if (o.symbol && j.fund && j.fund !== o.symbol) err.push('The file is for ' + j.fund + ', but the selected sub-fund is ' + o.symbol + '.')
+    if (!j.fund) err.push('The file does not name its sub-fund (fund).')
+    if (!isNum(j.portfolioValue) || j.portfolioValue < 0) err.push('portfolioValue must be a number of 0 or more.')
+    if (!Array.isArray(j.companies)) err.push('companies must be a list.')
+    else {
+      if (!j.companies.length && isNum(j.portfolioValue) && j.portfolioValue > 0) err.push('A portfolio value of ' + fmt(j.portfolioValue) + ' with no companies listed.')
+      const names = new Set()
+      j.companies.forEach((c, i) => {
+        const tag = 'Company ' + (i + 1) + (c && c.name ? ' (' + c.name + ')' : '')
+        if (!c || !c.name) err.push(tag + ': no name.')
+        else if (names.has(c.name)) err.push(tag + ': listed twice.'); else names.add(c.name)
+        if (!c || !isNum(c.fairValue) || c.fairValue < 0) err.push(tag + ': fairValue must be a number of 0 or more.')
+        if (!c || !isNum(c.cost) || c.cost < 0) err.push(tag + ': cost must be a number of 0 or more.')
+        if (c && isNum(c.ownershipPct) && (c.ownershipPct <= 0 || c.ownershipPct > 100)) err.push(tag + ': ownershipPct must be above 0 and at most 100.')
+        if (c && !c.valuationMethod) warn.push(tag + ': no valuation method stated.')
+        if (c && !c.source) warn.push(tag + ': no source for the figures stated.')
+        const pl = (c && c.pnl) || {}
+        if (isNum(pl.ebitda) && isNum(pl.revenue) && pl.revenue > 0 && pl.ebitda > pl.revenue) err.push(tag + ': EBITDA is larger than revenue.')
+      })
+      const sum = j.companies.reduce((a, c) => a + (c && isNum(c.fairValue) ? c.fairValue : 0), 0)
+      if (isNum(j.portfolioValue) && Math.abs(sum - j.portfolioValue) > 0.5) err.push('The companies\' fair values add up to ' + fmt(sum) + ', portfolioValue says ' + fmt(j.portfolioValue) + '.')
+    }
+    if (o.invested !== undefined && isNum(j.portfolioValue)) {
+      const inv = num(o.invested)
+      if (inv > 0 && Math.abs(j.portfolioValue / inv - 1) > 0.2) warn.push('The report values the portfolio at ' + fmt(j.portfolioValue) + ', the on-chain valuation is ' + fmt(inv) + ' (' + pcs(j.portfolioValue / inv - 1) + '). Revalue the portfolio first, or explain the gap in the commentary.')
+      if (inv === 0 && j.portfolioValue > 0) warn.push('The on-chain valuation is 0 while the report states ' + fmt(j.portfolioValue) + '.')
+    }
+    if (j.currency && j.currency !== 'mUSDC') warn.push('Currency is ' + j.currency + '; the fund accounts in mUSDC.')
+    if (!j.asOf) warn.push('No asOf date.')
+    if (j.example) warn.push('The file is marked as example data.')
+    if (o.done && j.period && o.done.includes(j.period)) warn.push('A report for ' + j.period + ' is already recorded: this one will be listed as a correction.')
+    return { err, warn }
+  }
+  const repCtx = (period) => { const f = cur(), d = state.detail, list = f ? (state.reports || {})[f.fund] || [] : []
+    return { symbol: f ? f.symbol : '', period: period || '', invested: d ? d.investedValue : undefined, done: list.map((r) => r.period) } }
+  // Publish form: the file at the given place, downloaded once per address and checked.
+  const PRECHK = {}
+  function publishCheck(v) {
+    const uri = (v.uri || '').trim()
+    if (!uri) return ''
+    const c = PRECHK[uri]
+    if (!c) {
+      PRECHK[uri] = { state: 'loading' }
+      fetch(repUrl(uri), { cache: 'no-store' }).then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.arrayBuffer() }).then((buf) => {
+        const bytes = new Uint8Array(buf); let j = null
+        try { j = JSON.parse(new TextDecoder().decode(bytes)) } catch (e) { j = null }
+        PRECHK[uri] = { state: 'ok', j, hash: E.keccak256(bytes) }
+      }).catch((e) => { PRECHK[uri] = { state: 'bad', err: String(e.message || e) } }).then(() => { setTimeout(() => { delete PRECHK[uri] }, 15000); updateActions() })
+      return 'Checking the file…'
+    }
+    if (c.state === 'loading') return 'Checking the file…'
+    if (c.state === 'bad') return 'The file could not be downloaded (' + c.err + ').'
+    const r = checkReport(c.j, repCtx(v.per))
+    if (r.err.length) return '✗ Not ready: ' + r.err.join(' ')
+    return '✓ ' + c.j.fund + ' ' + c.j.period + ' · ' + c.j.companies.length + ' compan' + (c.j.companies.length === 1 ? 'y' : 'ies') + ' · portfolio value ' + Number(c.j.portfolioValue).toLocaleString('en-US') + ' · hash ' + c.hash.slice(0, 10) + '…' + (r.warn.length ? ' · Note: ' + r.warn.join(' ') : '')
+  }
+
+  // ---------- Report builder: fill in a form (or paste a CSV), get a checked perma-report/1 file ----------
+  const RB_COLS = [['name', 'Name', 't'], ['sector', 'Sector', 't'], ['country', 'Country', 't'], ['acquired', 'Acquired (YYYY-MM)', 't'], ['ownershipPct', 'Ownership %', 'n'],
+    ['cost', 'Cost', 'n'], ['fairValue', 'Fair value', 'n'], ['valuationMethod', 'Valuation method', 't'], ['source', 'Source of figures', 't'],
+    ['revenue', 'Revenue (LTM)', 'n'], ['ebitda', 'EBITDA', 'n'], ['ebit', 'EBIT', 'n'], ['netIncome', 'Net income', 'n'],
+    ['totalAssets', 'Total assets', 'n'], ['netDebt', 'Net debt', 'n'], ['equity', 'Equity', 'n'], ['cash', 'Cash', 'n'], ['employees', 'Employees', 'n']]
+  const RB_PNL = ['revenue', 'ebitda', 'ebit', 'netIncome'], RB_BS = ['totalAssets', 'netDebt', 'equity', 'cash']
+  const rbKey = () => { const f = cur(); return 'perma.rb.' + CFG.chainId + '.' + (f ? f.fund.toLowerCase() : 'none') }
+  const rbNum = (x) => { const t = String(x == null ? '' : x).replace(/[,\s_]/g, '').trim(); return t === '' ? null : Number(t) }
+  // Flat row (form / CSV) -> company object of the report format, and back.
+  function rbCompany(r) {
+    const c = {}, n = (k) => { const x = rbNum(r[k]); return x === null || isNaN(x) ? undefined : x }
+    for (const [k, , t] of RB_COLS) if (!RB_PNL.includes(k) && !RB_BS.includes(k) && k !== 'employees') { const x = t === 'n' ? n(k) : String(r[k] || '').trim(); if (x !== undefined && x !== '') c[k] = x }
+    const pnl = { period: 'LTM' }; RB_PNL.forEach((k) => { if (n(k) !== undefined) pnl[k] = n(k) }); c.pnl = pnl
+    const bs = {}; RB_BS.forEach((k) => { if (n(k) !== undefined) bs[k] = n(k) }); c.balanceSheet = bs
+    const kp = {}; if (n('employees') !== undefined) kp.employees = n('employees')
+    if (isNum(pnl.ebitda) && isNum(pnl.revenue) && pnl.revenue > 0) kp.ebitdaMarginPct = Math.round(pnl.ebitda / pnl.revenue * 1000) / 10
+    if (isNum(bs.netDebt) && isNum(pnl.ebitda) && pnl.ebitda > 0) kp.netDebtToEbitda = Math.round(bs.netDebt / pnl.ebitda * 100) / 100
+    c.kpis = kp
+    return c
+  }
+  const rbRow = (c) => { const r = {}; for (const [k] of RB_COLS) r[k] = c[k] !== undefined ? c[k] : (c.pnl || {})[k] !== undefined ? c.pnl[k] : (c.balanceSheet || {})[k] !== undefined ? c.balanceSheet[k] : (c.kpis || {})[k] !== undefined ? c.kpis[k] : ''; return r }
+  function rbCompanyHtml(r, i) {
+    return '<details class="rbco" open><summary><b data-rbname>' + esc(r.name || 'Company ' + (i + 1)) + '</b><button type="button" class="btn ghost sm" data-rb="del">Remove</button></summary><div class="rbgrid">' +
+      RB_COLS.map(([k, l, t]) => '<label class="ufield sm"><span>' + l + '</span><input data-rbf="' + k + '"' + (t === 'n' ? ' inputmode="decimal"' : '') + ' value="' + esc(r[k] === undefined ? '' : String(r[k])) + '" autocomplete="off"></label>').join('') + '</div></details>'
+  }
+  function rbHtml() {
+    const f = cur(); if (!f) return ''
+    let dr = null; try { dr = JSON.parse(localStorage.getItem(rbKey()) || 'null') } catch (e) { dr = null }
+    const d = dr || { period: nextQ(((state.reports || {})[f.fund] || []).slice(-1).map((r) => r.period)[0]) || dueQ(), asOf: '', audited: false, commentary: '', rows: [] }
+    return '<div class="card" id="rbuild"><h3>Report builder</h3><p class="lead">Fill in the companies (or paste a CSV), check the result, download the file. Then put it in docs/reports or on IPFS and record it with Publish a report below. The draft is kept in this browser.</p>' +
+      '<div class="uminmax"><label class="ufield sm"><span>Period</span><input data-rbm="period" value="' + esc(d.period || '') + '" placeholder="2026-Q4"></label><label class="ufield sm"><span>As of (YYYY-MM-DD)</span><input data-rbm="asOf" value="' + esc(d.asOf || '') + '" placeholder="2026-12-31"></label></div>' +
+      '<label class="rbchk"><input type="checkbox" data-rbm="audited"' + (d.audited ? ' checked' : '') + '> Figures audited (publish the auditor\'s opinion as a file of its own)</label>' +
+      '<label class="ufield"><span>Commentary for investors</span><textarea data-rbm="commentary" rows="3" placeholder="What happened in the period, how the companies were valued">' + esc(d.commentary || '') + '</textarea></label>' +
+      '<label class="ufield"><span>Highlights, one per line (shown in the investor presentation)</span><textarea data-rbm="highlights" rows="3" placeholder="Closed the acquisition of …&#10;EBITDA up 11% on the quarter">' + esc(d.highlights || '') + '</textarea></label>' +
+      '<div class="uminmax"><label class="ufield"><span>Outlook</span><textarea data-rbm="outlook" rows="3" placeholder="Next quarter: …">' + esc(d.outlook || '') + '</textarea></label><label class="ufield"><span>Risks, one per line</span><textarea data-rbm="risks" rows="3" placeholder="Customer concentration at …">' + esc(d.risks || '') + '</textarea></label></div>' +
+      '<div class="rbbar"><button type="button" class="btn soft sm" data-rb="add">+ Company</button><button type="button" class="btn soft sm" data-rb="last">Start from the latest report</button><button type="button" class="btn soft sm" data-rb="csv">Paste CSV</button><button type="button" class="btn ghost sm" data-rb="tpl">CSV template</button><button type="button" class="btn ghost sm" data-rb="clear">Clear draft</button></div>' +
+      '<div id="rbcsv" hidden><textarea rows="5" placeholder="' + RB_COLS.map((c) => c[0]).join(',') + '"></textarea><button type="button" class="btn sm" data-rb="csvgo">Import rows</button></div>' +
+      '<div id="rbcos">' + (d.rows || []).map(rbCompanyHtml).join('') + '</div><div id="rbout"></div>' +
+      '<div class="rbbar"><button type="button" class="btn sm" data-rb="dl">Download JSON</button><button type="button" class="btn soft sm" data-rb="copy">Copy JSON</button><button type="button" class="btn soft sm" data-rb="use">Fill Publish a report</button></div></div>'
+  }
+  function rbRead() {
+    const box = $('rbuild'); if (!box) return null
+    const m = (k) => box.querySelector('[data-rbm="' + k + '"]')
+    const rows = [...box.querySelectorAll('.rbco')].map((el) => { const r = {}; el.querySelectorAll('[data-rbf]').forEach((x) => { r[x.dataset.rbf] = x.value }); return r })
+    return { period: m('period').value.trim(), asOf: m('asOf').value.trim(), audited: m('audited').checked, commentary: m('commentary').value, highlights: m('highlights').value, outlook: m('outlook').value, risks: m('risks').value, rows }
+  }
+  function rbReport(dr) {
+    const f = cur(), cos = dr.rows.filter((r) => Object.values(r).some((x) => String(x).trim() !== '')).map(rbCompany)
+    const pv = cos.reduce((a, c) => a + (isNum(c.fairValue) ? c.fairValue : 0), 0)
+    return { schema: 'perma-report/1', fund: f ? f.symbol : '', period: dr.period, asOf: dr.asOf, currency: 'mUSDC', preparedBy: 'GP', audited: !!dr.audited, example: false,
+      portfolioValue: Math.round(pv * 1e6) / 1e6, companies: cos,
+      fundLevel: { commentary: dr.commentary, highlights: lines(dr.highlights), outlook: (dr.outlook || '').trim(), risks: lines(dr.risks) } }
+  }
+  const lines = (t) => String(t || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
+  const rbFile = (j) => JSON.stringify(j, null, 2) + '\n'
+  const rbName = (j) => 'reports/' + String(j.fund || 'fund').toLowerCase() + '-' + String(j.period || 'period').toLowerCase() + '.json'
+  function rbRefresh(save) {
+    const dr = rbRead(); if (!dr) return
+    if (save) { try { localStorage.setItem(rbKey(), JSON.stringify(dr)) } catch (e) { } }
+    $('rbuild').querySelectorAll('.rbco').forEach((el, i) => { const n = el.querySelector('[data-rbf="name"]').value.trim(), b = el.querySelector('[data-rbname]'); if (b) b.textContent = n || 'Company ' + (i + 1) })
+    const j = rbReport(dr), r = checkReport(j, repCtx(dr.period)), f = cur()
+    const fmt = (x) => (isNum(x) ? x.toLocaleString('en-US', { maximumFractionDigits: 0 }) : '–')
+    // the change against the latest recorded report, company by company
+    const list = f ? (state.reports || {})[f.fund] || [] : [], last = list[list.length - 1], lf = last ? repFile(last) : null, prev = lf && lf.data && Array.isArray(lf.data.companies) ? lf.data : null
+    let diff = ''
+    if (prev) {
+      const pm = {}; prev.companies.forEach((c) => { pm[c.name] = c })
+      const rowsD = j.companies.map((c) => { const p = pm[c.name]; const dv = p && isNum(p.fairValue) && isNum(c.fairValue) ? c.fairValue - p.fairValue : null
+        const e0 = p && p.pnl && isNum(p.pnl.ebitda) ? p.pnl.ebitda : null, e1 = c.pnl && isNum(c.pnl.ebitda) ? c.pnl.ebitda : null
+        return '<tr><td class="l">' + esc(c.name || '?') + (p ? '' : ' <small>new</small>') + '</td><td>' + fmt(p ? p.fairValue : null) + '</td><td>' + fmt(c.fairValue) + '</td><td class="' + (dv > 0 ? 'up' : dv < 0 ? 'dn' : '') + '">' + (dv === null ? '–' : (dv >= 0 ? '+' : '−') + fmt(Math.abs(dv))) + '</td><td>' + (e0 !== null && e1 !== null && e0 !== 0 ? pcs(e1 / e0 - 1) : '–') + '</td></tr>' }).join('')
+      const gone = prev.companies.filter((c) => !j.companies.some((x) => x.name === c.name)).map((c) => '<tr><td class="l">' + esc(c.name) + ' <small>no longer listed</small></td><td>' + fmt(c.fairValue) + '</td><td>–</td><td>–</td><td>–</td></tr>').join('')
+      diff = '<div class="rtab"><table class="rt"><thead><tr><th class="l">Against ' + esc(prev.period || last.period) + '</th><th>Fair value then</th><th>Now</th><th>Change</th><th>EBITDA change</th></tr></thead><tbody>' + rowsD + gone +
+        '<tr><td class="l"><b>Portfolio</b></td><td>' + fmt(prev.portfolioValue) + '</td><td>' + fmt(j.portfolioValue) + '</td><td>' + (isNum(prev.portfolioValue) ? (j.portfolioValue >= prev.portfolioValue ? '+' : '−') + fmt(Math.abs(j.portfolioValue - prev.portfolioValue)) : '–') + '</td><td></td></tr></tbody></table></div>'
+    }
+    const head = '<p class="note">' + j.companies.length + ' compan' + (j.companies.length === 1 ? 'y' : 'ies') + ' · portfolio value ' + fmt(j.portfolioValue) + ' mUSDC (sum of fair values) · file ' + esc(rbName(j)) + '</p>'
+    const html = head + (r.err.length ? '<ul class="rbmsg bad">' + r.err.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p class="rbok">✓ Ready to publish</p>') +
+      (r.warn.length ? '<ul class="rbmsg">' + r.warn.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + diff
+    const out = $('rbout'); if (out.__h !== html) { out.innerHTML = html; out.__h = html }
+    return { j, r }
+  }
+  function rbCsv(text) {
+    const lines = text.split(/\r?\n/).filter((l) => l.trim()); if (!lines.length) return []
+    const split = (l) => { const o = []; let cur0 = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur0 += '"'; i++ } else if (ch === '"') q = false; else cur0 += ch } else if (ch === '"') q = true; else if (ch === ',' || ch === ';' || ch === '\t') { o.push(cur0); cur0 = '' } else cur0 += ch } o.push(cur0); return o.map((x) => x.trim()) }
+    const keys = RB_COLS.map((c) => c[0]), head = split(lines[0]), hasHead = head.some((h) => keys.includes(h))
+    const cols = hasHead ? head : keys, body = hasHead ? lines.slice(1) : lines
+    return body.map((l) => { const v = split(l), r = {}; cols.forEach((k, i) => { if (keys.includes(k)) r[k] = v[i] || '' }); return r })
+  }
+  function rbClick(b) {
+    const box = $('rbuild'), cos = $('rbcos'), act = b.dataset.rb
+    if (act === 'add') cos.insertAdjacentHTML('beforeend', rbCompanyHtml({}, cos.children.length))
+    else if (act === 'del') b.closest('.rbco').remove()
+    else if (act === 'csv') $('rbcsv').hidden = !$('rbcsv').hidden
+    else if (act === 'csvgo') { const rows = rbCsv($('rbcsv').querySelector('textarea').value); rows.forEach((r) => cos.insertAdjacentHTML('beforeend', rbCompanyHtml(r, cos.children.length))); $('rbcsv').hidden = true; log('Report builder: ' + rows.length + ' compan' + (rows.length === 1 ? 'y' : 'ies') + ' imported.') }
+    else if (act === 'last') {
+      const f = cur(), list = (state.reports || {})[f.fund] || [], last = list[list.length - 1], lf = last ? repFile(last) : null
+      if (!lf || !lf.data || !Array.isArray(lf.data.companies)) { log(last ? 'The latest report is still loading or could not be read.' : 'No report has been recorded for this sub-fund yet.', true); return }
+      cos.innerHTML = lf.data.companies.map((c, i) => rbCompanyHtml(rbRow(c), i)).join('')
+      box.querySelector('[data-rbm="period"]').value = nextQ(lf.data.period || last.period) || ''
+      const fl0 = lf.data.fundLevel || {}; if (Array.isArray(fl0.risks)) box.querySelector('[data-rbm="risks"]').value = fl0.risks.join('\n')
+      log('Report builder: started from ' + (lf.data.period || last.period) + '. Update the figures for the new period.')
+    } else if (act === 'clear') { try { localStorage.removeItem(rbKey()) } catch (e) { } cos.innerHTML = ''; box.querySelectorAll('[data-rbm]').forEach((x) => { if (x.type === 'checkbox') x.checked = false; else if (x.dataset.rbm !== 'period') x.value = '' }) }
+    else if (act === 'tpl') { const blob = new Blob([RB_COLS.map((c) => c[0]).join(',') + '\n'], { type: 'text/csv' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'perma-report-companies.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000) }
+    const res = rbRefresh(true); if (!res) return
+    if (act === 'dl' || act === 'copy' || act === 'use') {
+      if (res.r.err.length) { log('Report builder: fix the ' + res.r.err.length + ' problem' + (res.r.err.length === 1 ? '' : 's') + ' listed first.', true); return }
+      const txt = rbFile(res.j)
+      if (act === 'dl') { const blob = new Blob([txt], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = rbName(res.j).slice(8); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); log('Report builder: ' + rbName(res.j).slice(8) + ' downloaded. Add it as docs/' + rbName(res.j) + ' (or put it on IPFS), then publish it.') }
+      else if (act === 'copy') navigator.clipboard.writeText(txt).then(() => log('Report builder: JSON copied.'), () => log('Copying was refused by the browser; use Download.', true))
+      else { const row = document.querySelector('[data-a="publishreport"]'); if (row) { row.querySelector('[data-k="per"]').value = res.j.period; row.querySelector('[data-k="uri"]').value = rbName(res.j); updateActions(); row.scrollIntoView({ behavior: 'smooth', block: 'center' }) } }
+    }
+  }
+
   async function loadMe(p, funds, d, idx) {
     if (!state.account) return null
     const me = state.account
@@ -569,7 +754,7 @@
       const me = await read((p) => loadMe(p, funds, d, idx))
       let vaults = state.vaults
       try { vaults = await read((p) => loadVaults(p, funds)) } catch (e) { console.warn('PERMA: vaults not read:', e) }
-      try { const r = await read((p) => loadReports(p, f)); if (r) (state.reports || (state.reports = {}))[f.fund] = r } catch (e) { console.warn('PERMA: reports not read:', e) }
+      await Promise.all(funds.map((ff) => read((p) => loadReports(p, ff)).then((r) => { if (r) (state.reports || (state.reports = {}))[ff.fund] = r }, (e) => { console.warn('PERMA: reports not read:', e) })))
       try { await read((p) => scanLogs(p, idx, f, bn)); state.scan[idx].failed = false } catch (e) {
         if (state.scan[idx]) state.scan[idx].failed = true
       }
@@ -1049,7 +1234,7 @@
   // ---------- Reports ----------
   // Portfolio companies: the latest report file the GP recorded for this sub-fund, checked against its hash.
   function renderCompanies(f, d, s) {
-    const head = '<div class="rsec"><div class="sechead"><h2>Portfolio companies</h2><small>off-chain, GP-reported, anchored on-chain</small></div>'
+    const head = '<div class="rsec"><div class="sechead"><h2>Portfolio companies</h2><small>off-chain, GP-reported, anchored on-chain</small></div>' + (CFG.reports ? repStatus() : '')
     if (!CFG.reports) return head + '<p class="note">No report registry on this network yet: the companies\' financials are not on-chain, and no report has been anchored. Deploy ReportRegistry and enter its address as <code>reports</code> in docs/config.js.</p></div>'
     const list = (state.reports || {})[f.fund] || []
     if (!list.length) return head + '<p class="note">The GP has not published a report for this fund yet (Funds › Manager › Publish a report).</p></div>'
@@ -1097,7 +1282,120 @@
     return h + '<p class="note">Margins, multiples and leverage are computed here from the figures in the file. Nothing in the file is checked on-chain except that it is the file the GP recorded.</p></div>'
   }
 
+  // ---------- Quarterly investor presentation: slides built from a recorded report and the contracts ----------
+  // Report figures (GP-reported, as of the report date) and on-chain figures (live, as of the latest block) are labelled apart.
+  function deckHtml() {
+    const d = state.detail, f = cur(), sc = state.scan[state.selected], list = ((state.reports || {})[f.fund] || [])
+    const bar = (extra) => '<div class="deckbar"><button class="btn ghost sm" data-deck="close">← Back to the report</button>' + (extra || '') + '</div>'
+    if (!list.length) return bar() + '<div class="card"><p class="note">No report has been recorded for this sub-fund yet. Build one in Funds › Manager › Report builder and publish it; the presentation is made from it.</p></div>'
+    const ix = Math.min(state.deckIx === undefined ? list.length - 1 : state.deckIx, list.length - 1), r = list[ix], prevR = ix > 0 ? list[ix - 1] : null
+    const file = repFile(r), pf = prevR ? repFile(prevR) : null
+    const sel = '<label class="deckper">Report <select id="deckper">' + list.map((x, i) => '<option value="' + i + '"' + (i === ix ? ' selected' : '') + '>' + esc(x.period) + ' · ' + esc(clock(x.at, true)) + '</option>').join('') + '</select></label><button class="btn sm" data-deck="print">Print / save as PDF</button>'
+    if (file.state === 'loading') return bar(sel) + '<div class="card"><p class="note">Loading the report file…</p></div>'
+    const j = file.data
+    if (!j || !Array.isArray(j.companies)) return bar(sel) + '<div class="card"><p class="note">The report file could not be read (' + esc(file.state) + '). The presentation needs a perma-report/1 file.</p></div>'
+    const pj = pf && pf.data && Array.isArray(pf.data.companies) ? pf.data : null, fl = j.fundLevel || {}
+    const n0 = (x) => (isNum(x) ? x.toLocaleString('en-US', { maximumFractionDigits: 0 }) : '–')
+    const dlt = (a, b) => (isNum(a) && isNum(b) ? (a - b >= 0 ? '+' : '−') + n0(Math.abs(a - b)) : '–')
+    const pc = (a, b) => (isNum(a) && isNum(b) && b !== 0 ? pcs(a / b - 1, 1) : '–')
+    const verified = file.state === 'ok' ? '<span class="dtag ok">hash verified on-chain</span>' : '<span class="dtag bad">' + (file.state === 'mismatch' ? 'FILE CHANGED since it was recorded' : 'file not verified') + '</span>'
+    const flags = verified + (j.audited ? '<span class="dtag">audited</span>' : '<span class="dtag warn">unaudited</span>') + '<span class="dtag warn">GP-reported</span>' + (j.example ? '<span class="dtag bad">example data</span>' : '')
+    const total = j.companies.length + 8
+    let no = 0
+    const slide = (title, body, kicker) => { no++; return '<section class="slide"><header><span class="sk">' + esc(kicker || (f.name + ' · ' + j.period)) + '</span><h2>' + title + '</h2></header><div class="sb">' + body + '</div><footer><span>PERMA · ' + esc(f.symbol) + ' · quarterly investor update ' + esc(j.period) + '</span><span>' + no + '</span></footer></section>' }
+    const tile = (k, v, s0, src) => '<div class="dt"><span class="k">' + k + '</span><span class="v">' + v + '</span><span class="s">' + (s0 || '&nbsp;') + '</span><span class="src">' + src + '</span></div>'
+    // events since launch, for the capital account
+    const ev = sc ? sc.events : [], sum = (name, i) => ev.reduce((a, e) => (e.name === name ? a + e.args[i] : a), 0n)
+    const deployed = sum('CapitalDeployed', 1), returned = sum('ProceedsReturned', 1), primary = sum('Purchased', 1)
+    const followOn = ev.reduce((a, e) => (e.name === 'IssueHarvested' ? a + e.args[1] : a), 0n), poolFees = sum('FeesCollected', 0)
+    const gain = d.investedValue + returned - deployed
+    // value bridge: previous report -> this report
+    let bridge = ''
+    if (pj) {
+      const pm = {}; pj.companies.forEach((c) => { pm[c.name] = c })
+      const added = j.companies.filter((c) => !pm[c.name]), kept = j.companies.filter((c) => pm[c.name]), gone = pj.companies.filter((c) => !j.companies.some((x) => x.name === c.name))
+      const steps = [['Portfolio value ' + pj.period, pj.portfolioValue, 'base'], ['New investments (at fair value)', added.reduce((a, c) => a + c.fairValue, 0), 'up'],
+        ['Revaluation of companies held', kept.reduce((a, c) => a + c.fairValue - pm[c.name].fairValue, 0), 'chg'], ['Exits and write-offs (prior value)', -gone.reduce((a, c) => a + (pm[c.name].fairValue || 0), 0), 'down'], ['Portfolio value ' + j.period, j.portfolioValue, 'base']]
+      const mx = Math.max(1, ...steps.map((x) => Math.abs(x[1])), pj.portfolioValue + Math.max(0, steps[1][1]) + Math.max(0, steps[2][1]))
+      let run = 0
+      bridge = '<div class="bridge">' + steps.map(([l, v, t], i) => {
+        let lo, w
+        if (t === 'base') { lo = 0; w = v; run = v } else { lo = v >= 0 ? run : run + v; w = Math.abs(v); run += v }
+        const cls = t === 'base' ? 'b' : v >= 0 ? 'u' : 'd'
+        return '<div class="br"><span class="bl">' + esc(l) + '</span><span class="bt"><i class="' + cls + '" style="left:' + (lo / mx * 100).toFixed(2) + '%;width:' + Math.max(0.4, w / mx * 100).toFixed(2) + '%"></i></span><span class="bv">' + (t === 'base' ? n0(v) : (v >= 0 ? '+' : '−') + n0(Math.abs(v))) + '</span></div>'
+      }).join('') + '</div><p class="dn2">mUSDC, from the two recorded report files. ' + (isNum(pj.portfolioValue) && isNum(j.portfolioValue) ? 'Change ' + dlt(j.portfolioValue, pj.portfolioValue) + ' (' + pc(j.portfolioValue, pj.portfolioValue) + ').' : '') + '</p>'
+    } else bridge = '<p class="dlead">This is the first recorded report of ' + esc(f.symbol) + ': no earlier period to compare with. From the next quarter this slide shows how the portfolio value moved: new investments, revaluations, exits.</p>'
+    const pv = j.portfolioValue || 0
+    const coRows = j.companies.map((c) => { const p = pj && pj.companies.find((x) => x.name === c.name)
+      return '<tr><td class="l"><b>' + esc(c.name) + '</b><small>' + esc([c.sector, c.country].filter(Boolean).join(' · ')) + '</small></td><td>' + (isNum(c.ownershipPct) ? c.ownershipPct + '%' : '–') + '</td><td>' + n0(c.cost) + '</td><td>' + n0(c.fairValue) + '</td><td>' + (isNum(c.cost) && c.cost > 0 ? (c.fairValue / c.cost).toFixed(2) + 'x' : '–') + '</td><td>' + (p ? pc(c.fairValue, p.fairValue) : '<small>new</small>') + '</td><td class="w"><i style="width:' + (pv > 0 ? (c.fairValue / pv * 100).toFixed(1) : 0) + '%"></i><span>' + (pv > 0 ? (c.fairValue / pv * 100).toFixed(1) + '%' : '–') + '</span></td></tr>' }).join('')
+    const costSum = j.companies.reduce((a, c) => a + (isNum(c.cost) ? c.cost : 0), 0)
+    const list0 = (arr, empty) => (arr && arr.length ? '<ul class="dl">' + arr.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '<p class="dmuted">' + empty + '</p>')
+    let h = bar(sel) + '<div class="deck" id="deck">'
+    // 1 cover
+    no++
+    h += '<section class="slide cover"><div class="cv"><span class="sk">PERMA · ' + esc(CFG.network) + '</span><h1>' + esc(f.name) + '</h1><p class="cvsub">Quarterly investor update · ' + esc(j.period) + '</p><p class="cvmeta">Figures as of ' + esc(j.asOf || '–') + ' · recorded on-chain ' + esc(clock(r.at, true)) + '</p><div class="dtags">' + flags + '</div></div><footer><span>' + esc(f.symbol) + '</span><span>' + no + '</span></footer></section>'
+    // 2 at a glance
+    h += slide('At a glance', '<div class="dtiles">' +
+      tile('Portfolio value', n0(j.portfolioValue), pj ? pc(j.portfolioValue, pj.portfolioValue) + ' vs ' + esc(pj.period) : 'first report', 'report, ' + esc(j.asOf || j.period)) +
+      tile('Companies', String(j.companies.length), 'MOIC on cost ' + (costSum > 0 ? (pv / costSum).toFixed(2) + 'x' : '–'), 'report') +
+      tile('NAV per token', usd(d.navPerToken), 'net assets ' + amt(d.netAssets) + ' mUSDC', 'on-chain, live') +
+      tile('Market price', d.saleClosed ? usd(d.marketPrice) : '–', d.saleClosed ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'market not open', 'on-chain, live') +
+      tile('Value created since launch', (gain < 0n ? '−' + amt(-gain) : amt(gain)), 'reported value + proceeds − cost', 'on-chain events') +
+      tile('Pool fees earned', amt(poolFees), 'by the fund\'s liquidity', 'on-chain events') + '</div>' +
+      '<p class="dn2">Report figures are as of the report date; on-chain figures are read live at block ' + state.block.toLocaleString('en-US') + ' (' + esc(clock(state.chainTime, true)) + '), not at quarter end.</p>')
+    // 3 highlights
+    h += slide('Highlights of the quarter', list0(fl.highlights, 'No highlights given in the report.') + (fl.commentary ? '<blockquote>' + esc(fl.commentary) + '</blockquote>' : ''))
+    // 4 portfolio
+    h += slide('Portfolio', '<table class="dtab"><thead><tr><th class="l">Company</th><th>Stake</th><th>Cost</th><th>Fair value</th><th>MOIC</th><th>vs ' + (pj ? esc(pj.period) : 'prior') + '</th><th class="w">Weight</th></tr></thead><tbody>' + coRows +
+      '<tr class="tot"><td class="l"><b>Total</b></td><td></td><td>' + n0(costSum) + '</td><td>' + n0(pv) + '</td><td>' + (costSum > 0 ? (pv / costSum).toFixed(2) + 'x' : '–') + '</td><td>' + (pj ? pc(pv, pj.portfolioValue) : '–') + '</td><td></td></tr></tbody></table><p class="dn2">mUSDC · GP-reported fair values · MOIC = fair value / cost</p>')
+    // 5 value bridge
+    h += slide('How the portfolio value moved', bridge)
+    // 6.. company spotlights
+    for (const c of j.companies) {
+      const p = pj && pj.companies.find((x) => x.name === c.name), pl = c.pnl || {}, bs = c.balanceSheet || {}, kp = c.kpis || {}, ppl = (p && p.pnl) || {}
+      const row = (l, a, b) => '<tr><td class="l">' + l + '</td><td>' + n0(a) + '</td><td>' + (p ? n0(b) : '–') + '</td><td>' + (p ? pc(a, b) : '–') + '</td></tr>'
+      h += slide(esc(c.name), '<div class="dcols"><div><table class="dtab"><thead><tr><th class="l">' + esc(pl.period || 'LTM') + '</th><th>' + esc(j.period) + '</th><th>' + (pj ? esc(pj.period) : 'prior') + '</th><th>Change</th></tr></thead><tbody>' +
+        row('Revenue', pl.revenue, ppl.revenue) + row('EBITDA', pl.ebitda, ppl.ebitda) + row('EBIT', pl.ebit, ppl.ebit) + row('Net income', pl.netIncome, ppl.netIncome) +
+        row('Net debt', bs.netDebt, p && p.balanceSheet ? p.balanceSheet.netDebt : null) + row('Equity', bs.equity, p && p.balanceSheet ? p.balanceSheet.equity : null) + '</tbody></table></div>' +
+        '<div class="dside"><div class="dtiles s2">' + tile('Fair value', n0(c.fairValue), p ? pc(c.fairValue, p.fairValue) + ' vs ' + esc(pj.period) : 'new this period', 'report') + tile('MOIC', isNum(c.cost) && c.cost > 0 ? (c.fairValue / c.cost).toFixed(2) + 'x' : '–', 'cost ' + n0(c.cost), 'report') +
+        tile('EBITDA margin', isNum(kp.ebitdaMarginPct) ? kp.ebitdaMarginPct + '%' : '–', '', 'report') + tile('Net debt / EBITDA', isNum(kp.netDebtToEbitda) ? kp.netDebtToEbitda + 'x' : '–', '', 'report') + '</div>' +
+        '<p class="dn2"><b>Valuation:</b> ' + esc(c.valuationMethod || 'not stated') + '<br><b>Source:</b> ' + esc(c.source || 'not stated') + (c.acquired ? '<br><b>Acquired:</b> ' + esc(c.acquired) : '') + (isNum(c.ownershipPct) ? ' · stake ' + c.ownershipPct + '%' : '') + '</p></div></div>', f.name + ' · ' + j.period + ' · company')
+    }
+    // capital account
+    const ca = (l, v, src) => '<tr><td class="l">' + l + '</td><td>' + v + '</td><td class="l"><small>' + src + '</small></td></tr>'
+    h += slide('Capital account since launch', '<table class="dtab"><tbody>' + ca('Raised in the primary sale', amt(primary), 'on-chain events') + ca('Raised by new tokens sold in the pool', amt(followOn), 'on-chain events') +
+      ca('Capital deployed into investments', amt(deployed), 'on-chain events') + ca('Proceeds returned from investments', amt(returned), 'on-chain events') + ca('Reported value of investments today', amt(d.investedValue), 'GP valuation, on-chain') +
+      ca('Cash held by the fund', amt(d.vaultCash), 'on-chain') + ca('Net assets', amt(d.netAssets), 'on-chain') + '</tbody></table><p class="dn2">mUSDC. ' + (sc && sc.failed ? 'The event history was not fully loaded: totals built from events may be incomplete.' : 'Totals are added up from the contracts\' events.') + '</p>')
+    // outlook and risks
+    h += slide('Outlook and risks', '<div class="dcols"><div><h3>Outlook</h3>' + (fl.outlook ? '<p class="dlead">' + esc(fl.outlook) + '</p>' : '<p class="dmuted">No outlook given in the report.</p>') + '</div><div><h3>Risks</h3>' + list0(fl.risks, 'No risks listed in the report.') + '</div></div>')
+    // verification
+    h += slide('Where the figures come from', '<table class="dtab"><tbody>' + ca('Report file', '<span class="mono">' + esc(r.uri) + '</span>', 'off-chain') + ca('keccak256 of the file', '<span class="mono">' + esc(r.hash.slice(0, 18)) + '…</span>', file.state === 'ok' ? 'matches the file today' : 'does NOT match the file today') +
+      ca('Recorded', esc(clock(r.at, true)) + ' by ' + esc(short(r.publisher)), 'ReportRegistry, on-chain') + ca('Portfolio value in the record', amt(r.reportedValue), 'on-chain') + ca('GP valuation when recorded', amt(r.investedValue), 'on-chain') + ca('Audited', j.audited ? 'yes (per the GP)' : 'no', 'report') + '</tbody></table>' +
+      '<p class="dn2">Company figures and fair values are statements of the GP and are not checked by the contracts. The hash only proves that the file has not changed since it was recorded. On-chain figures are read live. This presentation is generated from the data above and is not investment advice.' + (j.example ? ' <b>The report is marked as example data.</b>' : '') + '</p>')
+    return h + '</div>'
+  }
+  function printDeck() {
+    const src = $('deck'); if (!src) return
+    let box = $('deckprint'); if (box) box.remove()
+    box = document.createElement('div'); box.id = 'deckprint'; box.innerHTML = src.innerHTML; document.body.appendChild(box)
+    document.body.classList.add('pdeck')
+    const done = () => { document.body.classList.remove('pdeck'); const b = $('deckprint'); if (b) b.remove(); window.removeEventListener('afterprint', done) }
+    window.addEventListener('afterprint', done); setTimeout(() => window.print(), 50)
+  }
+
+  // Reporting status across all sub-funds: is the last ended quarter covered, and is each latest file intact?
+  function repStatus() {
+    const due = dueQ()
+    const rows = state.funds.map((ff) => {
+      const list = (state.reports || {})[ff.fund], last = list && list[list.length - 1]
+      const st = !list ? '<span class="pill">loading…</span>' : !last ? '<span class="pill warn">no report yet</span>' : last.period >= due ? '<span class="pill">up to date</span>' : '<span class="pill warn">' + esc(due) + ' due</span>'
+      const fl = last ? repFile(last) : null, fs = !fl ? '–' : fl.state === 'ok' ? 'hash verified' : fl.state === 'mismatch' ? '<span class="dn">file changed</span>' : fl.state === 'unreachable' ? '<span class="dn">not reachable</span>' : 'checking…'
+      return '<tr><td class="l">' + esc(ff.symbol) + '</td><td class="l">' + (last ? esc(last.period) : '–') + '</td><td class="l">' + (last ? esc(clock(last.at, true)) : '–') + '</td><td class="l">' + fs + '</td><td class="l">' + (list ? list.length : '–') + '</td><td class="l">' + st + '</td></tr>'
+    }).join('')
+    return '<div class="rtab rbstatus"><table class="rt"><thead><tr><th class="l">Sub-fund</th><th class="l">Latest period</th><th class="l">Published</th><th class="l">File</th><th class="l">Reports</th><th class="l">Status (due: ' + esc(due) + ')</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+  }
   function renderReports() {
+    if (state.deck) { PUT('reports').h = deckHtml(); return }
     const d = state.detail, f = cur(), sc = state.scan[state.selected], s = esc(d.symbol), m = state.me
     const ev = sc ? sc.events : []
     const sum = (name, i) => ev.reduce((a, e) => (e.name === name ? a + e.args[i] : a), 0n)
@@ -1114,7 +1412,7 @@
     const neg = (x) => (x === 0n ? '0' : '−' + amt(x))
     const tile = (k, v, sub) => '<div><span class="k">' + k + '</span><span class="v">' + v + '</span><span class="s">' + (sub || '&nbsp;') + '</span></div>'
     const open = d.saleClosed
-    let h = '<div class="sec"><div class="crumbs"><button data-tab="funds">Funds</button><i>›</i><span>' + esc(f.name) + '</span><i>›</i><span>Report</span></div>' +
+    let h = '<div class="sec"><div class="crumbs"><button data-tab="funds">Funds</button><i>›</i><span>' + esc(f.name) + '</span><i>›</i><span>Report</span>' + (CFG.reports ? '<span class="uspacer"></span><button class="btn sm" data-deck="open">Quarterly investor presentation</button>' : '') + '</div>' +
       '<h1>' + esc(f.name) + ': fund report</h1><p class="lead">As of block ' + state.block.toLocaleString('en-US') + ', ' + esc(clock(state.chainTime, true)) + '. Every figure is read from the contracts or added up from their events.</p></div>' +
       (sc && sc.failed ? '<p class="dq">The event history could not be fully loaded from the public endpoint. Totals built from events may be incomplete; balances and NAV are unaffected.</p>' : '') +
       '<div class="rtiles">' +
@@ -2902,11 +3200,14 @@
     { id: 'publishreport', tab: 'gp', gp: true, title: 'Publish a report', lead: 'Put the report file somewhere public (this repo under docs/reports, IPFS or a website), then record it here. The page downloads it, hashes it and records the hash, where it is and the portfolio value it states. Any later change to the file shows as a hash mismatch.', btn: 'Publish',
       fields: [F.text('per', 'Period, e.g. 2026-Q4'), F.text('uri', 'File: reports/... , https://... or ipfs://...')],
       why: () => need(!!CFG.reports, 'No report registry on this network yet.'),
+      pre: (d, m, v) => publishCheck(v),
       steps: async (c, v) => {
         if (!v.per || !v.uri) throw new Error('Give a period and the file\'s location.')
         const res = await fetch(repUrl(v.uri), { cache: 'no-store' }); if (!res.ok) throw new Error('The file could not be downloaded (HTTP ' + res.status + ').')
         const bytes = new Uint8Array(await res.arrayBuffer()), hash = E.keccak256(bytes)
-        let value = 0n; try { const j = JSON.parse(new TextDecoder().decode(bytes)); value = BigInt(Math.round(Number(j.portfolioValue || 0))) * 10n ** 6n } catch (e) { value = 0n }
+        let j = null; try { j = JSON.parse(new TextDecoder().decode(bytes)) } catch (e) { j = null }
+        const chk = checkReport(j, repCtx(v.per)); if (chk.err.length) throw new Error('The report is not ready: ' + chk.err.join(' '))
+        const value = BigInt(Math.round(Number(j.portfolioValue))) * 10n ** 6n
         return [['Recording report ' + v.per + ' (hash ' + hash.slice(0, 10) + '…, portfolio value ' + amt(value) + ')', new E.Contract(CFG.reports, ABI.reports, c.fund.runner), 'publish', [c.f.fund, v.per, v.uri, hash, value]]]
       } },
     { id: 'gpkey', tab: 'gp', gp: true, title: 'Move the GP role to a new wallet', lead: 'Step 1 of 2. The new wallet then accepts; until then nothing changes.', btn: 'Propose new key', fields: [F.address('to', 'New GP wallet')],
@@ -3121,7 +3422,8 @@
       '</div><p class="note pre"></p><p class="qwarn why"></p><button class="ogo b go">Buy at $1.00</button></div>' +
       '<div class="oacct"><div class="oh">Account</div><div id="oacct2"></div><div data-a="faucet"><button class="oclaim go">Get 100,000 test mUSDC</button><p class="qwarn why"></p></div>' +
       '<div data-a="close"><button class="btn ghost sm go" style="width:100%">Close the sale, open the market</button><p class="qwarn why"></p></div></div>'
-    for (const tab of ['gp', 'govern', 'pf']) $('act-' + tab).innerHTML = ACTIONS.filter((x) => x.tab === tab).map((a) => actHtml(a)).join('')
+    for (const tab of ['gp', 'govern', 'pf']) $('act-' + tab).innerHTML = ACTIONS.filter((x) => x.tab === tab).map((a) => (a.id === 'publishreport' ? rbHtml() : '') + actHtml(a)).join('')
+    rbRefresh(false)
     buildVaultForms(true)
     $('rules').innerHTML = RULES.map((r) => '<div class="light" data-rule="' + r.k + '"><span class="lamp"></span><div class="grow"><div class="t">' + r.t + '</div><div class="d">' + r.p +
       '</div><div class="st"></div>' + (r.act ? actHtml(ACT[r.act], { inline: true }) : '') + '</div></div>').join('')
@@ -3361,7 +3663,12 @@
     const r = row.querySelector('.orange'); if (r) r.value = p
     updateActions()
   }
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#rbuild [data-rb]'); if (b) { e.preventDefault(); rbClick(b) } })
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-deck]'); if (!b) return
+    const k = b.dataset.deck; if (k === 'print') { printDeck(); return } state.deck = k === 'open'; if (state.deck) state.deckIx = undefined; renderReports(); window.scrollTo(0, 0) })
+  document.addEventListener('change', (e) => { if (e.target.id === 'deckper') { state.deckIx = Number(e.target.value); renderReports() } })
   document.addEventListener('input', (e) => {
+    if (e.target.closest && e.target.closest('#rbuild') && !e.target.closest('#rbcsv')) { rbRefresh(true); return }
     if (e.target.id === 'f-q') { state.fq = e.target.value; PUT('f-list').h = fundList(); return }
     if (e.target.dataset && e.target.dataset.sk) { stInput(e.target); return }
     if (e.target.classList.contains('orange')) { setPct(e.target.closest('[data-a]'), Number(e.target.value)); return }
