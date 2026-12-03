@@ -33,7 +33,10 @@ async function push(tx) {
 }
 async function deploy(s, name, bytecode, args) {
   log('Deploying ' + name + ' – confirm in your wallet…')
-  const c = await new ethers.ContractFactory(ART[name].abi, bytecode, s).deploy(...args)
+  // Wallets estimate large deploys on Arbitrum badly ("could not coalesce error") and can set a fee cap under
+  // the base fee: fixed gas limits and a 0.1 gwei cap (Arbitrum charges the base fee only).
+  const ov = { gasLimit: { VaultUniswap: 12000000n, Vault: 16000000n, VaultFactory: 4000000n }[name], maxFeePerGas: ethers.parseUnits('0.1', 'gwei'), maxPriorityFeePerGas: 0n }
+  const c = await new ethers.ContractFactory(ART[name].abi, bytecode, s).deploy(...args, ov)
   const tx = c.deploymentTransaction(); log('   tx ' + tx.hash)
   const rc = await push(tx); log('   ' + name + ': ' + rc.contractAddress + ' (block ' + rc.blockNumber + ')')
   return rc

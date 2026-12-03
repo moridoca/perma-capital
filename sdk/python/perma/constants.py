@@ -9,7 +9,7 @@ ARBITRUM_SEPOLIA = {
     "rpc_url": "https://sepolia-rollup.arbitrum.io/rpc",
     "umbrella": "0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912",
     "usdc": "0xfE73526704Be07812131eeC152548b0F47e46841",
-    "vaults": "0x97aA64650467703aF2b906F2267a298c15Ecc499",
+    "vaults": "0x5998Ffb5A45e167DadcA052f2523362677a57ec5",  # free ranges, any fee tier (3 Dec 2026)
     "trading_accounts": "0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA",
     "deploy_block": 334582326,
     # Uniswap's own v4 periphery on Arbitrum Sepolia (scripts/perma/uniswap-v4-deployments.json)
