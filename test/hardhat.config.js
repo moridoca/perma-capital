@@ -1,0 +1,1 @@
+module.exports = { solidity: '0.8.26', networks: { hardhat: { hardfork: 'cancun', allowUnlimitedContractSize: false, chainId: 421614, blockGasLimit: 60000000, accounts: { count: 10, accountsBalance: '1000000000000000000000' } } } }

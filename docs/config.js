@@ -1,7 +1,30 @@
-// Live deployments the dashboard can read from. Choose one with ?net=arbitrum (default)
-// or ?net=sepolia; the chip next to the logo switches. Deployment records:
+// Deployments the dashboard can read from. Choose one with ?net=arbitrum (default),
+// ?net=sepolia or ?net=local (test/serve.js); the chip next to the logo switches. Deployment records:
 // scripts/perma/sepolia-deployment.json and scripts/perma/arbitrum-sepolia-deployment.json.
 window.PERMA_NETWORKS = {
+  // The local Hardhat chain of test/serve.js (npm run serve in test/), with Uniswap v4's PoolManager.
+  // Its addresses are the same on every start (Hardhat's default accounts, fixed deploy order).
+  local: {
+    network: 'Local Hardhat chain',
+    short: 'Local',
+    chainId: 421614,
+    rpcUrls: ['http://127.0.0.1:8545'],
+    explorer: 'http://127.0.0.1:8545',
+    umbrella: '0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9',
+    usdc: '0x5FbDB2315678afecb367f032d93F642f64180aa3',
+    deployBlock: 0,
+    logChunk: 5000,
+    batch: 10,
+    pollMs: 1000,
+    receiptMs: 200,
+    fees: { priorityGwei: '0', maxGwei: '3' },
+    tradingAccounts: '0xa513E6E4b8f2a923D98304ec87F64353C4D5C853',
+    vaults: '0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6',
+    // ReportRegistry: off-chain financials anchored by hash (contracts/perma/ReportRegistry.sol)
+    reports: '0x3Aa5ebB10DC797CAC828524e59A333d0A371443c',
+    tkGas: '0.05',
+    addChain: null
+  },
   sepolia: {
     network: 'Sepolia testnet',
     short: 'Sepolia',
@@ -46,11 +69,11 @@ window.PERMA_NETWORKS = {
       'https://arbitrum-sepolia.gateway.tenderly.co'
     ],
     explorer: 'https://sepolia.arbiscan.io',
-    // Order-book contracts with vaults, deployed 22 Nov 2026 with deploy_arbitrum_sepolia.ts.
+    // Uniswap v4 version (PR #11) with the audit #1 fixes, deployed 3 Dec 2026 with deploy_arbitrum_sepolia.ts.
     // Record: scripts/perma/arbitrum-sepolia-deployment.json
-    umbrella: '0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00',
-    usdc: '0x9944f1A0bd3C616eB09C694A90b4930384A6479A',
-    deployBlock: 331747291,
+    umbrella: '0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912',
+    usdc: '0xfE73526704Be07812131eeC152548b0F47e46841',
+    deployBlock: 334582326,
     logChunk: 50000,
     batch: 10,
     pollMs: 2000,
@@ -58,9 +81,11 @@ window.PERMA_NETWORKS = {
     // Arbitrum ignores the tip and charges only the base fee (0.02 gwei on 21 Nov 2026).
     // The cap only has to stay above it; a lower cap means less gas has to sit in the trading key.
     fees: { priorityGwei: '0', maxGwei: '0.2' },
-    tradingAccounts: '0xfB32e73a3dE3F0e3c057695D18cf6f58cAC57a6a',
+    tradingAccounts: '0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA',
     // VaultFactory; deposits lock for 120 seconds here.
-    vaults: '0x4A171285495bB9AE8b9f3E004b202205647a1a73',
+    vaults: '0x97aA64650467703aF2b906F2267a298c15Ecc499',
+    // ReportRegistry: off-chain financials anchored by hash
+    reports: '0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1',
     tkGas: '0.002',
     // Lets MetaMask add the network if it does not know it yet.
     addChain: {
@@ -73,7 +98,7 @@ window.PERMA_NETWORKS = {
 }
 ;(function () {
   var key = new URLSearchParams(location.search).get('net')
-  // Arbitrum Sepolia runs the current contracts (order book, vaults); Sepolia still the earlier pool version.
+  // ?net=local reads test/serve.js.
   if (!window.PERMA_NETWORKS[key]) key = 'arbitrum'
   window.PERMA_CONFIG = Object.assign({ key: key }, window.PERMA_NETWORKS[key])
 })()

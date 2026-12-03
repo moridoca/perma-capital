@@ -1,84 +1,79 @@
-"""Vault strategies as rules: "quote this side at NAV +/- x% for this size, under this condition".
+"""Vault strategies as rules: "trade this side when the pool is past NAV +/- x%, for this size".
 
 The same rules can be built in the dashboard (Vaults > Strategy builder > Export) and run here:
 
     from perma.strategy import Runner
     Runner(vault_exchange, json.load(open("strategy.json"))).run()
 
+A pool has no resting orders, so every check trades at once: a rule whose price the pool has reached becomes an
+immediate-or-cancel trade with that price as its limit (the pool stops there), and nothing is left open.
+
 `plan` is the same function as planStrategy in docs/app.js; test/strategy.test.js runs both on the same cases.
 Amounts in `state` are 6-decimal integers.
 """
+import math
 import time
 from typing import Any, Dict, List
 
 ONE = 10**6
 PPM = 10**6
-MAX_ORDERS = 8
+MAX_RULES = 8
 
 
 def ppm(pct) -> int:
     """1% = 10,000 ppm (rounded half up, as JavaScript's Math.round does)."""
-    import math
     return math.floor(float(pct) * 10000 + 0.5)
 
 
 def plan(st: Dict[str, Any], v: Dict[str, Any]) -> Dict[str, List[Any]]:
-    """Orders to cancel and orders to place. v: nav, mid, cash, tokens, orders [{oid, isBuy, px, sz}]."""
-    nav = v["nav"]
+    """Trades for one check. v: nav, mid, cash, tokens. A trade: isBuy, px (the limit), amount (mUSDC to spend
+    for a buy, tokens to sell for a sell)."""
+    nav, mid = v["nav"], v["mid"]
     invested = v["tokens"] * nav // ONE
     total = v["cash"] + invested
     cap = total * ppm(st["maxInvestedPct"]) // PPM
     cash_left = min(cap - invested if cap > invested else 0, v["cash"])
     tok_left = v["tokens"]
-    desired = []
-    for r in (st.get("rules") or [])[:MAX_ORDERS]:
+    trades = []
+    for r in (st.get("rules") or [])[:MAX_RULES]:
         buy, w = r["side"] == "buy", ppm(r.get("whenPct") or 0)
-        if r["when"] == "marketBelow" and not v["mid"] * PPM < nav * (PPM + w):
+        if r["when"] == "marketBelow" and not mid * PPM < nav * (PPM + w):
             continue
-        if r["when"] == "marketAbove" and not v["mid"] * PPM > nav * (PPM + w):
+        if r["when"] == "marketAbove" and not mid * PPM > nav * (PPM + w):
             continue
         px = nav * (PPM + ppm(r["offsetPct"])) // PPM
-        hi, lo = nav * 105 // 100, nav * 45 // 100  # the vault refuses fills outside NAV +5% / -55%
+        hi, lo = nav * 105 // 100, nav * 45 // 100  # the vault stops its trades at NAV +5% / -55%
         if buy and px > hi:
             px = hi
         if not buy and px < lo:
             px = lo
         if px <= 0:
             continue
-        # post-only: a quote that would trade at once is left out instead of taking
-        if st.get("postOnly") and buy and v.get("bestAsk", 0) > 0 and px >= v["bestAsk"]:
+        # the pool has to be on the right side of the limit, or nothing would fill
+        if buy and mid >= px:
             continue
-        if st.get("postOnly") and not buy and v.get("bestBid", 0) > 0 and px <= v["bestBid"]:
+        if not buy and mid <= px:
             continue
-        if r["sizeMode"] == "pctCash":
-            sz = (v["cash"] * ppm(r["size"]) // PPM) * ONE // px
-        elif r["sizeMode"] == "pctPosition":
-            sz = v["tokens"] * ppm(r["size"]) // PPM
-        else:
-            import math
-            sz = math.floor(float(r["size"]) * 1e6 + 0.5)
         if buy:
-            if sz * px // ONE > cash_left:
-                sz = cash_left * ONE // px
-            if sz < ONE:
+            if r["sizeMode"] == "pctCash":
+                amount = v["cash"] * ppm(r["size"]) // PPM
+            else:
+                amount = math.floor(float(r["size"]) * 1e6 + 0.5) * px // ONE
+            amount = min(amount, cash_left)
+            if amount < ONE:
                 continue
-            cash_left -= sz * px // ONE
+            cash_left -= amount
         else:
-            sz = min(sz, tok_left)
-            if sz < ONE:
+            if r["sizeMode"] == "pctPosition":
+                amount = v["tokens"] * ppm(r["size"]) // PPM
+            else:
+                amount = math.floor(float(r["size"]) * 1e6 + 0.5)
+            amount = min(amount, tok_left)
+            if amount < ONE:
                 continue
-            tok_left -= sz
-        desired.append({"isBuy": buy, "px": px, "sz": sz})
-    tol = nav * ppm(st["requotePct"]) // PPM
-    used, place = set(), []
-    for d in desired:
-        hit = next((o for o in v["orders"] if o["oid"] not in used and o["isBuy"] == d["isBuy"] and abs(o["px"] - d["px"]) <= tol
-                    and o["sz"] * 2 >= d["sz"] and o["sz"] <= d["sz"] * 2), None)
-        if hit:
-            used.add(hit["oid"])
-        else:
-            place.append(d)
-    return {"cancel": [o["oid"] for o in v["orders"] if o["oid"] not in used], "place": place[:max(0, MAX_ORDERS - len(used))]}
+            tok_left -= amount
+        trades.append({"isBuy": buy, "px": px, "amount": amount})
+    return {"trades": trades}
 
 
 class Runner:
@@ -93,38 +88,17 @@ class Runner:
 
     def state(self) -> Dict[str, Any]:
         f, v = self.fund, self.ex.vault.functions
-        fidx, ids, is_buy, prices, sizes = v.openOrders().call()
-        # best prices of everyone else: the fund's ladder, approved new tokens, other makers' orders
-        b = self.info.raw_book(self.st["fund"])
-        best_bid, best_ask = 0, (b["issue"] if b["issuable"] > 0 else 0)
-        for i in range(len(b["bids"])):
-            if b["cash"][i] > 0 and b["bids"][i] > best_bid:
-                best_bid = b["bids"][i]
-            if b["tokens"][i] > 0 and (best_ask == 0 or b["asks"][i] < best_ask):
-                best_ask = b["asks"][i]
-        me = self.ex.address.lower()
-        for o in b["orders"]:
-            if o["sz"] == 0 or o["maker"].lower() == me:
-                continue
-            if o["isBuy"] and o["px"] > best_bid:
-                best_bid = o["px"]
-            if not o["isBuy"] and (best_ask == 0 or o["px"] < best_ask):
-                best_ask = o["px"]
-        return {"bestBid": best_bid, "bestAsk": best_ask, "nav": f["fundC"].functions.navPerToken().call(), "mid": f["fundC"].functions.marketPrice().call(),
-                "cash": v.cashTotal().call(), "tokens": v.tokensTotal(f["index"]).call(),
-                "orders": [{"oid": ids[k], "isBuy": is_buy[k], "px": prices[k], "sz": sizes[k]} for k in range(len(ids)) if fidx[k] == f["index"] and sizes[k] > 0]}
+        return {"nav": f["fundC"].functions.navPerToken().call(), "mid": f["fundC"].functions.marketPrice().call(),
+                "cash": v.cashTotal().call(), "tokens": v.tokensTotal(f["index"]).call()}
 
     def step(self) -> Dict[str, Any]:
-        """One check: read, plan, cancel, place. Returns the plan with the results."""
+        """One check: read, plan, trade. Returns the plan with the results."""
         p = plan(self.st, self.state())
-        coin, results = self.st["fund"], []
-        for oid in p["cancel"]:
-            results.append(self.ex.cancel(coin, oid))
-        for o in p["place"]:
-            results.append(self.ex.order(coin, o["isBuy"], o["sz"] / ONE, o["px"] / ONE))
-        if p["cancel"] or p["place"]:
-            self.log(f"{self.st.get('name', 'strategy')}: cancelled {len(p['cancel'])}, placed {len(p['place'])}; "
-                     + ", ".join(r["status"] if isinstance(r, dict) else "?" for r in results))
+        results = []
+        for t in p["trades"]:
+            results.append(self.ex._send(self.ex._swap_call(self.fund, t["isBuy"], t["amount"], 0, t["px"]), self.ex._fill_parser([self.fund])))
+        if p["trades"]:
+            self.log(f"{self.st.get('name', 'strategy')}: {len(p['trades'])} trade(s); " + ", ".join(r["status"] for r in results))
         return {"plan": p, "results": results}
 
     def run(self, rounds: int = 0) -> None:

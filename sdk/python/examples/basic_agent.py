@@ -16,7 +16,8 @@ print(exchange.usd_transfer(1_000_000000, account))  # 1,000 mUSDC for the agent
 agent = Exchange(Account.from_key(agent_key), exchange.network, account_address=account, info=info)
 coin = "pBUY"
 mid = float(info.all_mids()[coin])
-result = agent.bulk_orders([{"coin": coin, "is_buy": True, "sz": 10, "limit_px": round(mid * (0.99 - 0.001 * k), 4)} for k in range(3)])  # one transaction
+# three buys and a sell in ONE transaction, each with its own limit
+result = agent.bulk_orders([{"coin": coin, "is_buy": True, "sz": 10, "limit_px": round(mid * (1.01 + 0.001 * k), 6)} for k in range(3)]
+                           + [{"coin": coin, "is_buy": False, "sz": 5, "limit_px": round(mid * 0.98, 6)}])
 print(result)
-print(info.open_orders(account))
-print(agent.cancel_all())  # one transaction
+print(info.user_state(account))

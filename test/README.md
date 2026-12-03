@@ -1,28 +1,27 @@
-# Tests
+# Tests: PERMA on Uniswap v4
 
-    cd test
-    npm install
-    npm test
+Hardhat chain (cancun, which Uniswap v4 needs), solc 0.8.26, Uniswap v4-core 1.0.2. Everything is
+compiled from `contracts/perma` and `contracts/pool` by `compile-all.js` into `artifacts.json`.
 
-`compile.js` compiles every contract in `contracts/perma` (optimizer on, 200 runs) and
-prints the deployed size of each against the 24,576-byte limit. `book.test.js` deploys
-them on a local chain and checks the order book: the ladder around NAV, market and limit
-orders, cancelling, the session-key account, the surplus pot with buyback and dividend by holder vote, the reserve top-up, and
-a run of random trading in which the book must hold exactly the ladder plus the escrow of
-open orders.
+```
+npm install
+npm test           # compile, then all tests below
+npm run serve      # a local chain on 127.0.0.1:8545 with everything deployed (writes chain.json)
+```
 
-`vault.test.js` checks the leader-run vaults: opening, deposits and the leader's 5%, trading
-by the leader only, the two valuations (new shares at the higher of market and NAV, profit
-at the lower), agents, share transfers, the lock, the 10% profit share, withdrawal in mUSDC
-with the sale of the position part (and in tokens when the book has no bids), dividends,
-and closing.
+| Test | What it checks |
+|---|---|
+| `pool.test.js` (run twice, `FLIP=1` swaps the token order) | FundPool alone with a real PoolManager: pool at the sale price, seed, liquidity of others, a sale with no floor, fees, an issuance range sold above the market, buyback, withdrawal only by the controller |
+| `fund.test.js` | The whole sub-fund on its pool: sale, close seeds 75% in $0.80-$1.25 and 25% from $0.20 to $5.00, quote = swap, liquidity from anyone (provide, collect, remove), a sale with a stop price, a sell-off into the backstop, fees into the surplus pot, buyback by holder vote below NAV, new tokens refused below NAV and sold above it, dividend, no way to take the fund's liquidity out, management fee, umbrella overview |
+| `accounts.test.js` | Vaults: a buy stops at NAV +5%, the leader's own stop, a redemption sells down to NAV -55% and pays the rest in tokens, close. Trading accounts: a session key's buy stops at NAV + its premium, volume cap, withdrawal only to the owner, a batch of trades |
+| `strategy.test.js` | The strategy planner of the dashboard (`docs/app.js`) and of the SDK (`sdk/python/perma/strategy.py`) give the same trades in 403 cases |
 
-`strategy.test.js` runs the strategy planner of the dashboard and the one of the Python SDK on the
-same cases and compares them (needs python3).
+`serve.js` deploys MockUSDC, Uniswap's PoolManager, the deployers, the umbrella with two sub-funds,
+the trading-account and vault factories; buyers take the first sub-fund's sale, the GP closes it and
+deploys capital, two trades go through the pool and holders approve 50,000 new tokens. Accounts come
+from Hardhat's default mnemonic (`test test ... junk`). The dashboard reads it with `?net=local`;
+`sdk/python/tests/test_local.py` runs against it.
 
-The previews of the dashboard are part of the test: the book maths is cut out of
-`docs/app.js` and compared with the contract's own quotes, unit for unit. `STEPS=400 npm
-test` lengthens the random run.
-
-The local chain prints a notice about a missing native module and falls back to
-JavaScript; that is harmless.
+Gas: a swap runs PoolManager -> FundPool -> token transfer, and nodes estimate such nested calls too
+low (63/64 rule). The tests send swaps with a fixed gas limit; the dashboard and the SDK add 50% (at
+least 250,000) to every estimate.

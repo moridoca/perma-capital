@@ -1,25 +1,33 @@
 // Perma Capital - deployment to Arbitrum Sepolia through MetaMask
 //
 // How to run:
-//   1. Compile every .sol file in contracts/perma once (optimizer on, 200 runs).
+//   1. Compile every .sol file in contracts/perma and contracts/pool once (solc 0.8.26+, optimizer on,
+//      200 runs, EVM version cancun).
 //   2. MetaMask: switch to Arbitrum Sepolia (chain id 421614). The account needs ETH on
 //      Arbitrum Sepolia for gas: a faucet, or bridge SepoliaETH at bridge.arbitrum.io.
 //   3. Deploy & Run tab: choose the MetaMask (browser extension) environment.
 //   4. Right-click this file -> Run. MetaMask asks for one confirmation per
-//      transaction: 6 deployments + 1 per sub-fund (9 in total).
+//      transaction: 7 deployments + 1 per sub-fund (10 in total).
 //
 // The script refuses to run on any chain other than Arbitrum Sepolia.
 // Addresses are printed and saved to scripts/perma/arbitrum-sepolia-deployment.json.
-// Afterwards enter umbrella, usdc and the printed deploy block under "arbitrum" in docs/config.js.
+// Afterwards enter umbrella, usdc, tradingAccounts, vaults, reports and the printed deploy block under
+// "arbitrum" in docs/config.js.
 // If a run stops halfway, paste the addresses already printed into EXISTING
 // and run again: finished steps are skipped.
 
 import { ethers } from 'ethers'
 
+// Uniswap v4's PoolManager on Arbitrum Sepolia, from developers.uniswap.org/docs/protocols/v4/deployments
+// (checked 2 Dec 2026). Every sub-fund's market is a pool in it. Compile with solc 0.8.26 or later,
+// EVM version cancun (Uniswap v4 uses transient storage); Remix resolves the @uniswap/v4-core imports.
+const POOL_MANAGER = '0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317'
+
 const CHAIN_ID = 421614
 
 // Demo clock. Production values would be 31536000 (365 days) and 604800 (7 days).
-const YEAR_SECONDS = 300
+// One hour: the management fee falls due hourly and an issuance approval lapses after 15 minutes.
+const YEAR_SECONDS = 3600
 const VOTING_SECONDS = 180
 // Lock on a vault deposit. Production would be 86400 (one day).
 const VAULT_LOCK_SECONDS = 120
@@ -38,7 +46,8 @@ const EXISTING = {
   fundDeployer: '',
   umbrella: '',
   tradingAccounts: '',
-  vaults: ''
+  vaults: '',
+  reports: ''
 }
 
 const OUT_FILE = 'scripts/perma/arbitrum-sepolia-deployment.json'
@@ -103,7 +112,7 @@ const artifact = async (name: string) => {
 
     const usdc = await deployOrAttach('MockUSDC', [], EXISTING.usdc)
     const components = await deployOrAttach('ComponentDeployer', [], EXISTING.components)
-    const fundDeployer = await deployOrAttach('SubFundDeployer', [addrOf(components)], EXISTING.fundDeployer)
+    const fundDeployer = await deployOrAttach('SubFundDeployer', [addrOf(components), POOL_MANAGER], EXISTING.fundDeployer)
     const umbrella = await deployOrAttach(
       'UmbrellaFactory',
       [addrOf(usdc), addrOf(fundDeployer), YEAR_SECONDS, VOTING_SECONDS],
@@ -112,6 +121,8 @@ const artifact = async (name: string) => {
 
     const tradingAccounts = await deployOrAttach('TradingAccountFactory', [addrOf(umbrella)], EXISTING.tradingAccounts)
     const vaults = await deployOrAttach('VaultFactory', [addrOf(umbrella), VAULT_LOCK_SECONDS], EXISTING.vaults)
+    // off-chain financials anchored by hash: the GP publishes report files through it
+    const reports = await deployOrAttach('ReportRegistry', [], EXISTING.reports)
     const startBlock = Number(await provider.getBlockNumber())
     const launched = Number(await umbrella.subFundCount())
     for (let i = launched; i < SUB_FUNDS.length; i++) {
@@ -124,6 +135,7 @@ const artifact = async (name: string) => {
       network: 'arbitrum-sepolia',
       chainId: CHAIN_ID,
       deployBlock: launched === 0 ? startBlock : null,
+      poolManager: POOL_MANAGER,
       gp: gpAddress,
       yearSeconds: YEAR_SECONDS,
       votingSeconds: VOTING_SECONDS,
@@ -131,6 +143,7 @@ const artifact = async (name: string) => {
       components: addrOf(components),
       fundDeployer: addrOf(fundDeployer),
       umbrella: addrOf(umbrella),
+      reports: addrOf(reports),
       tradingAccounts: addrOf(tradingAccounts),
       vaults: addrOf(vaults),
       vaultLockSeconds: VAULT_LOCK_SECONDS,
@@ -138,13 +151,13 @@ const artifact = async (name: string) => {
     }
     const count = Number(await umbrella.subFundCount())
     for (let i = 0; i < count; i++) {
-      // overview returns: name, fund, token, book, vesting, navPerToken, marketPrice, premiumBps, netAssets
+      // overview returns: name, fund, token, pool, vesting, navPerToken, marketPrice, premiumBps, netAssets
       const o = await umbrella.overview(i)
-      out.subFunds.push({ name: o[0], fund: o[1], token: o[2], book: o[3], vesting: o[4] })
+      out.subFunds.push({ name: o[0], fund: o[1], token: o[2], pool: o[3], vesting: o[4] })
       console.log('  ' + o[0])
       console.log('      fund    ' + o[1])
       console.log('      token   ' + o[2])
-      console.log('      book    ' + o[3])
+      console.log('      pool    ' + o[3])
       console.log('      vesting ' + o[4])
     }
 

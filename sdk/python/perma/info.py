@@ -1,4 +1,4 @@
-"""Reading: funds, order books, accounts, vaults. No key needed."""
+"""Reading: funds, their Uniswap v4 pools, accounts, vaults. No key needed."""
 import json
 import os
 import threading
@@ -10,11 +10,18 @@ from web3 import Web3
 from .constants import ONE
 
 _ABI = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "abi.json")))
+Q96 = 2**96
+
+# Sizes (in tokens) at which l2_snapshot quotes the pool on each side.
+DEPTH_SIZES = [100, 1_000, 5_000, 10_000, 25_000, 50_000, 100_000]
 
 
 def px(x: int) -> str:
     """6-decimal integer -> decimal string, as prices and sizes are returned."""
-    return f"{x / ONE:.6f}".rstrip("0").rstrip(".") if x % ONE else str(x // ONE)
+    neg = x < 0
+    x = abs(x)
+    s = f"{x / ONE:.6f}".rstrip("0").rstrip(".") if x % ONE else str(x // ONE)
+    return "-" + s if neg else s
 
 
 def to_units(x) -> int:
@@ -41,10 +48,11 @@ class Info:
             return self._funds
         out = []
         for i in range(self.umbrella.functions.subFundCount().call()):
-            o = self.umbrella.functions.overview(i).call()  # name, fund, token, book, vesting, nav, price, premium, netAssets
-            token = self.contract("FundToken", o[2])
-            out.append({"index": i, "name": token.functions.symbol().call(), "fullName": o[0], "fund": o[1], "token": o[2], "book": o[3],
-                        "fundC": self.contract("SubFund", o[1]), "tokenC": token, "bookC": self.contract("OrderBook", o[3])})
+            o = self.umbrella.functions.overview(i).call()  # name, fund, token, pool, vesting, nav, price, premium, netAssets
+            token, pool = self.contract("FundToken", o[2]), self.contract("FundPool", o[3])
+            out.append({"index": i, "name": token.functions.symbol().call(), "fullName": o[0], "fund": o[1], "token": o[2], "pool": o[3],
+                        "fundC": self.contract("SubFund", o[1]), "tokenC": token, "poolC": pool,
+                        "tokenIs0": pool.functions.tokenIs0().call(), "manager": pool.functions.manager().call()})
         self._funds = out
         return out
 
@@ -57,13 +65,21 @@ class Info:
     def name_to_asset(self, name: str) -> int:
         return self.fund(name)["index"]
 
+    def price_of_sqrt(self, f: Dict[str, Any], sqrt_price_x96: int) -> int:
+        """Pool sqrt price -> mUSDC per token, 6 decimals (both currencies have 6 decimals)."""
+        if sqrt_price_x96 == 0:
+            return 0
+        if f["tokenIs0"]:
+            return sqrt_price_x96 * sqrt_price_x96 * ONE // (Q96 * Q96)
+        return ONE * Q96 * Q96 // (sqrt_price_x96 * sqrt_price_x96)
+
     # ---- markets ------------------------------------------------------
     def meta(self) -> Dict[str, Any]:
         return {"universe": [{"name": f["name"], "fullName": f["fullName"], "index": f["index"], "szDecimals": 6,
-                              "fund": f["fund"], "token": f["token"], "book": f["book"]} for f in self.funds()]}
+                              "fund": f["fund"], "token": f["token"], "pool": f["pool"]} for f in self.funds()]}
 
     def all_mids(self) -> Dict[str, str]:
-        """Market price per fund (the middle of the ladder's best bid and best offer). Funds still in their sale are left out."""
+        """Pool price per fund. Funds still in their sale (no pool yet) are left out."""
         out = {}
         for f in self.funds():
             if f["fundC"].functions.saleClosed().call():
@@ -71,70 +87,95 @@ class Info:
         return out
 
     def fund_state(self, name: str) -> Dict[str, Any]:
-        """NAV, market, treasury and surplus of one fund."""
-        c = self.fund(name)["fundC"].functions
+        """NAV, market, treasury, surplus, approvals and the fund's own liquidity of one fund."""
+        f = self.fund(name)
+        c = f["fundC"].functions
         nav, mkt = c.navPerToken().call(), c.marketPrice().call()
+        tokens, cash = c.ownedLiquidity().call()
         return {"coin": name, "saleClosed": c.saleClosed().call(), "nav": px(nav), "mid": px(mkt), "premiumBps": c.premiumBps().call(),
                 "netAssets": px(c.netAssets().call()), "vaultCash": px(c.vaultCash().call()), "freeCash": px(c.freeCash().call()),
-                "surplus": px(c.surplus().call()), "investedValue": px(c.investedValue().call()),
-                "issuanceApproved": px(c.issuanceApproved().call()), "buybackApproved": px(c.buybackApproved().call()),
-                "dividendApproved": px(c.dividendApproved().call())}
+                "surplus": px(c.surplus().call()), "investedValue": px(c.investedValue().call()), "outstanding": px(c.outstandingSupply().call()),
+                "poolTokens": px(tokens), "poolCash": px(cash),
+                "issuanceApproved": px(c.issuanceApproved().call()), "issuable": px(c.issuable().call()),
+                "buybackApproved": px(c.buybackApproved().call()), "dividendApproved": px(c.dividendApproved().call())}
 
-    def raw_book(self, name: str) -> Dict[str, Any]:
-        """Ladder and resting orders as integers; what the hint and quote logic works on."""
+    def quote(self, name: str, is_buy: bool, amount_in: int) -> int:
+        """What a trade would pay out now, pool fee included: tokens for `amount_in` mUSDC (buy), or mUSDC for `amount_in` tokens (sell)."""
+        if amount_in <= 0:
+            return 0
+        return self.fund(name)["poolC"].functions.quote(is_buy, amount_in).call()
+
+    def l2_snapshot(self, name: str, sizes: Optional[List[int]] = None) -> Dict[str, Any]:
+        """Depth of the pool, read by quoting it. A pool has no order list: levels[0] says what selling sz tokens
+        brings on average (bids), levels[1] what spending sz tokens' worth at the mid buys and at what average
+        price (asks), fee included. Sizes the pool cannot fill are left out."""
         f = self.fund(name)
-        nav, bids, asks, tokens, cash, edge = f["bookC"].functions.ladder().call()
-        ids, makers, is_buy, prices, sizes = f["bookC"].functions.openOrders().call()
-        orders = [{"oid": ids[k], "maker": makers[k], "isBuy": is_buy[k], "px": prices[k], "sz": sizes[k]} for k in range(len(ids))]
-        return {"nav": nav, "bids": bids, "asks": asks, "tokens": tokens, "cash": cash, "edge": edge, "orders": orders,
-                "issue": f["bookC"].functions.issuePrice().call(), "issuable": f["fundC"].functions.issuanceApproved().call()}
+        mid = f["fundC"].functions.marketPrice().call()
+        bids, asks = [], []
+        for s in sizes or DEPTH_SIZES:
+            sz = s * ONE
+            try:
+                got = self.quote(name, False, sz)
+                if got > 0:
+                    bids.append({"px": px(got * ONE // sz), "sz": px(sz), "impact": round((got * ONE // sz) / mid - 1, 6) if mid else 0})
+            except Exception:
+                pass
+            try:
+                spend = sz * mid // ONE  # what sz tokens cost at the mid; the level shows the tokens it really buys
+                got = self.quote(name, True, spend)
+                if got > 0:
+                    asks.append({"px": px(spend * ONE // got), "sz": px(got), "impact": round((spend * ONE // got) / mid - 1, 6) if mid else 0})
+            except Exception:
+                pass
+        return {"coin": name, "time": int(time.time() * 1000), "block": self.w3.eth.block_number, "mid": px(mid),
+                "nav": px(f["fundC"].functions.navPerToken().call()), "levels": [bids, asks]}
 
-    def l2_snapshot(self, name: str, depth: int = 20) -> Dict[str, Any]:
-        """Aggregated book: levels[0] bids (best first), levels[1] asks (best first). n = number of orders, fund = part that is the fund's ladder."""
-        b = self.raw_book(name)
-        bid, ask = {}, {}
-
-        def add(side, price, size, own):
-            if size <= 0:
-                return
-            lv = side.setdefault(price, {"sz": 0, "n": 0, "fund": 0})
-            lv["sz"] += size
-            lv["n"] += 1
-            if own:
-                lv["fund"] += size
-
-        for i in range(len(b["bids"])):
-            if b["cash"][i] > 0 and b["bids"][i] > 0:
-                add(bid, b["bids"][i], b["cash"][i] * ONE // b["bids"][i], True)
-            if b["tokens"][i] > 0:
-                add(ask, b["asks"][i], b["tokens"][i], True)
-        if b["issuable"] > 0:
-            add(ask, b["issue"], b["issuable"], True)
-        for o in b["orders"]:
-            add(bid if o["isBuy"] else ask, o["px"], o["sz"], False)
-        fmt = lambda side, rev: [{"px": px(p), "sz": px(v["sz"]), "n": v["n"], "fund": px(v["fund"])} for p, v in sorted(side.items(), reverse=rev)[:depth]]
-        return {"coin": name, "time": int(time.time() * 1000), "block": self.w3.eth.block_number, "nav": px(b["nav"]), "levels": [fmt(bid, True), fmt(ask, False)]}
-
-    def hints(self, name: str, is_buy: bool, limit_px: Optional[int] = None, exclude: Optional[str] = None, book: Optional[Dict[str, Any]] = None) -> List[int]:
-        """Resting orders a taker should name, best price first (the book has no matching engine of its own)."""
-        b = book or self.raw_book(name)
-        os_ = [o for o in b["orders"] if o["isBuy"] != is_buy and o["sz"] > 0
-               and (limit_px is None or (o["px"] <= limit_px if is_buy else o["px"] >= limit_px))
-               and (exclude is None or o["maker"].lower() != exclude.lower())]
-        os_.sort(key=lambda o: (o["px"] if is_buy else -o["px"], o["oid"]))
-        return [o["oid"] for o in os_[:40]]
-
-    # ---- accounts -----------------------------------------------------
-    def open_orders(self, address: str) -> List[Dict[str, Any]]:
-        address = address.lower()
+    def positions(self, name: str, owner: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Liquidity positions held through the fund's FundPool: the fund's own (owner 0x0) and providers'.
+        Positions opened with other Uniswap v4 tools live in the same pool but are not listed here."""
+        f = self.fund(name)
+        c = f["poolC"].functions
         out = []
-        for f in self.funds():
-            ids, makers, is_buy, prices, sizes = f["bookC"].functions.openOrders().call()
-            for k in range(len(ids)):
-                if makers[k].lower() == address:
-                    out.append({"coin": f["name"], "oid": ids[k], "side": "B" if is_buy[k] else "A", "limitPx": px(prices[k]), "sz": px(sizes[k])})
+        for i in range(c.positionCount().call()):
+            lo, hi, liq, u, t, own, is_issue = c.positionInfo(i).call()
+            if owner is not None and own.lower() != owner.lower():
+                continue
+            out.append({"coin": name, "pos": i, "owner": own, "fund": int(own, 16) == 0, "issue": is_issue, "pxLow": px(lo), "pxHigh": px(hi),
+                        "liquidity": liq, "usdc": px(u), "tokens": px(t), "open": liq > 0})
         return out
 
+    # ---- off-chain financials, anchored on-chain ----------------------
+    def reports(self, name: str, fetch: bool = True) -> List[Dict[str, Any]]:
+        """Reports the GP recorded for one fund (ReportRegistry): period, where the file is, the keccak256 hash of
+        its bytes, the portfolio value it states and the on-chain investedValue when it was published. With
+        fetch=True each file is downloaded and checked: verified is True only if its bytes still hash to the record.
+        Relative paths are resolved against network["dashboard_url"] (default: the GitHub Pages dashboard)."""
+        if not self.network.get("reports"):
+            return []
+        import urllib.request
+        reg = self.contract("ReportRegistry", self.network["reports"])
+        f = self.fund(name)
+        out = []
+        for i in range(reg.functions.count(f["fund"]).call()):
+            period, uri, h, rv, iv, at, who = reg.functions.report(f["fund"], i).call()
+            row = {"index": i, "period": period, "uri": uri, "hash": "0x" + h.hex().removeprefix("0x"), "reportedValue": px(rv),
+                   "investedValueAtPublish": px(iv), "publishedAt": at, "publisher": who}
+            if fetch:
+                url = uri if uri.startswith("http") else ("https://ipfs.io/ipfs/" + uri[7:] if uri.startswith("ipfs://")
+                                                          else self.network.get("dashboard_url", "https://moridoca.github.io/perma-capital/") + uri)
+                try:
+                    data = urllib.request.urlopen(url, timeout=20).read()
+                    row["verified"] = Web3.keccak(data).hex().removeprefix("0x") == row["hash"][2:]
+                    try:
+                        row["content"] = json.loads(data)
+                    except ValueError:
+                        row["content"] = None
+                except Exception as e:  # the file is off-chain: it can be gone
+                    row["verified"], row["error"] = False, str(e)[:200]
+            out.append(row)
+        return out
+
+    # ---- accounts -----------------------------------------------------
     def user_state(self, address: str) -> Dict[str, Any]:
         """Balances of a wallet, trading account or vault: mUSDC, fund tokens at the market price, dividends to collect."""
         address = Web3.to_checksum_address(address)
@@ -159,9 +200,9 @@ class Info:
         return None if int(a, 16) == 0 else a
 
     # ---- history ------------------------------------------------------
-    def _logs(self, event, lookback_blocks: int, argument_filters: Optional[Dict[str, Any]] = None):
+    def _logs(self, event, lookback_blocks: int, argument_filters: Optional[Dict[str, Any]] = None, from_block: Optional[int] = None):
         head = self.w3.eth.block_number
-        start = max(self.network.get("deploy_block", 0), head - lookback_blocks)
+        start = from_block if from_block is not None else max(self.network.get("deploy_block", 0), head - lookback_blocks)
         chunk, out = self.network.get("log_chunk", 50000), []
         while start <= head:
             end = min(head, start + chunk - 1)
@@ -169,27 +210,50 @@ class Info:
             start = end + 1
         return out
 
-    def trades(self, name: str, lookback_blocks: int = 200000, user: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Taker trades in one book, oldest first. px is the average price paid or received, fee included."""
-        f = self.fund(name)
-        flt = {"trader": Web3.to_checksum_address(user)} if user else None
+    def _trade_rows(self, f: Dict[str, Any], swaps, mine) -> List[Dict[str, Any]]:
+        # who traded: for trades through FundPool its Swapped event names the trader; other routers show as themselves
+        by_tx = {}
+        for e in mine:
+            by_tx.setdefault(e["transactionHash"].hex(), []).append(e["args"])
         out = []
-        for ev in self._logs(f["bookC"].events.Trade(), lookback_blocks, flt):
+        for ev in swaps:
             a = ev["args"]
-            tokens, usdc = (a["amountOut"], a["amountIn"]) if a["usdcForToken"] else (a["amountIn"], a["amountOut"])
-            out.append({"coin": name, "side": "B" if a["usdcForToken"] else "A", "sz": px(tokens), "px": px(usdc * ONE // tokens) if tokens else "0",
-                        "usdc": px(usdc), "midAfter": px(a["priceAfter"]), "user": a["trader"], "block": ev["blockNumber"], "hash": ev["transactionHash"].hex()})
+            t_delta, u_delta = (a["amount0"], a["amount1"]) if f["tokenIs0"] else (a["amount1"], a["amount0"])
+            buy = t_delta > 0  # deltas are the swapper's: tokens came in = a buy
+            tokens, usdc = abs(t_delta), abs(u_delta)
+            h = ev["transactionHash"].hex()
+            user = a["sender"]
+            if a["sender"].lower() == f["pool"].lower() and by_tx.get(h):
+                user = by_tx[h][0]["trader"]
+            out.append({"coin": f["name"], "side": "B" if buy else "A", "sz": px(tokens), "px": px(usdc * ONE // tokens) if tokens else "0",
+                        "usdc": px(usdc), "midAfter": px(self.price_of_sqrt(f, a["sqrtPriceX96"])), "user": user, "block": ev["blockNumber"], "hash": h})
         return out
 
+    def trades(self, name: str, lookback_blocks: int = 200000, from_block: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Every trade in the fund's pool (through any router), oldest first. px is the average price, pool fee included."""
+        f = self.fund(name)
+        pm = self.contract("PoolManager", f["manager"])
+        pid = f["poolC"].functions.poolId().call()
+        swaps = self._logs(pm.events.Swap(), lookback_blocks, {"id": pid}, from_block)
+        mine = self._logs(f["poolC"].events.Swapped(), lookback_blocks, None, from_block)
+        return self._trade_rows(f, swaps, mine)
+
     def user_fills(self, address: str, lookback_blocks: int = 200000) -> List[Dict[str, Any]]:
-        """Trades this address made as a taker, in all books. Fills of its resting orders are not included."""
+        """Trades this address made through FundPool (directly, or as the `to` of a vault or trading account), in all funds."""
         out = []
         for f in self.funds():
-            out += self.trades(f["name"], lookback_blocks, address)
+            for flt in ({"trader": Web3.to_checksum_address(address)}, {"to": Web3.to_checksum_address(address)}):
+                for ev in self._logs(f["poolC"].events.Swapped(), lookback_blocks, flt):
+                    a = ev["args"]
+                    tokens, usdc = (a["amountOut"], a["amountIn"]) if a["buying"] else (a["amountIn"], a["amountOut"])
+                    row = {"coin": f["name"], "side": "B" if a["buying"] else "A", "sz": px(tokens), "px": px(usdc * ONE // tokens) if tokens else "0",
+                           "usdc": px(usdc), "user": a["trader"], "to": a["to"], "block": ev["blockNumber"], "hash": ev["transactionHash"].hex()}
+                    if row not in out:
+                        out.append(row)
         return sorted(out, key=lambda t: t["block"])
 
     def candles_snapshot(self, name: str, interval_seconds: int, lookback_blocks: int = 200000) -> List[Dict[str, Any]]:
-        """OHLC of the market price after each trade, bucketed by block time."""
+        """OHLC of the pool price after each trade, bucketed by block time."""
         ts_cache: Dict[int, int] = {}
         candles: Dict[int, Dict[str, Any]] = {}
         for t in self.trades(name, lookback_blocks):
@@ -216,17 +280,17 @@ class Info:
         v = self.contract("Vault", vault_address)
         name, desc, leader, closed, shares, value, price, issue, cash, leader_shares, lock = v.functions.info().call()
         idx, sizes, prices = v.functions.positions().call()
-        fidx, ids, is_buy, oprices, osizes = v.functions.openOrders().call()
         sym = {f["index"]: f["name"] for f in self.funds()}
         out = {"vaultAddress": v.address, "name": name, "description": desc, "leader": leader, "isClosed": closed, "totalShares": px(shares),
                "accountValue": px(value), "sharePrice": px(price), "issuePrice": px(issue), "cash": px(cash),
                "leaderFraction": (leader_shares / shares) if shares else 0.0, "lockSeconds": lock,
-               "positions": [{"coin": sym.get(idx[k], str(idx[k])), "szi": px(sizes[k]), "markPx": px(prices[k])} for k in range(len(idx))],
-               "openOrders": [{"coin": sym.get(fidx[k], str(fidx[k])), "oid": ids[k], "side": "B" if is_buy[k] else "A", "limitPx": px(oprices[k]), "sz": px(osizes[k])}
-                              for k in range(len(ids)) if osizes[k] > 0]}
+               "positions": [{"coin": sym.get(idx[k], str(idx[k])), "szi": px(sizes[k]), "markPx": px(prices[k])} for k in range(len(idx)) if sizes[k] > 0]}
+        fi, pos, lo, hi, liq, u, t = v.functions.liquidityRanges().call()
+        out["liquidity"] = [{"range": k, "coin": sym.get(fi[k], str(fi[k])), "pos": pos[k], "pxLow": px(lo[k]), "pxHigh": px(hi[k]), "liquidity": liq[k],
+                             "usdc": px(u[k]), "tokens": px(t[k])} for k in range(len(fi))]
         if user:
             s, worth, paid, unlock = v.functions.position(Web3.to_checksum_address(user)).call()
-            out["followerState"] = {"user": user, "shares": px(s), "vaultEquity": px(worth), "paidIn": px(paid), "pnl": px(worth - paid) if worth >= paid else "-" + px(paid - worth), "lockupUntil": unlock}
+            out["followerState"] = {"user": user, "shares": px(s), "vaultEquity": px(worth), "paidIn": px(paid), "pnl": px(worth - paid), "lockupUntil": unlock}
         return out
 
     def vaults(self) -> List[Dict[str, Any]]:
@@ -265,19 +329,14 @@ class Info:
                         data = {"mids": self.all_mids()}
                         changed = data != last
                     elif kind == "l2Book":
-                        data = self.l2_snapshot(subscription["coin"], subscription.get("depth", 20))
+                        data = self.l2_snapshot(subscription["coin"], subscription.get("sizes"))
                         changed = last is None or data["levels"] != last["levels"]
-                    elif kind in ("trades", "userFills"):
-                        coins = [subscription["coin"]] if kind == "trades" else [f["name"] for f in self.funds()]
-                        data = []
-                        for c in coins:
-                            ev = self.fund(c)["bookC"].events.Trade()
-                            flt = {"trader": Web3.to_checksum_address(subscription["user"])} if kind == "userFills" else {}
-                            for e in ev.get_logs(from_block=last_block + 1, to_block=head, argument_filters=flt):
-                                a = e["args"]
-                                tokens, usdc = (a["amountOut"], a["amountIn"]) if a["usdcForToken"] else (a["amountIn"], a["amountOut"])
-                                data.append({"coin": c, "side": "B" if a["usdcForToken"] else "A", "sz": px(tokens), "px": px(usdc * ONE // tokens) if tokens else "0",
-                                             "user": a["trader"], "block": e["blockNumber"], "hash": e["transactionHash"].hex()})
+                    elif kind == "trades":
+                        data = self.trades(subscription["coin"], from_block=last_block + 1) if head > last_block else []
+                        changed = bool(data)
+                        last = last or True
+                    elif kind == "userFills":
+                        data = [t for t in self.user_fills(subscription["user"]) if t["block"] > last_block]
                         changed = bool(data)
                         last = last or True
                     else:
