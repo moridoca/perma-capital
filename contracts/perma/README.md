@@ -81,18 +81,19 @@ strategy the leader likes, in the same pools as everyone else.
 | Rule | Value | Where |
 |---|---|---|
 | Opening | anyone, with at least 100 mUSDC of their own; the opener is the leader | VaultFactory.create |
-| What the leader can do | buy and sell in the pools of this umbrella's sub-funds, at most 6 sub-funds per vault; no transfer out, no other contract | Vault.buy, sell |
+| What the leader can do | buy and sell in the pools of this umbrella's sub-funds, and provide liquidity there in price ranges like a Uniswap LP manager; at most 6 sub-funds and 8 ranges per vault; no transfer out, no other contract | Vault.buy, sell, addLiquidity, removeLiquidity |
+| Liquidity ranges | the whole range must lie between NAV -55% and NAV +5% when it is added, so a range can never buy above NAV +5% or sell below NAV -55% at that moment; it earns the 0.30% pool fee; ranges count in the vault's value at today's pool price (fees once collected); anyone collects fees and dividends into the vault, deposits and withdrawals do it first | MAX_RANGES, collectDividends, liquidityRanges |
 | Price bounds | a buy stops at NAV +5%, a sell at NAV -55%; the leader can set a tighter limit, never a looser one | MAX_PREMIUM_BPS, MAX_DISCOUNT_BPS |
 | Leader's own stake | at least 5% of the shares; larger deposits by others and smaller holdings by the leader are refused | LEADER_MIN_BPS |
 | Price of new shares | vault value per share with fund tokens at the higher of market price and NAV | issuePrice, deposit |
 | Value shown, profit | fund tokens at the lower of market price and NAV | value, sharePrice |
 | Lock | a deposit can be withdrawn one day later (120 seconds in the test deployment) | LOCK |
-| Withdrawal | in mUSDC: the depositor's fraction of the cash, plus what the sale of the same fraction of every position brings in the pool, down to NAV -55% (the depositor's slippage). What the pool does not take is paid out as tokens | redeem |
+| Withdrawal | in mUSDC: the depositor's fraction of the cash, the same fraction of every liquidity range taken out of the pool, plus what the sale of the same fraction of every token position brings in the pool, down to NAV -55% (the depositor's slippage). What the pool does not take is paid out as tokens | redeem |
 | Shares | an ERC-20 token per vault, with the ERC-4626 views asset, totalAssets, convertToShares, convertToAssets; what was paid for shares and their lock travel with them; the leader's shares are not transferable | Vault is ERC20 |
 | Agents | the leader can let other addresses trade for the vault; they can do nothing else | setAgent |
 | Dividends | a vault collects the dividends of the fund tokens it holds; anyone can trigger it | collectDividends |
 | Profit share | 10% of a depositor's profit, moved to the leader in shares at redemption; no management fee | PROFIT_SHARE_BPS |
-| Closing | once every position is sold: no trading, no deposits, withdrawal without lock | close |
+| Closing | once every range is removed and every position sold: no trading, no deposits, withdrawal without lock | close |
 
 Why two prices. A vault needs a price for the fund tokens it holds, and the
 only prices on-chain are the pool price and the GP-reported NAV. The pool price
@@ -129,7 +130,8 @@ Other limits:
   against it. This is the same trust a Hyperliquid vault asks for.
 - NAV follows the GP's report; the pool price follows only the traders.
 - There is no vault-level governance.
-- VaultFactory is 16,379 of 24,576 bytes (Vault 13,411).
+- A range's bounds are checked against NAV when it is added. If NAV moves later, an existing range can sit outside the bounds until the leader moves it.
+- VaultFactory is 22,659 of 24,576 bytes (Vault 19,642): there is little room left in Vault.
 
 ## Run the demo
 
@@ -162,7 +164,7 @@ about 1.5 million: nodes estimate the nested PoolManager calls too low.
 ## Sizes (solc 0.8.26, cancun, optimizer 200 runs)
 
 FundPool 18,959 · SubFund 17,653 · PoolDeployer 20,152 · SubFundDeployer 20,168 ·
-VaultFactory 16,379 · Vault 13,411 · TradingAccountFactory 9,704 · TradingAccount 7,207 ·
+VaultFactory 22,659 · Vault 19,642 · TradingAccountFactory 9,704 · TradingAccount 7,207 ·
 ComponentDeployer 4,191 · UmbrellaFactory 3,142 bytes; all below 24,576.
 
 ## Known limits

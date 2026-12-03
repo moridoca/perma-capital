@@ -151,6 +151,10 @@
     'function tokensTotal(uint256 fundIndex) view returns (uint256)',
     'function buy(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256 limitPrice) returns (uint256, uint256)',
     'function sell(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256 limitPrice) returns (uint256, uint256)',
+    'function addLiquidity(uint256 fundIndex, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh) returns (uint256 pos)',
+    'function removeLiquidity(uint256 rangeIndex, uint128 liquidity)',
+    'function collectDividends()',
+    'function liquidityRanges() view returns (uint256[] fundIndex, uint256[] pos, uint256[] low, uint256[] high, uint256[] liq, uint256[] usdcAmt, uint256[] tokenAmt)',
     'function close()'
   ]
   ABI.vaults = [
@@ -279,11 +283,12 @@
     const addrs = await Promise.all(Array.from({ length: n }, (_, i) => fac.vaults(i)))
     return Promise.all(addrs.map(async (a) => {
       const v = new E.Contract(a, ABI.vault, p)
-      const [i, pos, mine] = await Promise.all([v.info(), v.positions(), state.account ? v.position(state.account) : null])
+      const [i, pos, mine, lr] = await Promise.all([v.info(), v.positions(), state.account ? v.position(state.account) : null, v.liquidityRanges().catch(() => null)])
       return {
         addr: a, name: i[0], desc: i[1], leader: i[2], closed: i[3], shares: i[4], value: i[5], price: i[6], issue: i[7], cash: i[8], leaderShares: i[9], lock: Number(i[10]),
         pos: [...pos[0]].map((x, k) => ({ fund: Number(x), tokens: pos[1][k], price: pos[2][k] })),
-        me: mine ? { shares: mine[0], worth: mine[1], paid: mine[2], unlock: Number(mine[3]) } : null
+        me: mine ? { shares: mine[0], worth: mine[1], paid: mine[2], unlock: Number(mine[3]) } : null,
+        ranges: lr ? [...lr[0]].map((x, k) => ({ i: k, fund: Number(x), pos: lr[1][k], low: lr[2][k], high: lr[3][k], liq: lr[4][k], usdc: lr[5][k], tokens: lr[6][k] })) : []
       }
     }))
   }
@@ -998,7 +1003,7 @@
   const symOf = (i) => (state.funds[i] ? state.funds[i].symbol : 'fund ' + i)
   function renderVaults() {
     const vs = state.vaults
-    let h = '<section class="pfhead"><div><h1>Vaults</h1><p class="lead">Anyone can open a vault and trade it by their own strategy in the Uniswap pools of this umbrella\'s funds. Depositors share the result. The leader gets 10% of a depositor\'s profit, must own at least 5% of the vault, and can only trade, at no more than 5% above NAV and no less than 55% below it. Deposits and withdrawals are in mUSDC: a withdrawal takes your fraction of the cash and sells the same fraction of every position in the pool for you. Built after the user vaults of Hyperliquid. Vaults are separate from the funds\' own liquidity.</p></div></section>'
+    let h = '<section class="pfhead"><div><h1>Vaults</h1><p class="lead">Anyone can open a vault and run it by their own strategy in the Uniswap pools of this umbrella\'s funds: trading, and providing liquidity in ranges like a Uniswap LP manager. Depositors share the result. The leader gets 10% of a depositor\'s profit, must own at least 5% of the vault, and can only trade, at no more than 5% above NAV and no less than 55% below it. Deposits and withdrawals are in mUSDC: a withdrawal takes your fraction of the cash and sells the same fraction of every position in the pool for you. Built after the user vaults of Hyperliquid. Vaults are separate from the funds\' own liquidity.</p></div></section>'
     if (!CFG.vaults) h += '<div class="tp pfnone">Vaults are not deployed on ' + esc(CFG.network) + ' yet.</div>'
     else if (!vs.length) h += '<div class="tp pfnone">No vault yet. Open the first one below.</div>'
     else {
@@ -1020,7 +1025,10 @@
         '<table class="tt"><thead><tr><th class="l">Asset</th><th>Amount</th><th>Counted at</th><th>Value</th><th>Share of vault</th></tr></thead><tbody>' +
         [['mUSDC', v.cash, U6]].concat(v.pos.map((p) => [symOf(p.fund), p.tokens, p.price])).map((r) => { const val = (r[1] * r[2]) / U6
           return '<tr><td class="l"><b>' + esc(r[0]) + '</b></td><td>' + amt(r[1]) + '</td><td>' + num(r[2]).toFixed(4) + '</td><td>$' + cmp(num(val)) + '</td><td>' + (v.value > 0n ? (Number((val * 10000n) / v.value) / 100).toFixed(1) + '%' : '–') + '</td></tr>' }).join('') + '</tbody></table>' +
-        '<p class="note pfpad">A vault holds mUSDC and fund tokens only: a pool keeps no resting orders, every trade fills at once.</p>' +
+        (v.ranges.length ? '<table class="tt"><thead><tr><th class="l">Liquidity range</th><th class="l">Fund</th><th>From</th><th>To</th><th>mUSDC now</th><th>Tokens now</th><th></th></tr></thead><tbody>' +
+          v.ranges.map((r) => '<tr data-a="vremovelp"><td class="l">#' + r.i + '</td><td class="l">' + esc(symOf(r.fund)) + '</td><td>' + num(r.low).toFixed(4) + '</td><td>' + num(r.high).toFixed(4) + '</td><td>' + amt(r.usdc) + '</td><td>' + amt(r.tokens) +
+            '</td><td><input type="hidden" data-k="ri" value="' + r.i + '"><button class="tlink go"' + (isLeader() ? '' : ' hidden') + '>Remove</button></td></tr>').join('') + '</tbody></table>' : '') +
+        '<p class="note pfpad">The vault holds mUSDC, fund tokens and liquidity ranges in the funds\' Uniswap pools. Ranges count in the vault\'s value at today\'s pool price and earn the 0.30% pool fee; a withdrawal takes the same fraction of every range out of the pool.</p>' +
         '</div></div></section>'
     }
     PUT('vl').h = h
@@ -1879,8 +1887,25 @@
       pre: (d, m, x) => { const out = poolQuote(false, x.a); return out === null ? 'The pool stops at NAV −55% in any case.' : out === undefined ? 'Quoting the pool…' : out <= 0n ? 'Nothing to sell into in ' + d.symbol + ' right now.'
         : 'Without a stop: about ' + amt(out) + ' mUSDC at avg ' + usd((out * U6) / x.a) + ' · the pool stops at ' + (x.p > 0n ? usd(x.p) + ' or ' : '') + 'NAV −55% (' + usd((d.navPerToken * 45n) / 100n) + '), unsold tokens stay in the vault' },
       steps: async (c, x) => [['Selling ' + c.d.symbol + ' for ' + curV().name, c.vault, 'sell', [state.selected, x.a, 0n, x.p || 0n]]] },
-    { id: 'vclose', tab: 'vault', title: 'Leader: close the vault', lead: 'Possible once every position is sold. Ends trading and deposits; everyone, you included, then withdraws without a lock. This cannot be undone.', btn: 'Close the vault', ghost: true, fields: [],
-      show: () => isLeader() && !curV().closed, why: (d) => vaultOpen(d) || need(isLeader(), 'Only the leader can close it.') || need(curV().pos.every((p) => p.tokens < U6), 'Sell all positions first.'),
+    { id: 'vaddlp', tab: 'vault', title: 'Leader: provide liquidity for the vault', lead: 'Like a Uniswap LP manager: put vault mUSDC and/or tokens into a price range of the selected fund\'s pool and earn the 0.30% fee on trades through it. Below the price a range buys as the price falls, above it sells as the price rises. The whole range must lie between NAV −55% and NAV +5%. At most 8 ranges.', btn: 'Add range',
+      fields: [F.usdc('lo', 'From price'), F.usdc('hi', 'To price'), F.usdc('a', 'mUSDC at most'), F.tok('b', 'Tokens at most')],
+      show: isLeader, why: leaderWhy,
+      pre: (d, m, x) => {
+        const lo = (d.navPerToken * 45n) / 100n, hi = (d.navPerToken * 105n) / 100n
+        if (!x.lo || !x.hi) return 'Allowed: ' + usd(lo) + ' to ' + usd(hi) + ' · pool ' + usd(d.marketPrice) + ' · the vault holds ' + amt(curV().cash) + ' mUSDC'
+        if (x.hi <= x.lo) return 'The second price must be higher than the first.'
+        if (x.lo < lo || x.hi > hi) return 'Outside NAV −55% … +5% (' + usd(lo) + ' to ' + usd(hi) + '): the contract refuses it.'
+        return 'Range ' + usd(x.lo) + '–' + usd(x.hi) + ' (' + vsNav(x.lo, d.navPerToken) + ' to ' + vsNav(x.hi, d.navPerToken) + '); ' + (x.hi <= d.marketPrice ? 'below the price: only mUSDC is used' : x.lo >= d.marketPrice ? 'above the price: only tokens are used' : 'around the price: both are used')
+      },
+      steps: async (c, x) => [['Adding a liquidity range for ' + curV().name, c.vault, 'addLiquidity', [state.selected, x.a, x.b, x.lo, x.hi]]] },
+    { id: 'vremovelp', title: 'Remove a vault range', btn: 'Remove', fields: [F.text('ri')],
+      why: () => need(isLeader(), 'Only the leader or an agent can remove a range.'),
+      steps: async (c, x) => [['Removing range #' + x.ri + ' of ' + curV().name + ' (fees included)', c.vault, 'removeLiquidity', [BigInt(x.ri), (1n << 128n) - 1n]]] },
+    { id: 'vfees', tab: 'vault', title: 'Collect the vault\'s fees and dividends', lead: 'Anyone can move the pool fees the vault\'s ranges have earned and the dividends of its tokens into the vault. Deposits and withdrawals do it first anyway.', btn: 'Collect', ghost: true, fields: [],
+      show: () => !!curV() && curV().ranges.length > 0, why: vaultOpen,
+      steps: async (c) => [['Collecting fees and dividends of ' + curV().name, c.vault, 'collectDividends', []]] },
+    { id: 'vclose', tab: 'vault', title: 'Leader: close the vault', lead: 'Possible once every range is removed and every position is sold. Ends trading and deposits; everyone, you included, then withdraws without a lock. This cannot be undone.', btn: 'Close the vault', ghost: true, fields: [],
+      show: () => isLeader() && !curV().closed, why: (d) => vaultOpen(d) || need(isLeader(), 'Only the leader can close it.') || need(curV().ranges.length === 0, 'Remove all liquidity ranges first.') || need(curV().pos.every((p) => p.tokens < U6), 'Sell all positions first.'),
       steps: async (c) => [['Closing ' + curV().name, c.vault, 'close', []]] }
   )
   const ACT = Object.fromEntries(ACTIONS.map((a) => [a.id, a]))

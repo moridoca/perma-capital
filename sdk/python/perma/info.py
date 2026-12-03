@@ -254,6 +254,9 @@ class Info:
                "accountValue": px(value), "sharePrice": px(price), "issuePrice": px(issue), "cash": px(cash),
                "leaderFraction": (leader_shares / shares) if shares else 0.0, "lockSeconds": lock,
                "positions": [{"coin": sym.get(idx[k], str(idx[k])), "szi": px(sizes[k]), "markPx": px(prices[k])} for k in range(len(idx)) if sizes[k] > 0]}
+        fi, pos, lo, hi, liq, u, t = v.functions.liquidityRanges().call()
+        out["liquidity"] = [{"range": k, "coin": sym.get(fi[k], str(fi[k])), "pos": pos[k], "pxLow": px(lo[k]), "pxHigh": px(hi[k]), "liquidity": liq[k],
+                             "usdc": px(u[k]), "tokens": px(t[k])} for k in range(len(fi))]
         if user:
             s, worth, paid, unlock = v.functions.position(Web3.to_checksum_address(user)).call()
             out["followerState"] = {"user": user, "shares": px(s), "vaultEquity": px(worth), "paidIn": px(paid), "pnl": px(worth - paid), "lockupUntil": unlock}

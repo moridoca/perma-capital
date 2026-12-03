@@ -47,6 +47,7 @@ git ignores the copy).
 | — | `market_buy_usdc`, `market_sell_tokens` | trade now with a slippage bound against a fresh quote |
 | resting limit orders | `provide_liquidity`, `collect_fees`, `remove_liquidity` | a range below the market buys as the price falls through it, one above sells as it rises, and earns the 0.30% fee; anyone can provide next to the fund, no notice period |
 | `Exchange(..., vault_address=v)` | same | the wallet must be the vault's leader or one of its agents |
+| vault as LP manager | `provide_liquidity`, `collect_fees`, `remove_liquidity` with `vault_address` | the leader or an agent puts vault money into ranges between NAV -55% and +5%; `vault_details(...)["liquidity"]` lists them |
 | `Exchange.vault_usd_transfer` | same | a withdrawal pays mUSDC and sells your part of the positions in the pool (down to NAV -55%; the rest comes as tokens) |
 | `Exchange.approve_agent` + `Exchange(agent, account_address=a)` | same | the agent is a session key on a trading account (expiry, volume cap, price band around NAV), or a vault agent |
 | leverage, margin, funding, sub-accounts, staking, spot/perp deploy | not here | PERMA has spot pools of fund tokens only |

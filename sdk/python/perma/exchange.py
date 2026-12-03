@@ -202,9 +202,15 @@ class Exchange:
         """Add up to `usd` mUSDC and `tokens` tokens between two prices (wallet mode). What the range does not need
         comes back: a range entirely below the market takes only mUSDC (it buys as the price falls through it),
         one above takes only tokens (it sells as the price rises). You earn the pool fee on trades through it."""
-        if self.mode != "wallet":
-            raise ValueError("liquidity is provided from a wallet")
         f = self.info.fund(name)
+        if self.mode == "vault":
+            # the vault as an LP manager: the range must lie between NAV -55% and NAV +5%
+            v = self.vault
+            return self._send(v.functions.addLiquidity(f["index"], to_units(usd), to_units(tokens), to_units(px_low), to_units(px_high)),
+                              lambda rc: {"type": "provide", **{k: (px(a) if k in ("usdc", "tokens", "priceLow", "priceHigh") else a) for k, a in
+                                                               v.events.RangeAdded().process_receipt(rc, errors=DISCARD)[0]["args"].items()}}, force_wait=True)
+        if self.mode != "wallet":
+            raise ValueError("liquidity is provided from a wallet or by a vault's leader")
         self._approve(self.info.usdc, f["pool"])
         self._approve(f["tokenC"], f["pool"])
         c = f["poolC"]
@@ -216,12 +222,19 @@ class Exchange:
         return self._send(c.functions.provide(to_units(usd), to_units(tokens), to_units(px_low), to_units(px_high)), parse, force_wait=True)
 
     def collect_fees(self, name: str, pos: int) -> Dict[str, Any]:
-        """Collect the fees one of your positions has earned."""
+        """Collect the fees one of your positions has earned (vault mode: all of the vault's ranges and its dividends)."""
+        if self.mode == "vault":
+            return self._send(self.vault.functions.collectDividends(), force_wait=True)
         c = self.info.fund(name)["poolC"]
         return self._send(c.functions.collect(pos), lambda rc: {"type": "collect", **{k: px(v) for k, v in c.events.Collected().process_receipt(rc, errors=DISCARD)[0]["args"].items() if k in ("usdcOut", "tokensOut")}}, force_wait=True)
 
     def remove_liquidity(self, name: str, pos: int, fraction: float = 1.0) -> Dict[str, Any]:
-        """Take part (or all) of a position out, fees included. No notice period."""
+        """Take part (or all) of a position out, fees included. No notice period.
+        In vault mode `pos` is the vault's range number (Info.vault_details(...)["liquidity"])."""
+        if self.mode == "vault":
+            rs = self.vault.functions.liquidityRanges().call()
+            amount = 2**128 - 1 if fraction >= 1 else int(rs[4][pos] * fraction)
+            return self._send(self.vault.functions.removeLiquidity(pos, amount), force_wait=True)
         c = self.info.fund(name)["poolC"]
         liq = c.functions.positionInfo(pos).call()[2]
         amount = liq if fraction >= 1 else int(liq * fraction)

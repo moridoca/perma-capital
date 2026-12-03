@@ -22,6 +22,13 @@ interface IPoolForVault {
     function swap(bool buying, uint256 amountIn, uint256 minOut, uint256 limitPrice, address to)
         external
         returns (uint256 amountOut, uint256 amountUsed);
+    function provide(uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh) external returns (uint256 pos);
+    function collect(uint256 pos) external returns (uint256 usdcOut, uint256 tokensOut);
+    function remove(uint256 pos, uint128 liquidity) external returns (uint256 usdcOut, uint256 tokensOut);
+    function positionInfo(uint256 pos)
+        external
+        view
+        returns (uint256 priceLow, uint256 priceHigh, uint128 liquidity, uint256 usdcAmt, uint256 tokenAmt, address owner, bool isIssue);
 }
 
 interface IERC20ForVault {
@@ -68,6 +75,7 @@ contract Vault is ERC20 {
     uint256 public constant MAX_PREMIUM_BPS = 500;   // a buy never fills above NAV +5%
     uint256 public constant MAX_DISCOUNT_BPS = 5500; // a sell never fills below NAV -55%
     uint256 public constant MAX_FUNDS = 6;           // sub-funds one vault can hold
+    uint256 public constant MAX_RANGES = 8;          // liquidity ranges one vault can hold at a time
 
     address public immutable factory;
     IUmbrellaForVault public immutable umbrella;
@@ -84,6 +92,13 @@ contract Vault is ERC20 {
     mapping(address => uint256) public unlockAt;
 
     uint256[] private funds; // indices of the sub-funds this vault has traded
+
+    /// @dev A liquidity range the vault holds in a sub-fund's pool (position number in that fund's FundPool).
+    struct Range {
+        uint64 fund;
+        uint192 pos;
+    }
+    Range[] private ranges;
     mapping(uint256 => bool) private hasFund;
 
     bool private locked;
@@ -92,6 +107,9 @@ contract Vault is ERC20 {
     event Redeemed(address indexed who, uint256 shares, uint256 feeShares, uint256 usdc);
     event Traded(uint256 indexed fundIndex, bool buy, uint256 tokens, uint256 usdc);
     event Closed();
+    event RangeAdded(uint256 indexed fundIndex, uint256 pos, uint256 priceLow, uint256 priceHigh, uint256 usdc, uint256 tokens);
+    event RangeRemoved(uint256 indexed fundIndex, uint256 pos, uint256 usdc, uint256 tokens);
+    event FeesCollected(uint256 indexed fundIndex, uint256 pos, uint256 usdc, uint256 tokens);
     event AgentSet(address indexed agent, bool allowed);
 
     modifier nonReentrant() {
@@ -137,23 +155,38 @@ contract Vault is ERC20 {
         return (m > n) == forIssue ? m : n;
     }
 
-    /// @notice mUSDC the vault owns: free, and dividends it has not collected yet.
+    /// @notice mUSDC the vault owns: free, in its liquidity ranges (at today's pool price), and
+    ///         dividends it has not collected yet. Pool fees not collected yet are not counted.
     function cashTotal() public view returns (uint256 c) {
         c = usdc.balanceOf(address(this));
         for (uint256 k = 0; k < funds.length; k++) c += _fund(funds[k]).dividendOf(address(this));
+        for (uint256 k = 0; k < ranges.length; k++) {
+            (, , , uint256 u, , , ) = _pool(ranges[k].fund).positionInfo(ranges[k].pos);
+            c += u;
+        }
     }
 
-    /// @notice Collects the dividends of the fund tokens the vault holds. Anyone can call it.
+    /// @notice Collects the dividends of the fund tokens the vault holds and the pool fees its
+    ///         ranges have earned. Anyone can call it; deposits and withdrawals call it first.
     function collectDividends() public {
         for (uint256 k = 0; k < funds.length; k++) {
             ISubFundForVault f = _fund(funds[k]);
             if (f.dividendOf(address(this)) > 0) f.claimDividend(address(this));
         }
+        for (uint256 k = 0; k < ranges.length; k++) {
+            (uint256 u, uint256 t) = _pool(ranges[k].fund).collect(ranges[k].pos);
+            if (u > 0 || t > 0) emit FeesCollected(ranges[k].fund, ranges[k].pos, u, t);
+        }
     }
 
-    /// @notice Tokens of one sub-fund the vault owns.
-    function tokensTotal(uint256 fundIndex) public view returns (uint256) {
-        return _token(fundIndex).balanceOf(address(this));
+    /// @notice Tokens of one sub-fund the vault owns: free and in its liquidity ranges.
+    function tokensTotal(uint256 fundIndex) public view returns (uint256 t) {
+        t = _token(fundIndex).balanceOf(address(this));
+        for (uint256 k = 0; k < ranges.length; k++) {
+            if (ranges[k].fund != fundIndex) continue;
+            (, , , , uint256 a, , ) = _pool(fundIndex).positionInfo(ranges[k].pos);
+            t += a;
+        }
     }
 
     function _value(bool forIssue) private view returns (uint256 v) {
@@ -274,11 +307,22 @@ contract Vault is ERC20 {
             emit Redeemed(msg.sender, shareAmount, feeShares, 0);
         }
 
-        // The fraction burned / supply of every asset.
+        // The fraction burned / supply of every asset: free balances, then the same fraction of
+        // every liquidity range taken out of the pool (fees were collected above, so a range
+        // returns only its own mUSDC and tokens).
         uint256 n = funds.length;
         uint256[] memory owed = new uint256[](n);
-        usdcOut = (cashTotal() * burned) / supply;
-        for (uint256 k = 0; k < n; k++) owed[k] = (tokensTotal(funds[k]) * burned) / supply;
+        usdcOut = (usdc.balanceOf(address(this)) * burned) / supply;
+        for (uint256 k = 0; k < n; k++) owed[k] = (_token(funds[k]).balanceOf(address(this)) * burned) / supply;
+        for (uint256 r = 0; r < ranges.length; r++) {
+            IPoolForVault p = _pool(ranges[r].fund);
+            (, , uint128 liq, , , , ) = p.positionInfo(ranges[r].pos);
+            uint128 part = uint128((uint256(liq) * burned) / supply);
+            if (part == 0) continue;
+            (uint256 u, uint256 t) = p.remove(ranges[r].pos, part);
+            usdcOut += u;
+            for (uint256 k = 0; k < n; k++) if (funds[k] == ranges[r].fund) owed[k] += t;
+        }
         _burn(msg.sender, burned);
         if (msg.sender == leader && !closed) {
             require(balanceOf[leader] * 10_000 >= totalSupply * LEADER_MIN_BPS, "Vault: leader below 5%");
@@ -372,9 +416,61 @@ contract Vault is ERC20 {
         emit Traded(fundIndex, false, sold, usdcOut);
     }
 
-    /// @notice The leader ends the vault once every position is sold: trading and
-    ///         deposits stop, everyone withdraws their share of the cash without a lock.
+    // ------------------------------------------------------------------
+    // Liquidity: the leader provides ranges in the pools, like an LP manager
+    // ------------------------------------------------------------------
+
+    function _pool(uint256 fundIndex) private view returns (IPoolForVault) {
+        return IPoolForVault(_fund(fundIndex).pool());
+    }
+
+    /// @notice Put vault mUSDC and/or tokens into a price range of a sub-fund's pool. The range
+    ///         earns the 0.30% fee on trades through it. A range below the price holds mUSDC and
+    ///         buys as the price falls; above it holds tokens and sells as it rises. The whole
+    ///         range must lie between NAV -55% and NAV +5%, the same bounds as the vault's trades:
+    ///         a range can never buy above NAV +5% or sell below NAV -55%. What the range does not
+    ///         need stays in the vault. At most 8 ranges at a time.
+    function addLiquidity(uint256 fundIndex, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh)
+        external
+        onlyTrader
+        nonReentrant
+        returns (uint256 pos)
+    {
+        require(priceLow >= _floor(fundIndex) && priceHigh <= _cap(fundIndex), "Vault: range outside NAV -55% .. +5%");
+        require(ranges.length < MAX_RANGES, "Vault: too many ranges");
+        _track(fundIndex);
+        IPoolForVault p = _pool(fundIndex);
+        IERC20ForVault t = _token(fundIndex);
+        uint256 u0 = usdc.balanceOf(address(this));
+        uint256 t0 = t.balanceOf(address(this));
+        usdc.approve(address(p), usdcMax);
+        t.approve(address(p), tokensMax);
+        pos = p.provide(usdcMax, tokensMax, priceLow, priceHigh);
+        usdc.approve(address(p), 0);
+        t.approve(address(p), 0);
+        ranges.push(Range(uint64(fundIndex), uint192(pos)));
+        emit RangeAdded(fundIndex, pos, priceLow, priceHigh, u0 - usdc.balanceOf(address(this)), t0 - t.balanceOf(address(this)));
+    }
+
+    /// @notice Take liquidity out of one of the vault's ranges (fees included): `liquidity` of
+    ///         it, or all of it with type(uint128).max. A range emptied completely is dropped.
+    function removeLiquidity(uint256 rangeIndex, uint128 liquidity) external onlyTrader nonReentrant {
+        Range memory r = ranges[rangeIndex];
+        IPoolForVault p = _pool(r.fund);
+        (, , uint128 liq, , , , ) = p.positionInfo(r.pos);
+        if (liquidity > liq) liquidity = liq;
+        (uint256 u, uint256 t) = liquidity > 0 ? p.remove(r.pos, liquidity) : (0, 0);
+        emit RangeRemoved(r.fund, r.pos, u, t);
+        if (liquidity == liq) {
+            ranges[rangeIndex] = ranges[ranges.length - 1];
+            ranges.pop();
+        }
+    }
+
+    /// @notice The leader ends the vault once every position is sold and every range is out:
+    ///         trading and deposits stop, everyone withdraws their share of the cash without a lock.
     function close() external onlyLeader nonReentrant {
+        require(ranges.length == 0, "Vault: remove all liquidity first");
         for (uint256 k = 0; k < funds.length; k++) require(tokensTotal(funds[k]) < ONE, "Vault: sell all positions first");
         closed = true;
         emit Closed();
@@ -414,6 +510,30 @@ contract Vault is ERC20 {
             index[k] = funds[k];
             tokens[k] = tokensTotal(funds[k]);
             prices[k] = tokenPrice(funds[k], false);
+        }
+    }
+
+    /// @notice The vault's liquidity ranges: sub-fund, position number, price range, liquidity,
+    ///         and the mUSDC and tokens each holds at today's price.
+    function liquidityRanges()
+        external
+        view
+        returns (uint256[] memory fundIndex, uint256[] memory pos, uint256[] memory low, uint256[] memory high, uint256[] memory liq, uint256[] memory usdcAmt, uint256[] memory tokenAmt)
+    {
+        uint256 n = ranges.length;
+        fundIndex = new uint256[](n);
+        pos = new uint256[](n);
+        low = new uint256[](n);
+        high = new uint256[](n);
+        liq = new uint256[](n);
+        usdcAmt = new uint256[](n);
+        tokenAmt = new uint256[](n);
+        for (uint256 k = 0; k < n; k++) {
+            fundIndex[k] = ranges[k].fund;
+            pos[k] = ranges[k].pos;
+            (low[k], high[k], , usdcAmt[k], tokenAmt[k], , ) = _pool(ranges[k].fund).positionInfo(ranges[k].pos);
+            (, , uint128 l, , , , ) = _pool(ranges[k].fund).positionInfo(ranges[k].pos);
+            liq[k] = l;
         }
     }
 

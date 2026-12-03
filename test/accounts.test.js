@@ -67,21 +67,47 @@ const reverts = async (p, text) => {
   assert(pS >= U(1.0399) && pS <= U(1.0401), 'sell stopped at the leader\'s limit $1.04: ' + f6(pS))
   ok('a sell with the leader\'s own limit $1.04 stops there; unsold tokens stay in the vault (' + f6(await vault.tokensTotal(0)) + ')')
 
-  // Bob dumps: the market falls far below NAV; the vault's sells would stop at NAV -55%
+  // the vault as an LP manager: a mUSDC range below the price that buys as the price falls
+  const navL = await fund.navPerToken()
+  await reverts(vault.addLiquidity(0, U(10000), 0, navL * 90n / 100n, navL * 120n / 100n, G), 'range outside NAV')
+  await reverts(vault.connect(carol).addLiquidity(0, U(10000), 0, navL * 90n / 100n, navL * 99n / 100n, G), 'only the leader')
+  const v0 = await vault.value(), cV0 = await usdc.balanceOf(vAddr)
+  await send(vault.addLiquidity(0, U(15000), 0, navL * 90n / 100n, navL * 99n / 100n, G))
+  const lr = await vault.liquidityRanges()
+  assert.strictEqual(lr[0].length, 1); assert(lr[5][0] > U(14000) && lr[6][0] === 0n, 'mUSDC only: ' + f6(lr[5][0]))
+  assert(cV0 - (await usdc.balanceOf(vAddr)) <= U(15000))
+  const v1 = await vault.value(); assert(v1 + 2n >= v0 && v1 <= v0 + 2n, 'value unchanged: ' + f6(v0) + ' -> ' + f6(v1))
+  ok('the leader puts ' + f6(lr[5][0]) + ' mUSDC of the vault into a range $' + f6(lr[2][0]) + '-$' + f6(lr[3][0]) + ' (NAV -10% to -1%); vault value unchanged; a range reaching above NAV +5% and a non-leader are refused')
+
+  // Bob dumps: the market falls far below NAV, through the vault's range; the vault's sells would stop at NAV -55%
   await send(pool.connect(bob).swap(false, U(60000), 0, 0, bob.address, G))
   const pLow = await fund.marketPrice()
+  const lr2 = await vault.liquidityRanges()
+  assert(lr2[6][0] > U(10000) && lr2[5][0] < U(100), 'the range bought: ' + f6(lr2[6][0]))
+  const fu0 = await usdc.balanceOf(vAddr), ft0 = await token.balanceOf(vAddr)
+  await send(vault.connect(dave).collectDividends(G))
+  const feeT = (await token.balanceOf(vAddr)) - ft0
+  assert(feeT > 0n, 'fees in tokens from Bob\'s sale')
+  ok('Bob\'s sale goes through the range: it now holds ' + f6(lr2[6][0]) + ' tokens bought on the way down; anyone collects its fees into the vault (' + f6(feeT) + ' tokens, ' + f6((await usdc.balanceOf(vAddr)) - fu0) + ' mUSDC)')
   await reverts(vault.connect(carol).redeem(U(1000), 0, G), 'deposit still locked')
   await warp(LOCK + 1)
   const cU0 = await usdc.balanceOf(carol.address), cT0 = await token.balanceOf(carol.address), tV0 = await vault.tokensTotal(0), sh = await vault.balanceOf(carol.address)
+  const liqBefore = (await vault.liquidityRanges())[4][0], supBefore = await vault.totalSupply()
   await send(vault.connect(carol).redeem(sh / 2n, 0, G))
+  const liqAfter = (await vault.liquidityRanges())[4][0]
+  const expect = liqBefore - liqBefore * (sh / 2n) / supBefore
+  assert(liqAfter >= expect - 2n && liqAfter <= expect + liqBefore / 50n, 'the range shrank by about Carol\'s fraction: ' + liqBefore + ' -> ' + liqAfter)
   const gotU = (await usdc.balanceOf(carol.address)) - cU0, gotT = (await token.balanceOf(carol.address)) - cT0
   const pR = await fund.marketPrice()
   assert(gotU > 0n)
   const floor = (await fund.navPerToken()) * 4500n / 10000n
   if (pLow < floor) assert(pR === pLow && gotT > 0n, 'below the floor nothing is sold, tokens go out')
   else assert(pR >= floor - 1000n, 'redemption sales stop at NAV -55%: ' + f6(pR))
-  ok('after Bob\'s sale (price $' + f6(pLow) + ') Carol redeems half her shares: ' + f6(gotU) + ' mUSDC' + (gotT > 0n ? ' and ' + f6(gotT) + ' tokens the pool did not take above NAV -55%' : '') + '; vault tokens ' + f6(tV0) + ' -> ' + f6(await vault.tokensTotal(0)))
+  ok('after Bob\'s sale (price $' + f6(pLow) + ') Carol redeems half her shares: the same fraction of the range comes out of the pool; ' + f6(gotU) + ' mUSDC' + (gotT > 0n ? ' and ' + f6(gotT) + ' tokens the pool did not take above NAV -55%' : '') + '; vault tokens ' + f6(tV0) + ' -> ' + f6(await vault.tokensTotal(0)))
 
+  await reverts(vault.close(G), 'remove all liquidity first')
+  await send(vault.removeLiquidity(0, (1n << 128n) - 1n, G))
+  assert.strictEqual((await vault.liquidityRanges())[0].length, 0)
   await reverts(vault.close(G), 'sell all positions first')
   // buyers return so the leader can sell out above the floor
   await send(pool.connect(dave).swap(true, U(150000), 0, nav0, dave.address, G))
@@ -92,7 +118,7 @@ const reverts = async (p, text) => {
   await send(vault.connect(carol).redeem(await vault.balanceOf(carol.address), 0, G))
   await send(vault.redeem(await vault.balanceOf(eve.address), 0, G))
   assert.strictEqual(await vault.totalSupply(), 0n)
-  ok('the leader sells out and closes; Carol (' + f6((await usdc.balanceOf(carol.address)) - cU1) + ' mUSDC) and Eve withdraw everything; vault empty')
+  ok('the leader takes the range out (no notice), sells out and closes; Carol (' + f6((await usdc.balanceOf(carol.address)) - cU1) + ' mUSDC) and Eve withdraw everything; vault empty')
 
   // ================= trading accounts =================
   const af = await deploy('TradingAccountFactory', [uAddr])

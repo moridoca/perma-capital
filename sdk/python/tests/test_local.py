@@ -137,6 +137,15 @@ tx = {"to": aex.wallet.address, "value": info.w3.to_wei(0.05, "ether"), "nonce":
       "chainId": NET["chain_id"], "maxFeePerGas": info.w3.to_wei(3, "gwei"), "maxPriorityFeePerGas": 0}
 info.w3.eth.wait_for_transaction_receipt(info.w3.eth.send_raw_transaction(eve.sign_transaction(tx).raw_transaction))
 filled(good(aex.order("pBUY", False, 100, round(mid * 0.95, 6))))
+# the vault as an LP manager: a mUSDC range below the price, then out again
+nav = float(info.fund_state("pBUY")["nav"])
+r = good(vex.provide_liquidity("pBUY", 2_000, 0, round(nav * 0.90, 6), round(min(nav * 0.99, float(info.all_mids()["pBUY"]) * 0.99), 6)))
+lq = info.vault_details(vault)["liquidity"]
+assert len(lq) == 1 and float(lq[0]["usdc"]) > 1_900 and float(lq[0]["tokens"]) == 0, lq
+assert vex.provide_liquidity("pBUY", 100, 0, round(nav * 0.9, 6), round(nav * 1.2, 6))["status"] == "err"  # outside NAV -55% .. +5%
+good(vex.collect_fees("pBUY", 0))
+good(vex.remove_liquidity("pBUY", 0))
+assert info.vault_details(vault)["liquidity"] == []
 assert Exchange(dave, NET, vault_address=vault, info=info).order("pBUY", True, 10, round(mid * 1.01, 6))["status"] == "err"  # not leader, not agent
 
 # ---- a strategy from the dashboard's builder, run by the SDK
@@ -160,7 +169,7 @@ r = good(Exchange(dave, NET, info=info).vault_usd_transfer(vault, False, 2_000 *
 got = info.usdc.functions.balanceOf(dave.address).call() - before
 assert 1_800 * ONE < got < 2_100 * ONE, got
 assert [e["vaultAddress"] for e in info.user_vault_equities(dave.address)] == [vault]
-ok(f"vault mode: create_vault, deposit, the leader and an agent trade with vault_address, a stranger cannot; withdrawal of about 2,000 paid {got / ONE:,.2f} mUSDC")
+ok(f"vault mode: create_vault, deposit, the leader and an agent trade with vault_address, a stranger cannot, the leader adds and removes a liquidity range; withdrawal of about 2,000 paid {got / ONE:,.2f} mUSDC")
 
 # ---- feed
 seen = []

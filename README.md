@@ -84,7 +84,8 @@ selector, five sections, and a tab bar on phones.
 | Govern | Votes to replace a manager, the valuations the GP has reported, the manager of each fund |
 
 **Vaults.** Anyone can open a vault, put in at least 100 mUSDC of their own and trade it
-by any strategy in the Uniswap pools of this umbrella's funds, as with the user vaults on
+by any strategy in the Uniswap pools of this umbrella's funds (trading, and providing liquidity in price ranges like a
+Uniswap LP manager, earning the pool fee), as with the user vaults on
 Hyperliquid. Others deposit and share the result. The leader gets 10% of a depositor's
 profit, must own at least 5% of the vault, and can only trade. Deposits and withdrawals
 are in mUSDC: a withdrawal takes the depositor's fraction of the cash and sells the same
