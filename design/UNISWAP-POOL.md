@@ -1,5 +1,7 @@
 # PERMA without a NAV anchor: the market as a Uniswap v4 pool
 
+> **Update 3 Dec 2026:** the surplus pot, the buyback and the dividend were removed. Pool fees first top the fund's liquidity up to 10% of net assets, the rest stays as fund cash; the GP uses fund cash for an investment (deployCapital) or more liquidity (addLiquidity). At every valuation the fund's liquidity is recentered (tokens only from max(pool, NAV), bids only from min(pool, NAV)). The rows below on buybacks and the surplus describe the earlier version.
+
 Status: decided 2 Dec 2026 (no NAV anchor, liquidity "like v4"). Built on 2-3 Dec 2026 in PR #11
 (`feature/uniswap-pool`): the pool is the only market. SubFund runs through FundPool; the order book,
 the ladder, the ladder hook and the placement contract are removed; vaults, trading accounts, dashboard,

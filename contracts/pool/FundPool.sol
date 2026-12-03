@@ -34,9 +34,15 @@ interface IERC20P {
 ///                   above the market price, never below
 ///         - harvest: take an issuance range out; the mUSDC it raised goes to the vault, unsold
 ///                   tokens back to the controller
-///         - buyback: spend approved surplus mUSDC in the pool; the tokens go to the controller to burn
 ///         - collect: anyone sends the fees the fund's positions earned to the vault
 ///         - withdraw: take fund liquidity out, only by the controller (that is, only after a vote)
+///         - recenter: at every revaluation, the fund's movable liquidity (the core range and its
+///                   top-ups) is taken out and put back in the same transaction: its tokens only
+///                   at or above max(market, NAV), its mUSDC only at or below min(market, NAV).
+///                   The fund never sells below NAV nor buys above it, so a known NAV jump cannot
+///                   be arbitraged against the fund's own liquidity. Nothing leaves the pool.
+///         - support: fee mUSDC that tops up the fund's liquidity, as a bid at or below
+///                   min(market, NAV)
 ///
 ///         No hook: the pool is an ordinary Uniswap v4 pool that routers and aggregators find.
 contract FundPool is IUnlockCallback {
@@ -66,17 +72,27 @@ contract FundPool is IUnlockCallback {
     /// @dev position id = the salt of the position in the PoolManager
     Position[] public positions;
 
+    /// @notice The fund's positions that recenter() moves: the core range and fee top-ups.
+    ///         The wide backstop and issuance ranges are never moved.
+    uint256[] public movable;
+
+    /// @notice Width of the ranges recenter() and support() place: tokens from the start price up
+    ///         to +25%, mUSDC from the end price down to -20% (the shape of the core range at launch).
+    uint256 public constant BAND_UP_BPS = 12_500;
+    uint256 public constant BAND_DOWN_BPS = 8_000;
+
     event PoolCreated(PoolId indexed id, uint24 fee, int24 tickSpacing, uint160 sqrtPriceX96);
     event Seeded(uint256 indexed pos, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 usdcIn, uint256 tokensIn);
     event Issued(uint256 indexed pos, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 tokens);
     event Harvested(uint256 indexed pos, uint256 usdcToVault, uint256 tokensBack);
     event Withdrawn(uint256 indexed pos, uint128 liquidity, uint256 usdcOut, uint256 tokensOut);
     event FeesCollected(uint256 usdc, uint256 tokens);
-    event BoughtBack(uint256 usdcIn, uint256 tokensOut);
     event Provided(uint256 indexed pos, address indexed owner, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 usdcIn, uint256 tokensIn);
     event Removed(uint256 indexed pos, address indexed owner, uint128 liquidity, uint256 usdcOut, uint256 tokensOut);
     event Collected(uint256 indexed pos, address indexed owner, uint256 usdcOut, uint256 tokensOut);
     event Swapped(address indexed trader, address indexed to, bool buying, uint256 amountIn, uint256 amountOut);
+    event Recentered(uint256 nav, uint256 marketPrice, uint256 tokensFrom, uint256 usdcTo, uint256 tokens, uint256 usdcAmt);
+    event Supported(uint256 usdcIn, uint256 priceTo);
 
     error OnlyController();
     error OnlyManager();
@@ -203,16 +219,105 @@ contract FundPool is IUnlockCallback {
         emit Withdrawn(pos, liquidity, usdcOut, tokensOut);
     }
 
-    /// @notice Buy tokens in the pool with mUSDC from the controller (an approved buyback); the tokens
-    ///         go to the controller, which burns them.
-    function buyback(uint256 usdcIn, uint256 minTokensOut) external onlyController returns (uint256 tokensOut) {
-        _pull(usdcIn, 0);
-        bytes memory r = manager.unlock(abi.encode(uint8(2), uint256(0), int256(usdcIn), address(0)));
-        uint256 used;
-        (tokensOut, used) = abi.decode(r, (uint256, uint256));
-        if (tokensOut < minTokensOut) revert Slippage();
-        _send(usdc, controller, usdcIn - used); // the pool ran out of tokens before the end
-        emit BoughtBack(used, tokensOut);
+    /// @notice Make a fund position movable by recenter() (the sub-fund does this for its core range).
+    function track(uint256 pos) external onlyController {
+        require(positions[pos].owner == address(0) && !positions[pos].issue, "Pool: not a fund range");
+        movable.push(pos);
+    }
+
+    function movableCount() external view returns (uint256) {
+        return movable.length;
+    }
+
+    /// @notice Take all movable fund liquidity out and put it back at once: tokens as a sell range
+    ///         from max(market, nav) up, mUSDC as a bid range from min(market, nav) down. Amounts a
+    ///         range cannot take (rounding, dust) go back to the controller.
+    function recenter(uint256 nav) external onlyController {
+        if (!initialized) revert NotInitialized();
+        require(nav > 0, "Pool: no NAV");
+        uint256 u;
+        uint256 t;
+        for (uint256 i; i < movable.length; i++) {
+            Position storage p = positions[movable[i]];
+            uint128 liq = p.liquidity;
+            if (liq == 0) continue;
+            p.liquidity = 0;
+            (uint256 a, uint256 b) = _modifyOut(movable[i], -int256(uint256(liq)));
+            u += a;
+            t += b;
+        }
+        delete movable;
+        uint256 m = price();
+        uint256 from = m > nav ? m : nav;
+        uint256 to = m < nav ? m : nav;
+        (uint256 uIn, uint256 tIn) = (0, 0);
+        if (t > 0) tIn = _place(false, t, from);
+        if (u > 0) uIn = _place(true, u, to);
+        _refund(u - uIn, t - tIn);
+        emit Recentered(nav, m, from, to, tIn, uIn);
+    }
+
+    /// @notice Add mUSDC from the controller to the fund's liquidity as a bid at or below
+    ///         min(market, nav); the position is movable.
+    function support(uint256 usdcAmt, uint256 nav) external onlyController {
+        if (!initialized) revert NotInitialized();
+        _pull(usdcAmt, 0);
+        uint256 m = price();
+        uint256 to = m < nav ? m : nav;
+        uint256 uIn = _place(true, usdcAmt, to);
+        _refund(usdcAmt - uIn, 0);
+        emit Supported(uIn, to);
+    }
+
+    /// @notice What the fund's non-issuance liquidity is worth: its mUSDC plus its tokens at
+    ///         min(market, nav). The sub-fund tops it up from fees to a target.
+    function liquidityValue(uint256 nav) external view returns (uint256 v) {
+        if (!initialized) return 0;
+        (uint160 s,,,) = manager.getSlot0(key.toId());
+        uint256 m = _price(s);
+        uint256 px = m < nav ? m : nav;
+        for (uint256 i; i < positions.length; i++) {
+            Position memory p = positions[i];
+            if (p.liquidity == 0 || p.owner != address(0) || p.issue) continue;
+            (uint256 a0, uint256 a1) = _amounts(s, p.tickLower, p.tickUpper, p.liquidity);
+            (uint256 cu, uint256 ct) = tokenIs0 ? (a1, a0) : (a0, a1);
+            v += cu + (ct * px) / 1e6;
+        }
+    }
+
+    /// @dev Put `amount` of one currency into a new movable fund range on its own side of the market:
+    ///      mUSDC (`isUsdc`) from `edge` down to edge x 0.80, tokens from `edge` up to edge x 1.25,
+    ///      clipped so it never reaches across the current tick. Returns what the range took.
+    function _place(bool isUsdc, uint256 amount, uint256 edge) private returns (uint256 used) {
+        uint256 other = isUsdc ? (edge * BAND_DOWN_BPS) / 10_000 : (edge * BAND_UP_BPS) / 10_000;
+        if (other == 0) return 0;
+        (int24 lo, int24 hi) = isUsdc ? _range(other, edge) : _range(edge, other);
+        int24 sp = key.tickSpacing;
+        int24 f = _floorTick(currentTick(), sp);
+        int24 e = TickMath.getTickAtSqrtPrice(_sqrtPriceOf(edge));
+        // The token is currency0: its price rises with the tick, so tokens sit above the tick and
+        // mUSDC below it; the other way round when the token is currency1. The edge is rounded
+        // inward (never a tick past it) and the range never reaches across the current tick.
+        if (isUsdc == tokenIs0) {
+            // below the tick; the edge is the upper tick
+            int24 h = _floorTick(e, sp);
+            if (h < hi) hi = h;
+            if (f < hi) hi = f;
+            if (lo >= hi) lo = hi - sp;
+        } else {
+            // above the tick; the edge is the lower tick
+            int24 l = _ceilTick(e + 1, sp);
+            if (l > lo) lo = l;
+            if (f + sp > lo) lo = f + sp;
+            if (hi <= lo) hi = lo + sp;
+        }
+        if (lo < TickMath.minUsableTick(sp) || hi > TickMath.maxUsableTick(sp)) return 0;
+        uint128 liq = _liquidityFor(lo, hi, isUsdc ? amount : 0, isUsdc ? 0 : amount);
+        if (liq == 0) return 0;
+        uint256 pos = _open(lo, hi, liq, false);
+        movable.push(pos);
+        (uint256 uIn, uint256 tIn) = _modify(pos, int256(uint256(liq)), address(0));
+        used = isUsdc ? uIn : tIn;
     }
 
     // ------------------------------------------------------------------
@@ -221,7 +326,7 @@ contract FundPool is IUnlockCallback {
 
     /// @notice A zero change of each open position pays out its fees (Uniswap v4 behaviour).
     ///         mUSDC fees go to the vault; fees earned in tokens go to the controller. The
-    ///         controller calls this (the sub-fund books the mUSDC as surplus and burns the tokens).
+    ///         controller calls this (the sub-fund tops its liquidity up with the mUSDC and burns the tokens).
     function collectFees() external onlyController returns (uint256 usdcFees, uint256 tokenFees) {
         for (uint256 i; i < positions.length; i++) {
             if (positions[i].liquidity == 0 || positions[i].owner != address(0)) continue;
@@ -364,7 +469,7 @@ contract FundPool is IUnlockCallback {
     // Uniswap v4 plumbing
     // ------------------------------------------------------------------
 
-    /// @dev kind 0: modify liquidity of position `pos` by `amount`; kind 2: buy tokens with `amount` mUSDC.
+    /// @dev kind 0: modify liquidity of position `pos` by `amount`; kind 3/4: swap (buy/sell) with limit `pos`; kind 5: quote.
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         if (msg.sender != address(manager)) revert OnlyManager();
         (uint8 kind, uint256 pos, int256 amount,) = abi.decode(data, (uint8, uint256, int256, address));
@@ -382,12 +487,12 @@ contract FundPool is IUnlockCallback {
             int128 outQ = (pos == 1) == tokenIs0 ? q0 : q1; // buying: out = token
             revert QuoteResult(uint256(uint128(outQ)));
         }
-        bool buying = kind == 2 || kind == 3;
-        BalanceDelta d = _swapExact(buying, amount, kind == 2 ? 0 : uint160(pos));
+        bool buying = kind == 3;
+        BalanceDelta d = _swapExact(buying, amount, uint160(pos));
         (uint256 uIn, uint256 tIn, uint256 uOut, uint256 tOut) = _clear(d);
         if (buying) {
             require(uOut == 0 && tIn == 0, "Pool: wrong direction");
-            _send(token, kind == 2 ? controller : to, tOut);
+            _send(token, to, tOut);
             return abi.encode(tOut, uIn);
         }
         require(tOut == 0 && uIn == 0, "Pool: wrong direction");

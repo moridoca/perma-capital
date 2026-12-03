@@ -1,5 +1,6 @@
-// The whole sub-fund on its Uniswap v4 pool: sale -> close seeds the pool -> trading -> fees into the
-// surplus -> holder votes for a buyback, new tokens and a dividend -> management fee. Real v4-core
+// The whole sub-fund on its Uniswap v4 pool: sale -> close seeds the pool -> trading -> fees top the fund's
+// liquidity up, the rest stays as fund cash -> the GP adds cash as liquidity -> holder vote on new tokens ->
+// revaluation recenters the fund's liquidity -> management fee. No pot, no dividend, no buyback. Real v4-core
 // PoolManager, the real factory and deployers, Hardhat (cancun). No order book anywhere.
 const assert = require('assert')
 const hre = require('hardhat'), { ethers: E } = require('ethers'), fs = require('fs'), path = require('path')
@@ -99,39 +100,55 @@ const reverts = async (p, text) => {
   assert(eTok > U(10000), 'Eve bought tokens from Bob: ' + f6(eTok))
   ok('Bob\'s sale went through Eve\'s range: she collects her fees and removes everything at once, ' + f6(eTok) + ' tokens and the rest of her mUSDC')
 
-  // ---------- fees into the surplus ----------
-  const s0 = await fund.surplus()
-  await send(fund.connect(eve).collectFees())
-  const s1 = await fund.surplus()
-  assert(s1 > s0, 'surplus grew')
+  // ---------- fees: first the fund's liquidity up to its target, the rest stays as fund cash ----------
+  const evOf = (rc, name) => rc.logs.map((l) => { try { return fund.interface.parseLog(l) } catch (e) { return null } }).find((e) => e && e.name === name)
+  const mv0 = await pool.movableCount(), vc0 = await fund.vaultCash()
+  const lv0 = await pool.liquidityValue(await fund.navPerToken()), tg0 = (await fund.netAssets()) / 10n
+  assert(lv0 < tg0, 'after the crash the fund liquidity is below target')
+  const rcF = await send(fund.connect(eve).collectFees())
+  const topEv = evOf(rcF, 'LiquidityToppedUp'), feeEv = evOf(rcF, 'FeesCollected')
+  assert(topEv && topEv.args[0] > 0n && topEv.args[0] === feeEv.args[0], 'all fees topped the liquidity up')
+  assert.strictEqual(await fund.vaultCash(), vc0, 'no fee cash left over while the liquidity is below target')
+  assert.strictEqual(await pool.movableCount(), mv0 + 1n, 'the top-up is a movable bid')
   assert.strictEqual(await token.balanceOf(fAddr), 0n, 'token fees burned')
   await reverts(pool.connect(eve).collectFees(), 'OnlyController')
-  ok('anyone triggers fund.collectFees: ' + f6(s1 - s0) + ' mUSDC into the surplus, fee tokens burned; the pool contract takes it only from the fund')
+  ok('after the crash the fund liquidity is worth ' + f6(lv0) + ' mUSDC against a target of ' + f6(tg0) + ' (10% of net assets): all ' + f6(topEv.args[0]) + ' mUSDC of fees go back in as a bid; fee tokens burned')
+  // buyers return to $1: the fund's liquidity is above target again, the next fees stay in the fund as cash
+  await send(pool.connect(dave).swap(true, U(150000), 0, U(1), dave.address, G))
+  const lv1 = await pool.liquidityValue(await fund.navPerToken()), tg1 = (await fund.netAssets()) / 10n
+  assert(lv1 >= tg1, 'liquidity ' + f6(lv1) + ' vs target ' + f6(tg1))
+  const vc1 = await fund.vaultCash(), mv1 = await pool.movableCount()
+  const rcF2 = await send(fund.connect(eve).collectFees())
+  const fee2 = evOf(rcF2, 'FeesCollected').args[0]
+  assert(!evOf(rcF2, 'LiquidityToppedUp'), 'no top-up above target')
+  assert(fee2 > 0n && (await fund.vaultCash()) === vc1 + fee2, 'the fees are fund cash')
+  assert.strictEqual(await pool.movableCount(), mv1)
+  assert.strictEqual(await fund.freeCash(), await fund.vaultCash(), 'no pot: all vault cash is free cash')
+  ok('Dave buys the market back to $' + f6(await fund.marketPrice()) + ': fund liquidity ' + f6(lv1) + ' >= target ' + f6(tg1) + ', so the next ' + f6(fee2) + ' mUSDC of fees stay in the fund as cash (NAV, free cash)')
+  await send(pool.connect(bob).swap(false, U(60000), 0, U(0.9), bob.address, G)) // sellers again: the market is back below NAV
 
-  // ---------- buyback by holder vote ----------
-  await reverts(fund.buyback(U(100)), 'above approved surplus')
-  const bb = s1 / 2n
-  await send(fund.proposeSurplusUse(1, bb))
-  await send(fund.connect(alice).voteIssuance(U(400000))); await send(fund.connect(carol).voteIssuance(U(300000)))
-  await send(fund.connect(eve).collectFees()) // a fee collection while votes are locked must not burn them
-  assert.strictEqual(await token.balanceOf(fAddr), U(700000), 'voting tokens untouched')
-  await reverts(fund.connect(gp).voteIssuance(1n), 'GP cannot vote')
-  await send(fund.executeIssuance())
-  const sup0 = await token.totalSupply(), navB = await fund.navPerToken()
-  await reverts(fund.connect(alice).buyback(bb), 'only GP')
-  await send(fund.buyback(bb))
-  const burned = sup0 - await token.totalSupply(), navA = await fund.navPerToken()
-  assert(burned * navB >= bb * 10n ** 6n, 'paid at most NAV per token')
-  assert(navA >= navB, 'NAV per token not lower')
-  await warp(VOTE + 1)
-  const id = await fund.issueProposalId()
-  await send(fund.connect(alice).withdrawIssuanceVotes(id)); await send(fund.connect(carol).withdrawIssuanceVotes(id))
-  ok('buyback after a holder vote: ' + f6(bb) + ' mUSDC of surplus buys and burns ' + f6(burned) + ' tokens (avg $' + f6(bb * 10n ** 6n / burned) + ' < NAV); NAV $' + f6(navB) + ' -> $' + f6(navA) + '; locked votes came back intact')
+  // ---------- the GP adds fund cash as liquidity: bids only at or below min(market, NAV), capped ----------
+  const capL = (await fund.netAssets()) * 2000n / 10000n, haveL = await pool.liquidityValue(await fund.navPerToken())
+  await reverts(fund.connect(alice).addLiquidity(U(1000)), 'only GP')
+  await reverts(fund.addLiquidity(capL - haveL + U(1)), 'above liquidity cap')
+  const mvL = await pool.movableCount(), vcL = await fund.vaultCash(), naL = await fund.netAssets()
+  const rcL = await send(fund.addLiquidity(U(5000), G))
+  const lp = await pool.positionInfo(await pool.movable(mvL))
+  const mL = await fund.marketPrice(), nL = await fund.navPerToken(), edgeL = mL < nL ? mL : nL
+  assert(evOf(rcL, 'LiquidityAdded') && lp[3] > U(4999) && lp[4] === 0n && lp[1] <= edgeL, 'a movable bid up to ' + f6(lp[1]))
+  const usedL = vcL - (await fund.vaultCash())
+  assert(usedL <= U(5000) && usedL >= U(4999), 'vault cash spent: ' + f6(usedL))
+  const naL2 = await fund.netAssets()
+  assert(naL2 >= naL - 2n && naL2 <= naL + 2n, 'net assets unchanged: cash moved into the pool')
+  ok('the GP puts 5,000 mUSDC of fund cash into the pool as a bid $' + f6(lp[0]) + '-$' + f6(lp[1]) + ' (at or below min(market, NAV) $' + f6(edgeL) + '); net assets unchanged; capped at 20% of net assets (' + f6(capL) + '); the other use of cash is deployCapital with the holders\' veto')
 
   // ---------- new tokens: vote, offer above the market, sold, harvested ----------
   await reverts(fund.proposeIssuance(U(200000)), 'above 10% of eligible supply')
   await send(fund.proposeIssuance(U(50000)))
   await send(fund.connect(alice).voteIssuance(U(400000))); await send(fund.connect(carol).voteIssuance(U(300000)))
+  await send(fund.connect(eve).collectFees()) // a fee collection while votes are locked must not burn them
+  assert.strictEqual(await token.balanceOf(fAddr), U(700000), 'voting tokens untouched')
+  await reverts(fund.connect(gp).voteIssuance(1n), 'GP cannot vote')
   await send(fund.executeIssuance())
   await reverts(fund.connect(alice).offerNewTokens(U(50000)), 'only GP')
   await reverts(fund.offerNewTokens(U(50001)), 'above what may be issued now')
@@ -156,22 +173,11 @@ const reverts = async (p, text) => {
   const id2 = await fund.issueProposalId()
   await send(fund.connect(alice).withdrawIssuanceVotes(id2)); await send(fund.connect(carol).withdrawIssuanceVotes(id2))
 
-  // ---------- dividend from the surplus, pool tokens excluded ----------
-  await send(fund.connect(eve).collectFees())
-  const sur = await fund.surplus()
-  await send(fund.proposeSurplusUse(2, sur))
-  await send(fund.connect(alice).voteIssuance(U(400000))); await send(fund.connect(carol).voteIssuance(U(300000)))
-  await send(fund.executeIssuance())
-  await warp(VOTE + 1)
-  const id3 = await fund.issueProposalId()
-  await send(fund.connect(alice).withdrawIssuanceVotes(id3)); await send(fund.connect(carol).withdrawIssuanceVotes(id3))
-  await send(fund.payDividend(sur))
-  const due = await fund.dividendOf(alice.address), aU = await usdc.balanceOf(alice.address)
-  await send(fund.claimDividend(alice.address))
-  assert.strictEqual((await usdc.balanceOf(alice.address)) - aU, due)
-  assert(due > 0n)
-  assert.strictEqual(await fund.dividendOf(await manager.getAddress()), 0n, 'nothing for tokens in the PoolManager')
-  ok('dividend of ' + f6(sur) + ' mUSDC after a vote; Alice claims ' + f6(due) + '; tokens in the pool (fund and other providers) get nothing')
+  // ---------- no pot, no dividend, no buyback ----------
+  const gone = ART.SubFund.abi.filter((x) => x.type === 'function' && /surplus|dividend|buyback/i.test(x.name)).map((x) => x.name)
+  assert.deepStrictEqual(gone, [], 'no such functions: ' + gone)
+  assert(!ART.FundPool.abi.some((x) => x.name === 'buyback'), 'the pool contract has no buyback either')
+  ok('there is no surplus pot, no dividend and no buyback in the sub-fund or its pool contract')
 
   // ---------- permanence, management fee, overview ----------
   const fundFns = ART.SubFund.abi.filter((x) => x.type === 'function').map((x) => x.name)
@@ -213,6 +219,19 @@ const reverts = async (p, text) => {
     await warp(VOTE + 1)
     const inv = await fund.investedValue(), lim = ((await fund.netAssets()) * 2000n) / 10000n
     await send(fund.markInvestments(inv + lim / 2n, 'up'))
+    {
+      // the revaluation moved the fund's core liquidity in the same transaction
+      const navM = await fund.navPerToken(), pM = await fund.marketPrice(), hiB = pM < navM ? pM : navM, loS = pM > navM ? pM : navM
+      const c = await pool.movableCount()
+      assert(c >= 1n && c <= 2n, 'one sell and one bid range after a recenter')
+      for (let i = 0n; i < c; i++) {
+        const p = await pool.positionInfo(await pool.movable(i))
+        if (p[4] > 0n) assert(p[0] >= loS, 'tokens from ' + f6(p[0]) + ' not below max(market, NAV) ' + f6(loS))
+        if (p[3] > 0n) assert(p[1] <= hiB, 'bid up to ' + f6(p[1]) + ' not above min(market, NAV) ' + f6(hiB))
+      }
+      assert.strictEqual(await token.balanceOf(fAddr), 0n, 'no spare tokens after the recenter')
+      ok('the revaluation (NAV $' + f6(navM) + ', market $' + f6(pM) + ') recentered the fund\'s core liquidity in the same transaction: tokens only from $' + f6(loS) + ' up, bids only from $' + f6(hiB) + ' down')
+    }
     await reverts(fund.markInvestments(inv + lim + U(1), 'further up'), 'mark above 20% per period')
     await send(fund.markInvestments(inv, 'back'))
     await reverts(fund.markInvestments(inv + U(1), 'again'), 'mark above 20% per period')

@@ -29,18 +29,26 @@ interface IComponentDeployer {
 ///           - at the close, 5% of the sale cash plus new tokens of equal value
 ///             as the fund's liquidity in a plain Uniswap v4 pool: 75% concentrated
 ///             between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00; the
-///             fund has no function to take it out.
+///             fund has no function to take it out of the pool.
 ///             Anyone else can add liquidity to the same pool. There is no NAV
 ///             anchor: the pool's price is the market price
+///           - at every revaluation the core range is recentered in the same
+///             transaction: the fund's tokens only on offer at or above max(market,
+///             NAV), its mUSDC only bidding at or below min(market, NAV). The fund
+///             never sells below NAV nor buys above it, so a known NAV jump cannot be
+///             arbitraged against its own liquidity
+///           - fees of the fund's liquidity: first they top its liquidity up to 10% of
+///             net assets (5% mUSDC + 5% tokens, the shape at launch); what is above
+///             that stays in the fund as cash (it raises NAV). There is no pot, no
+///             dividend and no buyback: the GP decides what the cash is for, an
+///             investment (deployCapital, holders can veto) or more liquidity in the
+///             pool (addLiquidity, capped, only bids at or below min(market, NAV))
 ///           - new tokens only in the amount holders approved (at most 10% of
 ///             eligible supply per vote, 20% per year, lapsing after a quarter),
 ///             offered in the pool just above the market and only while the market
 ///             is at or above NAV per token: never sold below either
 ///           - management fee paid in tokens: 2% of initial supply per year,
 ///             10-year lifetime cap, each tranche locked for one year
-///           - a surplus pot (the fees the fund's liquidity earns) that pays for
-///             buybacks and dividends; both only when the GP proposes them and
-///             holders approve. A buyback pays at most NAV per token on average
 ///           - the GP is the manager for good: holders cannot replace him; he can
 ///             move the role to a new wallet of his own in two steps
 ///
@@ -54,6 +62,8 @@ contract SubFund {
     uint256 public constant IPO_PRICE = 1e6;          // $1.00 per token
     uint256 public constant SALE_CAP = 9_500_000e6;   // tokens sold to investors
     uint256 public constant RESERVE_BPS = 500;        // fund liquidity in the pool: 5% of the sale cash (plus tokens of equal value)
+    uint256 public constant LIQUIDITY_TARGET_BPS = 1000; // fees top the fund's liquidity up to 10% of net assets (5% + 5%)
+    uint256 public constant LIQUIDITY_CAP_BPS = 2000;    // the GP may add fund cash as liquidity up to 20% of net assets
 
     // --- the Uniswap v4 pool ---
     uint24 public constant POOL_FEE = 3000;           // 0.30% per trade, earned by whoever provides liquidity
@@ -75,8 +85,6 @@ contract SubFund {
 
     // --- what a holder vote can be about ---
     uint8 public constant KIND_ISSUANCE = 0; // new tokens, offered in the pool
-    uint8 public constant KIND_BUYBACK = 1;  // mUSDC from the surplus for buying back and burning
-    uint8 public constant KIND_DIVIDEND = 2; // mUSDC from the surplus paid to holders
 
     // --- governance ---
     uint256 public constant APPROVAL_THRESHOLD_BPS = 5000; // a holder vote passes with more than 50% of eligible supply
@@ -114,18 +122,6 @@ contract SubFund {
     uint256 public feeTranchesMinted;
     uint256 public lastFeeMint;
 
-    // surplus: the fees the fund's liquidity earns, part of vault cash, kept apart from
-    // the money the GP invests. Buybacks and dividends are paid from it only.
-    uint256 public surplus;
-    uint256 public buybackApproved;  // mUSDC holders have approved for buybacks
-    uint256 public dividendApproved; // mUSDC holders have approved for dividends
-
-    // dividends: cumulative mUSDC per token (scaled by 1e18) and each holder's position in it
-    uint256 public dividendPerToken;
-    uint256 public dividendsUnclaimed; // declared and not yet collected; no longer part of net assets
-    mapping(address => uint256) private dividendSeen;
-    mapping(address => uint256) private dividendOwed;
-
     // issuance state: what holders have approved and is not offered in the pool yet
     uint256 public issuanceApproved;
     uint256 public issuanceExpiry;   // approvals lapse at this time (a quarter of a year after the vote)
@@ -134,7 +130,7 @@ contract SubFund {
     uint256[] public issuePositions; // the pool positions holding new tokens on offer
 
     uint256 public issueProposalId;
-    uint256 public issueProposed;   // amount asked for in the running vote: tokens, or mUSDC for buyback and dividend
+    uint256 public issueProposed;   // tokens asked for in the running vote
     uint8 public issueKind;         // what the running or last vote is about
     uint256 public issueDeadline;
     uint256 public issueYes;
@@ -161,6 +157,7 @@ contract SubFund {
     event IssueOffered(uint256 indexed position, uint256 tokens);
     event IssueHarvested(uint256 indexed position, uint256 usdc, uint256 unsoldBurned);
     event FeesCollected(uint256 usdc, uint256 tokensBurned);
+    event LiquidityToppedUp(uint256 usdc, uint256 liquidityValue, uint256 target);
     event CapitalDeployed(address indexed to, uint256 amount, string memo);
     event DeploymentQueued(uint256 indexed id, address indexed to, uint256 amount, uint256 readyAt, string memo);
     event DeploymentVetoed(uint256 indexed id, address indexed holder, uint256 tokens);
@@ -169,13 +166,10 @@ contract SubFund {
     event InvestmentsMarked(uint256 oldValue, uint256 newValue, string memo);
     event NAVUpdated(uint256 navPerToken, uint256 marketPrice, uint256 timestamp);
     event ManagementFeeMinted(uint256 tranche, uint256 tokens);
-    event BuybackExecuted(address indexed caller, uint256 usdcSpent, uint256 tokensBurned, uint256 priceAfter);
     event IssuanceProposed(uint256 indexed id, uint256 tokens, uint256 deadline);
     event Proposed(uint256 indexed id, uint8 kind, uint256 amount, uint256 deadline);
     event Approved(uint256 indexed id, uint8 kind, uint256 amount);
-    event SurplusAdded(uint256 usdc, uint256 surplus);
-    event DividendPaid(uint256 usdc, uint256 perTokenE18);
-    event DividendClaimed(address indexed holder, uint256 usdc);
+    event LiquidityAdded(uint256 usdc, uint256 liquidityValue, uint256 cap);
     event IssuanceVoted(uint256 indexed id, address indexed voter, uint256 tokens);
     event IssuanceApproved(uint256 indexed id, uint256 tokens, uint256 approvedNow);
     event GPKeyProposed(address indexed current, address indexed next);
@@ -251,7 +245,7 @@ contract SubFund {
         uint256 coreT = (liqTokens * SEED_CORE_BPS) / 10_000;
         usdc.approve(address(pool), liqUSDC);
         token.approve(address(pool), liqTokens);
-        pool.seed(coreU, coreT, SEED_LOW, SEED_HIGH);
+        pool.track(pool.seed(coreU, coreT, SEED_LOW, SEED_HIGH));
         pool.seed(liqUSDC - coreU, liqTokens - coreT, WIDE_LOW, WIDE_HIGH);
         _burnSpare();
 
@@ -332,7 +326,7 @@ contract SubFund {
         _limitMark(investedValue, newValue);
         emit InvestmentsMarked(investedValue, newValue, memo);
         investedValue = newValue;
-        _emitNAV();
+        _recenter();
     }
 
     /// @notice Exit or income comes back into the vault. The GP states the
@@ -344,7 +338,7 @@ contract SubFund {
         require(usdc.transferFrom(msg.sender, address(this), amount), "Fund: payment failed");
         investedValue = newInvestedValue;
         emit ProceedsReturned(msg.sender, amount, newInvestedValue);
-        _emitNAV();
+        _recenter();
     }
 
     /// @notice Cash held directly by the fund.
@@ -357,17 +351,15 @@ contract SubFund {
         (cash, tokens) = pool.holdings();
     }
 
-    /// @notice Vault cash the GP can invest: without the surplus pot and without
-    ///         dividends that are declared and not collected yet.
+    /// @notice Vault cash the GP can use: for an investment or for more liquidity in the pool.
     function freeCash() public view returns (uint256) {
-        return vaultCash() - surplus - dividendsUnclaimed;
+        return vaultCash();
     }
 
-    /// @notice Net assets = vault cash (surplus included, declared dividends not)
-    ///         + the fund's mUSDC in the pool + reported investments.
+    /// @notice Net assets = vault cash + the fund's mUSDC in the pool + reported investments.
     function netAssets() public view returns (uint256) {
         (, uint256 poolCash) = ownedLiquidity();
-        return vaultCash() - dividendsUnclaimed + poolCash + investedValue;
+        return vaultCash() + poolCash + investedValue;
     }
 
     /// @notice Tokens held by investors and the GP. The fund's own tokens in the
@@ -423,89 +415,45 @@ contract SubFund {
     }
 
     // ==================================================================
-    // 4. Surplus pot: buyback and dividend, both proposed by the GP and
-    //    approved by holders
+    // 4. Pool fees and the fund's liquidity
     // ==================================================================
 
-    /// @notice Anyone can collect the fees the fund's positions have earned. The mUSDC
-    ///         goes into the surplus pot; fees earned in tokens are burned.
+    /// @notice Anyone can collect the fees the fund's positions have earned. The mUSDC first
+    ///         tops the fund's liquidity up to LIQUIDITY_TARGET_BPS of net assets (as a bid at or
+    ///         below min(market, NAV)); the rest stays in the fund as cash and raises NAV. Fees
+    ///         earned in tokens are burned.
     function collectFees() external returns (uint256 usdcFees, uint256 tokensBurned) {
         require(saleClosed, "Fund: sale open");
         (usdcFees, tokensBurned) = pool.collectFees();
-        surplus += usdcFees;
+        uint256 nav = navPerToken();
+        uint256 have = pool.liquidityValue(nav);
+        uint256 target = (netAssets() * LIQUIDITY_TARGET_BPS) / 10_000;
+        uint256 topUp = target > have ? target - have : 0;
+        if (topUp > usdcFees) topUp = usdcFees;
+        if (topUp > 0) {
+            usdc.approve(address(pool), topUp);
+            pool.support(topUp, nav);
+            emit LiquidityToppedUp(topUp, have, target);
+        }
         _burnSpare();
         emit FeesCollected(usdcFees, tokensBurned);
-        emit SurplusAdded(usdcFees, surplus);
+        _emitNAV();
     }
 
-    /// @notice The GP buys tokens in the pool with surplus money and burns them, up to
-    ///         what holders approved. Only while the market is below NAV, and at most
-    ///         NAV per token on average, so a buyback never lowers NAV per token.
-    function buyback(uint256 usdcAmount) external onlyGP {
-        require(usdcAmount > 0 && usdcAmount <= buybackApproved && usdcAmount <= surplus, "Fund: above approved surplus");
+    /// @notice The GP puts fund cash into the pool as more liquidity: a movable bid at or
+    ///         below min(market, NAV), so the fund only buys at or below NAV with it. Capped:
+    ///         the fund's liquidity stays at or below LIQUIDITY_CAP_BPS of net assets. The other
+    ///         use of cash is an investment (deployCapital, with the holders' veto).
+    function addLiquidity(uint256 amount) external onlyGP {
+        require(saleClosed && amount > 0 && amount <= freeCash(), "Fund: bad amount");
         uint256 nav = navPerToken();
-        require(marketPrice() < nav, "Fund: market not below NAV");
-        buybackApproved -= usdcAmount;
-        surplus -= usdcAmount;
-        usdc.approve(address(pool), usdcAmount);
-        uint256 bought = pool.buyback(usdcAmount, (usdcAmount * ONE) / nav);
-        token.burn(bought);
-        emit BuybackExecuted(msg.sender, usdcAmount, bought, marketPrice());
+        uint256 have = pool.liquidityValue(nav);
+        uint256 cap = (netAssets() * LIQUIDITY_CAP_BPS) / 10_000;
+        require(have + amount <= cap, "Fund: above liquidity cap");
+        usdc.approve(address(pool), amount);
+        pool.support(amount, nav);
+        emit LiquidityAdded(amount, have, cap);
         _emitNAV();
-    }
-
-    /// @notice The GP pays an approved dividend out of the surplus: mUSDC per token
-    ///         to every token in a wallet at this moment. Tokens in the pool (the fund's
-    ///         and other liquidity providers'), tokens locked in a vote and unvested fee
-    ///         tokens get nothing, so holders should take their tokens back first.
-    function payDividend(uint256 usdcAmount) external onlyGP {
-        require(usdcAmount > 0 && usdcAmount <= dividendApproved && usdcAmount <= surplus, "Fund: above approved surplus");
-        uint256 entitled = token.totalSupply() - token.balanceOf(address(pool.manager())) - token.balanceOf(address(this))
-            - token.balanceOf(address(vesting)) - token.balanceOf(address(pool));
-        require(entitled > 0, "Fund: no entitled tokens");
-        uint256 per = (usdcAmount * 1e18) / entitled;
-        uint256 paid = (per * entitled) / 1e18;
-        dividendPerToken += per;
-        dividendApproved -= usdcAmount;
-        surplus -= paid;
-        dividendsUnclaimed += paid;
-        emit DividendPaid(paid, per);
-        _emitNAV();
-    }
-
-    function _entitled(address who) private view returns (bool) {
-        return who != address(0) && who != address(pool.manager()) && who != address(pool) && who != address(this) && who != address(vesting);
-    }
-
-    function _accrue(address who) private {
-        if (_entitled(who)) dividendOwed[who] += (token.balanceOf(who) * (dividendPerToken - dividendSeen[who])) / 1e18;
-        dividendSeen[who] = dividendPerToken;
-    }
-
-    /// @notice Called by the token before a balance changes, so that dividends
-    ///         stay with whoever held the tokens when they were paid.
-    function settle(address from, address to) external {
-        require(msg.sender == address(token), "Fund: only the token");
-        _accrue(from);
-        _accrue(to);
-    }
-
-    /// @notice Dividends a holder can collect.
-    function dividendOf(address who) public view returns (uint256) {
-        if (!_entitled(who)) return dividendOwed[who];
-        return dividendOwed[who] + (token.balanceOf(who) * (dividendPerToken - dividendSeen[who])) / 1e18;
-    }
-
-    /// @notice Sends a holder's dividends to that holder. Anyone can trigger it,
-    ///         so contracts that hold tokens (vaults, trading accounts) get theirs too.
-    function claimDividend(address who) external returns (uint256 amount) {
-        _accrue(who);
-        amount = dividendOwed[who];
-        require(amount > 0, "Fund: nothing to collect");
-        dividendOwed[who] = 0;
-        dividendsUnclaimed -= amount;
-        require(usdc.transfer(who, amount), "Fund: payment failed");
-        emit DividendClaimed(who, amount);
     }
 
     // ==================================================================
@@ -524,15 +472,6 @@ contract SubFund {
         require(tokenAmount * 10_000 <= eligibleSupply() * MAX_ISSUE_BPS, "Fund: above 10% of eligible supply");
         _propose(KIND_ISSUANCE, tokenAmount);
         emit IssuanceProposed(issueProposalId, tokenAmount, issueDeadline);
-    }
-
-    /// @notice The GP asks holders to release mUSDC from the surplus pot for a
-    ///         buyback (KIND_BUYBACK) or a dividend (KIND_DIVIDEND). Same vote as
-    ///         for new tokens; one vote at a time.
-    function proposeSurplusUse(uint8 kind, uint256 usdcAmount) external onlyGP {
-        require(kind == KIND_BUYBACK || kind == KIND_DIVIDEND, "Fund: unknown kind");
-        require(usdcAmount + buybackApproved + dividendApproved <= surplus, "Fund: above the surplus");
-        _propose(kind, usdcAmount);
     }
 
     function _propose(uint8 kind, uint256 amount) private {
@@ -567,15 +506,9 @@ contract SubFund {
         uint256 amount = issueProposed;
         issueProposed = 0;
         emit Approved(issueProposalId, issueKind, amount);
-        if (issueKind == KIND_BUYBACK) {
-            buybackApproved += amount;
-        } else if (issueKind == KIND_DIVIDEND) {
-            dividendApproved += amount;
-        } else {
-            issuanceApproved += amount;
-            issuanceExpiry = block.timestamp + YEAR / 4;
-            emit IssuanceApproved(issueProposalId, amount, issuanceApproved);
-        }
+        issuanceApproved += amount;
+        issuanceExpiry = block.timestamp + YEAR / 4;
+        emit IssuanceApproved(issueProposalId, amount, issuanceApproved);
     }
 
     /// @notice Get locked voting tokens back once the vote is over.
@@ -602,7 +535,7 @@ contract SubFund {
     ///         that starts just above the pool's price. They are sold only as buyers lift
     ///         the price through it, so never below the market of this moment. Only while
     ///         the market is at or above NAV per token: new tokens below NAV would hand
-    ///         existing holders' value to the buyers (the mirror image of the buyback rule).
+    ///         existing holders' value to the buyers.
     function offerNewTokens(uint256 tokenAmount) external onlyGP returns (uint256 position) {
         require(tokenAmount > 0 && tokenAmount <= issuable(), "Fund: above what may be issued now");
         require(marketPrice() >= navPerToken(), "Fund: market below NAV");
@@ -638,7 +571,7 @@ contract SubFund {
     }
 
     // ==================================================================
-    // 6. Governance: holders vote on issuance and the surplus. The GP is
+    // 6. Governance: holders vote on issuance. The GP is
     //    the fund's manager for good; holders cannot replace him. He can
     //    move his role to a new wallet of his own (lost or compromised key).
     // ==================================================================
@@ -692,6 +625,16 @@ contract SubFund {
         }
         markUsed += newValue > expected ? newValue - expected : expected - newValue;
         require(markUsed * 10_000 <= markBase * MAX_MARK_BPS, "Fund: mark above 20% per period");
+    }
+
+    /// @dev After a revaluation: move the fund's core liquidity to the new NAV in the same
+    ///      transaction, before anyone can trade on the new number.
+    function _recenter() private {
+        if (saleClosed) {
+            pool.recenter(navPerToken());
+            _burnSpare();
+        }
+        _emitNAV();
     }
 
     function _emitNAV() private {

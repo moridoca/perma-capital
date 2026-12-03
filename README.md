@@ -81,7 +81,7 @@ selector, five sections, and a tab bar on phones.
 |---|---|
 | Trade | The trading terminal of the selected fund: pool price and NAV, candles from on-chain trades, the pool's depth (read by quoting the pool at several sizes), the trade tape, market and limit orders with a live quote, your liquidity positions, balances, trade history, treasury. While a fund is still in its primary sale, the order column holds the sale and the chart shows its progress |
 | Funds | Every sub-fund under the umbrella. For the selected one: balance sheet, the rules the code enforces with their status right now, and what only the manager can do |
-| Reports | A fund report: statement of net assets, capital account since launch (dividends included), surplus pot, the fund in its pool, investments and valuations, manager fee, your position, event log, contract addresses, all from chain data. Plus **portfolio companies**: P&L, balance sheet, valuation per company from the GP's off-chain report file, checked against the hash recorded in `ReportRegistry` and reconciled with the on-chain invested value (`docs/reports/README.md`) |
+| Reports | A fund report: statement of net assets, capital account since launch, pool fees and fund cash, the fund in its pool, investments and valuations, manager fee, your position, event log, contract addresses, all from chain data. Plus **portfolio companies**: P&L, balance sheet, valuation per company from the GP's off-chain report file, checked against the hash recorded in `ReportRegistry` and reconciled with the on-chain invested value (`docs/reports/README.md`) |
 | Portfolio | The connected wallet: account value, holdings across all funds at market and at NAV, test mUSDC |
 | Govern | Votes to replace a manager, the valuations the GP has reported, the manager of each fund |
 
@@ -133,8 +133,8 @@ What the page does not pretend:
   with the hash check and a reconciliation against the on-chain invested value.
 - **Valuations cannot be disputed** in this version, and holders cannot replace the GP. A
   valuation moves no price. What it does decide: new tokens can only be offered while the
-  pool is at or above NAV, and a buyback only runs while the pool is below NAV and pays at
-  most NAV per token on average.
+  pool is at or above NAV, and the fund's own liquidity moves with it: it never sells below
+  NAV nor buys above it. There is no pot, no dividend and no buyback.
 
 The page suggests a tip of 0.05 gwei to the wallet. Sepolia's base fee is close to zero, so
 the tip is the whole price, and MetaMask's default of 1.5 gwei costs 30 times as much.
@@ -153,12 +153,11 @@ Numbers from `scripts/perma/demo.ts` (Remix VM), run on Hardhat on 3 Dec 2026:
 | Buy | Carol pays 100,000 mUSDC and gets 96,954.72 pBUY, exactly the quote; pool $1.0574, NAV $1.0003 (the fund sold its own tokens above $1) |
 | Liquidity | Carol adds 200,000 mUSDC between $0.85 and $0.98; nobody else can remove it |
 | Sell-off | Bob sells down to $0.90 at most: 414,497.98 pBUY for 398,698.78 mUSDC, the rest stays with him. Pool $0.90, NAV $1.001, discount 10.1%: nothing defends the price |
-| Fees | Anyone collects the fees of the fund's ranges: 300 mUSDC into the surplus pot |
-| Buyback | After a holder vote, a third of the pot buys in the pool below NAV and burns the tokens |
-| Dividend | After a second vote, a third of the pot goes to the tokens in wallets |
+| Fees | Anyone collects the fees of the fund's ranges: its liquidity is below the target of 10% of net assets, so all fees go back in as a bid |
 | New tokens | Holders approve 500,000; offering is refused while the pool is below NAV. Carol buys up to NAV +1%, the GP offers 100,000 in a 6% range above the price; bought through and collected: the mUSDC goes into the vault, NAV $1.0006 |
-| Revaluation | Portfolio 6.0M → 7.5M: NAV $1.1559, the pool stays at $1.0555, a discount of 8.7% until buyers act |
-| Fee, key, exit | 2% fee tranches into vesting; the GP moves his role to a new wallet; exit proceeds of 9.0M stay in the fund: NAV $1.2615 |
+| Fund cash | After the buyers came back the fees are collected again; the GP puts 100,000 mUSDC of fund cash into the pool as a bid at or below min(pool, NAV) (capped at 20% of net assets). Net assets unchanged |
+| Revaluation | Portfolio 6.0M → 7.5M: NAV $1.156, the pool stays at $1.0555, a discount of 8.7% until buyers act. In the same transaction the fund's core liquidity moves: 268,098 pBUY offered only from $1.1618 (above NAV), 447,951 mUSDC bidding only up to $1.0555 (the market) |
+| Fee, key, exit | 2% fee tranches into vesting; the GP moves his role to a new wallet; exit proceeds of 9.0M stay in the fund: NAV $1.2616 |
 
 The wallet that deploys the contracts is the GP of all sub-funds. The GP cannot vote on his
 own proposals, so holder votes need a second wallet that holds tokens.
@@ -202,5 +201,5 @@ about 1,560 gas per byte of contract code.
 ## Known limits
 
 See `contracts/perma/README.md`. In short: the GP-reported investment value is a trust
-assumption, the pool can trade far from NAV in either direction, a buyback can be front-run, there is no whitelist and no
+assumption, the pool can trade far from NAV in either direction, a valuation can be seen coming, there is no whitelist and no
 identity check, and nothing has been audited.
