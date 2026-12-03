@@ -1,0 +1,124 @@
+{
+  "schema": "perma-report/1",
+  "example": true,
+  "note": "Example data for the Arbitrum Sepolia demo. Companies are fictional; figures are illustrative and internally consistent, not real.",
+  "fund": "pAGR",
+  "period": "2026-Q4",
+  "asOf": "2026-12-31",
+  "currency": "mUSDC",
+  "preparedBy": "GP",
+  "audited": false,
+  "portfolioValue": 424500,
+  "companies": [
+    {
+      "name": "Finca Las Encinas",
+      "sector": "Regenerative olive and almond orchard",
+      "country": "ES",
+      "acquired": "2026-07",
+      "ownershipPct": 100,
+      "cost": 260000,
+      "fairValue": 252000,
+      "valuationMethod": "Appraisal less 3% for a dry year; trees and water rights unchanged",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 165000,
+        "ebitda": 46000,
+        "ebit": 30000,
+        "netIncome": 21000
+      },
+      "balanceSheet": {
+        "totalAssets": 290000,
+        "netDebt": 0,
+        "equity": 286000,
+        "cash": 22000
+      },
+      "kpis": {
+        "employees": 3,
+        "hectares": 42,
+        "oliveHarvestT": 61,
+        "ebitdaMarginPct": 27.9,
+        "netDebtToEbitda": 0.0
+      }
+    },
+    {
+      "name": "Hochland Weiderind",
+      "sector": "Pasture-raised beef, holistic grazing",
+      "country": "DE",
+      "acquired": "2026-09",
+      "ownershipPct": 49,
+      "cost": 90000,
+      "fairValue": 97500,
+      "valuationMethod": "EV/EBITDA 6.0x on 44k, less net debt 65k (equity 199k x 49%)",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 335000,
+        "ebitda": 44000,
+        "ebit": 29000,
+        "netIncome": 20000
+      },
+      "balanceSheet": {
+        "totalAssets": 340000,
+        "netDebt": 65000,
+        "equity": 168000,
+        "cash": 18000
+      },
+      "kpis": {
+        "employees": 4,
+        "hectares": 120,
+        "cattle": 185,
+        "ebitdaMarginPct": 13.1,
+        "netDebtToEbitda": 1.48
+      }
+    },
+    {
+      "name": "Omaruru Rangeland Restoration",
+      "sector": "Savanna restoration and carbon credits",
+      "country": "NA",
+      "acquired": "2026-11",
+      "ownershipPct": 51,
+      "cost": 75000,
+      "fairValue": 75000,
+      "valuationMethod": "At cost (acquired November 2026)",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 20000,
+        "ebitda": -35000,
+        "ebit": -42000,
+        "netIncome": -44000
+      },
+      "balanceSheet": {
+        "totalAssets": 190000,
+        "netDebt": 0,
+        "equity": 147000,
+        "cash": 60000
+      },
+      "kpis": {
+        "employees": 6,
+        "hectares": 6500,
+        "ebitdaMarginPct": -175.0
+      }
+    }
+  ],
+  "fundLevel": {
+    "commentary": "First harvest at Finca Las Encinas, Hochland's second farm shop opened, and a majority stake in a savanna restoration project in Namibia.",
+    "highlights": [
+      "Finca Las Encinas: 61 t of olives in the first harvest, revenue +18% LTM",
+      "Hochland Weiderind revalued to 6.0x EBITDA after the second farm shop",
+      "New: 51% of Omaruru Rangeland Restoration, 6,500 ha, carbon credits in verification"
+    ],
+    "outlook": "Q1 2027: first verification of Omaruru's soil-carbon baseline; cover crops and hedgerows at the finca; Hochland targets 200 head of cattle.",
+    "risks": [
+      "Carbon credit prices and verification are uncertain",
+      "Finca: a second dry year would cut the 2027 harvest",
+      "Valuations are unaudited GP estimates"
+    ],
+    "pipeline": [
+      "Agroforestry farm in the Alentejo (price talks resumed)",
+      "Precision irrigation sensors (co-investment with pGRO)",
+      "Small dairy with its own cheese-making in the Vogelsberg"
+    ]
+  }
+}

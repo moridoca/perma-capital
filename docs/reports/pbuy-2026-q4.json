@@ -1,0 +1,92 @@
+{
+  "schema": "perma-report/1",
+  "example": true,
+  "note": "Example data for the Arbitrum Sepolia demo. Companies are fictional; figures are illustrative and internally consistent, not real.",
+  "fund": "pBUY",
+  "period": "2026-Q4",
+  "asOf": "2026-12-31",
+  "currency": "mUSDC",
+  "preparedBy": "GP",
+  "audited": false,
+  "portfolioValue": 463200,
+  "companies": [
+    {
+      "name": "Nordwerk Logistik GmbH",
+      "sector": "Contract logistics",
+      "country": "DE",
+      "acquired": "2026-07",
+      "ownershipPct": 60,
+      "cost": 220000,
+      "fairValue": 283200,
+      "valuationMethod": "EV/EBITDA 6.0x on LTM EBITDA 132k, less net debt 320k (equity 472k x 60%)",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 1520000,
+        "ebitda": 132000,
+        "ebit": 96000,
+        "netIncome": 61000
+      },
+      "balanceSheet": {
+        "totalAssets": 1080000,
+        "netDebt": 320000,
+        "equity": 428000,
+        "cash": 72000
+      },
+      "kpis": {
+        "employees": 15,
+        "warehouseM2": 6200,
+        "ebitdaMarginPct": 8.7,
+        "netDebtToEbitda": 2.42
+      }
+    },
+    {
+      "name": "Hessen Dental Labs",
+      "sector": "Dental laboratory",
+      "country": "DE",
+      "acquired": "2026-11",
+      "ownershipPct": 75,
+      "cost": 180000,
+      "fairValue": 180000,
+      "valuationMethod": "At cost (acquired this quarter); 4.8x EBITDA at entry",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 1100000,
+        "ebitda": 62000,
+        "ebit": 41000,
+        "netIncome": 24000
+      },
+      "balanceSheet": {
+        "totalAssets": 520000,
+        "netDebt": 60000,
+        "equity": 150000,
+        "cash": 40000
+      },
+      "kpis": {
+        "employees": 16,
+        "ebitdaMarginPct": 5.6,
+        "netDebtToEbitda": 0.97
+      }
+    }
+  ],
+  "fundLevel": {
+    "commentary": "Nordwerk grew EBITDA 6% on the quarter and paid down 30k of debt. Kurhaus was sold back to its management team; the proceeds went into Hessen Dental Labs.",
+    "highlights": [
+      "Acquired 75% of Hessen Dental Labs at 4.8x EBITDA",
+      "Sold Kurhaus Facility Services to management for 55k (cost 50k, 1.1x in four months)",
+      "Nordwerk LTM EBITDA +6% to 132k; net debt down to 320k"
+    ],
+    "outlook": "Q1 2027: digital order intake at Hessen Dental Labs to lift its 5.6% margin; Nordwerk to renew its largest customer contract (expires March).",
+    "risks": [
+      "Nordwerk: top-customer contract renewal in March 2027",
+      "Hessen Dental Labs: thin margin, depends on two dentists' groups",
+      "Valuations are unaudited GP estimates"
+    ],
+    "pipeline": [
+      "HVAC installer near Fulda, EBITDA about 90k (LOI being negotiated)",
+      "Add-on for Hessen Dental Labs: single-site lab in Giessen",
+      "Regional bakery chain with 6 shops (passed: too capital-intensive)"
+    ]
+  }
+}
