@@ -2,6 +2,7 @@
 pragma solidity ^0.8.20;
 
 import "./ERC20.sol";
+import {VaultUniswap} from "./VaultUniswap.sol";
 
 interface IUmbrellaForVault {
     function usdc() external view returns (address);
@@ -15,20 +16,6 @@ interface ISubFundForVault {
     function marketPrice() external view returns (uint256);
     function dividendOf(address who) external view returns (uint256);
     function claimDividend(address who) external returns (uint256);
-}
-
-/// @dev The sub-fund's FundPool: its entry into the Uniswap v4 pool.
-interface IPoolForVault {
-    function swap(bool buying, uint256 amountIn, uint256 minOut, uint256 limitPrice, address to)
-        external
-        returns (uint256 amountOut, uint256 amountUsed);
-    function provide(uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh) external returns (uint256 pos);
-    function collect(uint256 pos) external returns (uint256 usdcOut, uint256 tokensOut);
-    function remove(uint256 pos, uint128 liquidity) external returns (uint256 usdcOut, uint256 tokensOut);
-    function positionInfo(uint256 pos)
-        external
-        view
-        returns (uint256 priceLow, uint256 priceHigh, uint128 liquidity, uint256 usdcAmt, uint256 tokenAmt, address owner, bool isIssue);
 }
 
 /// @notice What a vault's creator chooses at creation, like a Uniswap v4 pool's PoolKey (fee, tick
@@ -66,6 +53,11 @@ interface IVaultHooks {
     function afterAddLiquidity(address sender, uint256 fundIndex, uint256 pos, uint256 usdcIn, uint256 tokensIn) external;
     function beforeRemoveLiquidity(address sender, uint256 rangeIndex, uint128 liquidity) external;
     function afterRemoveLiquidity(address sender, uint256 rangeIndex, uint256 usdcOut, uint256 tokensOut) external;
+}
+
+/// @dev Where a vault finds Uniswap's v4 periphery: its factory.
+interface IVaultFactoryUniswap {
+    function uniswap() external view returns (address positionManager, address universalRouter, address permit2);
 }
 
 interface IERC20ForVault {
@@ -141,6 +133,10 @@ contract Vault is ERC20 {
     address public leader;
     uint256 public LOCK;
     string public description;
+    /// @notice Uniswap's PositionManager (holds the vault's positions as NFTs), Universal Router and Permit2.
+    address public posm;
+    address public router;
+    address public permit2;
     VaultConfig private cfg;
     /// @notice The calls the hook contract asked for (HOOK_* bits), read once at creation.
     uint16 public hookFlags;
@@ -172,6 +168,7 @@ contract Vault is ERC20 {
     event Closed();
     event RangeAdded(uint256 indexed fundIndex, uint256 pos, uint256 priceLow, uint256 priceHigh, uint256 usdc, uint256 tokens);
     event RangeRemoved(uint256 indexed fundIndex, uint256 pos, uint256 usdc, uint256 tokens);
+    event RangeIncreased(uint256 indexed fundIndex, uint256 pos, uint256 usdc, uint256 tokens);
     event FeesCollected(uint256 indexed fundIndex, uint256 pos, uint256 usdc, uint256 tokens);
     event AgentSet(address indexed agent, bool allowed);
     event AllowedSet(address indexed who, bool allowed);
@@ -205,6 +202,7 @@ contract Vault is ERC20 {
         // The factory checks the configuration against the LIMIT_* bounds before this call.
         require(factory == address(0), "Vault: already initialized");
         factory = msg.sender;
+        (posm, router, permit2) = IVaultFactoryUniswap(msg.sender).uniswap();
         name = name_;
         symbol = "VLT";
         description = description_;
@@ -251,7 +249,7 @@ contract Vault is ERC20 {
         c = usdc.balanceOf(address(this));
         for (uint256 k = 0; k < funds.length; k++) c += _fund(funds[k]).dividendOf(address(this));
         for (uint256 k = 0; k < ranges.length; k++) {
-            (, , , uint256 u, , , ) = _pool(ranges[k].fund).positionInfo(ranges[k].pos);
+            (, , , uint256 u, ) = VaultUniswap.position(_fp(ranges[k].fund), posm, ranges[k].pos);
             c += u;
         }
     }
@@ -264,7 +262,7 @@ contract Vault is ERC20 {
             if (f.dividendOf(address(this)) > 0) f.claimDividend(address(this));
         }
         for (uint256 k = 0; k < ranges.length; k++) {
-            (uint256 u, uint256 t) = _pool(ranges[k].fund).collect(ranges[k].pos);
+            (uint256 u, uint256 t) = VaultUniswap.decrease(_fp(ranges[k].fund), posm, ranges[k].pos, 0, false);
             if (u > 0 || t > 0) emit FeesCollected(ranges[k].fund, ranges[k].pos, u, t);
         }
     }
@@ -274,7 +272,7 @@ contract Vault is ERC20 {
         t = _token(fundIndex).balanceOf(address(this));
         for (uint256 k = 0; k < ranges.length; k++) {
             if (ranges[k].fund != fundIndex) continue;
-            (, , , , uint256 a, , ) = _pool(fundIndex).positionInfo(ranges[k].pos);
+            (, , , , uint256 a) = VaultUniswap.position(_fp(fundIndex), posm, ranges[k].pos);
             t += a;
         }
     }
@@ -413,11 +411,11 @@ contract Vault is ERC20 {
         usdcOut = (usdc.balanceOf(address(this)) * burned) / supply;
         for (uint256 k = 0; k < n; k++) owed[k] = (_token(funds[k]).balanceOf(address(this)) * burned) / supply;
         for (uint256 r = 0; r < ranges.length; r++) {
-            IPoolForVault p = _pool(ranges[r].fund);
-            (, , uint128 liq, , , , ) = p.positionInfo(ranges[r].pos);
+            address fp = _fp(ranges[r].fund);
+            (, , uint128 liq, , ) = VaultUniswap.position(fp, posm, ranges[r].pos);
             uint128 part = uint128((uint256(liq) * burned) / supply);
             if (part == 0) continue;
-            (uint256 u, uint256 t) = p.remove(ranges[r].pos, part);
+            (uint256 u, uint256 t) = VaultUniswap.decrease(fp, posm, ranges[r].pos, part, false);
             usdcOut += u;
             for (uint256 k = 0; k < n; k++) if (funds[k] == ranges[r].fund) owed[k] += t;
         }
@@ -429,20 +427,25 @@ contract Vault is ERC20 {
         // Sell the positions' part in the pool; what is not taken goes out as tokens.
         for (uint256 k = 0; k < n; k++) {
             if (owed[k] == 0) continue;
-            IERC20ForVault t = _token(funds[k]);
-            address p = _fund(funds[k]).pool();
-            uint256 sold = 0;
-            t.approve(p, owed[k]);
-            try IPoolForVault(p).swap(false, owed[k], 0, _floor(funds[k]), address(this)) returns (uint256 got, uint256 used) {
+            // Sold through Uniswap's router in one go; if that would take the price below the vault's
+            // band, the sale is undone and the tokens go out as they are.
+            try this.sellOwed(funds[k], owed[k]) returns (uint256 got) {
                 usdcOut += got;
-                sold = used;
-            } catch {}
-            t.approve(p, 0);
-            if (owed[k] > sold) require(t.transfer(msg.sender, owed[k] - sold), "Vault: token transfer failed");
+            } catch {
+                require(_token(funds[k]).transfer(msg.sender, owed[k]), "Vault: token transfer failed");
+            }
         }
         require(usdcOut >= minUsdcOut, "Vault: less mUSDC than asked for");
         if (usdcOut > 0) require(usdc.transfer(msg.sender, usdcOut), "Vault: usdc transfer failed");
         if (_hook(HOOK_AFTER_REDEEM)) try IVaultHooks(cfg.hooks).afterRedeem{gas: 200_000}(msg.sender, shareAmount, usdcOut) {} catch {}
+    }
+
+    /// @dev Part of a withdrawal: the vault sells a depositor's share of its tokens. Only the vault calls it.
+    function sellOwed(uint256 fundIndex, uint256 amount) external returns (uint256 got) {
+        require(msg.sender == address(this), "Vault: only the vault");
+        address fp = _fp(fundIndex);
+        (got, ) = VaultUniswap.swap(fp, router, permit2, false, amount, 0);
+        require(VaultUniswap.price(fp) >= _floor(fundIndex), "Vault: price beyond band");
     }
 
     /// @notice With an allowlist: the leader allows addresses to deposit and hold shares, or takes that back.
@@ -488,8 +491,9 @@ contract Vault is ERC20 {
         funds.push(fundIndex);
     }
 
-    /// @notice Buy tokens of one sub-fund in its pool. The trade stops at `limitPrice`
-    ///         (0 = none) and in any case at NAV +5%; unspent mUSDC stays in the vault.
+    /// @notice Buy tokens of one sub-fund through Uniswap's Universal Router. Uniswap's swaps have no
+    ///         price limit, so the whole trade is undone if it leaves the pool's price above `limitPrice`
+    ///         (0 = none) or above the vault's band (NAV + maxPremiumBps). `minTokenOut` as on Uniswap.
     function buy(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256 limitPrice)
         external
         onlyTrader
@@ -498,18 +502,16 @@ contract Vault is ERC20 {
     {
         _track(fundIndex);
         if (_hook(HOOK_BEFORE_TRADE)) IVaultHooks(cfg.hooks).beforeTrade(msg.sender, fundIndex, true, usdcIn, limitPrice);
-        address p = _fund(fundIndex).pool();
-        uint256 cap = _cap(fundIndex);
-        uint256 lim = limitPrice == 0 || limitPrice > cap ? cap : limitPrice;
-        usdc.approve(p, usdcIn);
-        (tokenOut, spent) = IPoolForVault(p).swap(true, usdcIn, minTokenOut, lim, address(this));
-        usdc.approve(p, 0);
+        address fp = _fp(fundIndex);
+        (tokenOut, spent) = VaultUniswap.swap(fp, router, permit2, true, usdcIn, minTokenOut);
+        uint256 px = VaultUniswap.price(fp);
+        require(px <= _cap(fundIndex) && (limitPrice == 0 || px <= limitPrice), "Vault: price beyond limit");
         emit Traded(fundIndex, true, tokenOut, spent);
         if (_hook(HOOK_AFTER_TRADE)) IVaultHooks(cfg.hooks).afterTrade(msg.sender, fundIndex, true, tokenOut, spent);
     }
 
-    /// @notice Sell tokens of one sub-fund in its pool. The trade stops at `limitPrice`
-    ///         (0 = none) and in any case at NAV -55%; unsold tokens stay in the vault.
+    /// @notice Sell tokens of one sub-fund through Uniswap's Universal Router; undone if it leaves the
+    ///         pool's price below `limitPrice` (0 = none) or below the vault's band (NAV - maxDiscountBps).
     function sell(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256 limitPrice)
         external
         onlyTrader
@@ -518,13 +520,10 @@ contract Vault is ERC20 {
     {
         _track(fundIndex);
         if (_hook(HOOK_BEFORE_TRADE)) IVaultHooks(cfg.hooks).beforeTrade(msg.sender, fundIndex, false, tokenIn, limitPrice);
-        address p = _fund(fundIndex).pool();
-        IERC20ForVault t = _token(fundIndex);
-        uint256 floor = _floor(fundIndex);
-        uint256 lim = limitPrice < floor ? floor : limitPrice;
-        t.approve(p, tokenIn);
-        (usdcOut, sold) = IPoolForVault(p).swap(false, tokenIn, minUSDCOut, lim, address(this));
-        t.approve(p, 0);
+        address fp = _fp(fundIndex);
+        (usdcOut, sold) = VaultUniswap.swap(fp, router, permit2, false, tokenIn, minUSDCOut);
+        uint256 px = VaultUniswap.price(fp);
+        require(px >= _floor(fundIndex) && px >= limitPrice, "Vault: price beyond limit");
         emit Traded(fundIndex, false, sold, usdcOut);
         if (_hook(HOOK_AFTER_TRADE)) IVaultHooks(cfg.hooks).afterTrade(msg.sender, fundIndex, false, usdcOut, sold);
     }
@@ -533,12 +532,12 @@ contract Vault is ERC20 {
     // Liquidity: the leader provides ranges in the pools, like an LP manager
     // ------------------------------------------------------------------
 
-    function _pool(uint256 fundIndex) private view returns (IPoolForVault) {
-        return IPoolForVault(_fund(fundIndex).pool());
+    function _fp(uint256 fundIndex) private view returns (address) {
+        return _fund(fundIndex).pool();
     }
 
-    /// @notice Put vault mUSDC and/or tokens into a price range of a sub-fund's pool. The range
-    ///         earns the 0.30% fee on trades through it. A range below the price holds mUSDC and
+    /// @notice Put vault mUSDC and/or tokens into a price range of a sub-fund's Uniswap v4 pool, as a
+    ///         position NFT in Uniswap's PositionManager owned by the vault. It earns the pool's fee. A range below the price holds mUSDC and
     ///         buys as the price falls; above it holds tokens and sells as it rises. The whole
     ///         range must lie between NAV -55% and NAV +5%, the same bounds as the vault's trades:
     ///         a range can never buy above NAV +5% or sell below NAV -55%. What the range does not
@@ -553,18 +552,10 @@ contract Vault is ERC20 {
         require(ranges.length < cfg.maxRanges, "Vault: too many ranges");
         _track(fundIndex);
         if (_hook(HOOK_BEFORE_ADD_LIQUIDITY)) IVaultHooks(cfg.hooks).beforeAddLiquidity(msg.sender, fundIndex, usdcMax, tokensMax, priceLow, priceHigh);
-        IPoolForVault p = _pool(fundIndex);
-        IERC20ForVault t = _token(fundIndex);
-        uint256 u0 = usdc.balanceOf(address(this));
-        uint256 t0 = t.balanceOf(address(this));
-        usdc.approve(address(p), usdcMax);
-        t.approve(address(p), tokensMax);
-        pos = p.provide(usdcMax, tokensMax, priceLow, priceHigh);
-        usdc.approve(address(p), 0);
-        t.approve(address(p), 0);
+        uint256 uIn;
+        uint256 tIn;
+        (pos, uIn, tIn) = VaultUniswap.mint(_fp(fundIndex), posm, permit2, usdcMax, tokensMax, priceLow, priceHigh);
         ranges.push(Range(uint64(fundIndex), uint192(pos)));
-        uint256 uIn = u0 - usdc.balanceOf(address(this));
-        uint256 tIn = t0 - t.balanceOf(address(this));
         emit RangeAdded(fundIndex, pos, priceLow, priceHigh, uIn, tIn);
         if (_hook(HOOK_AFTER_ADD_LIQUIDITY)) IVaultHooks(cfg.hooks).afterAddLiquidity(msg.sender, fundIndex, pos, uIn, tIn);
     }
@@ -574,16 +565,26 @@ contract Vault is ERC20 {
     function removeLiquidity(uint256 rangeIndex, uint128 liquidity) external onlyTrader nonReentrant {
         Range memory r = ranges[rangeIndex];
         if (_hook(HOOK_BEFORE_REMOVE_LIQUIDITY)) IVaultHooks(cfg.hooks).beforeRemoveLiquidity(msg.sender, rangeIndex, liquidity);
-        IPoolForVault p = _pool(r.fund);
-        (, , uint128 liq, , , , ) = p.positionInfo(r.pos);
+        address fp = _fp(r.fund);
+        (, , uint128 liq, , ) = VaultUniswap.position(fp, posm, r.pos);
         if (liquidity > liq) liquidity = liq;
-        (uint256 u, uint256 t) = liquidity > 0 ? p.remove(r.pos, liquidity) : (0, 0);
+        // All of it: the position NFT is burned, as Uniswap's BURN_POSITION does.
+        (uint256 u, uint256 t) = VaultUniswap.decrease(fp, posm, r.pos, liquidity, liquidity == liq);
         emit RangeRemoved(r.fund, r.pos, u, t);
         if (liquidity == liq) {
             ranges[rangeIndex] = ranges[ranges.length - 1];
             ranges.pop();
         }
         if (_hook(HOOK_AFTER_REMOVE_LIQUIDITY)) IVaultHooks(cfg.hooks).afterRemoveLiquidity(msg.sender, rangeIndex, u, t);
+    }
+
+    /// @notice Add to one of the vault's positions on its own ticks (Uniswap's INCREASE_LIQUIDITY).
+    function increaseLiquidity(uint256 rangeIndex, uint256 usdcMax, uint256 tokensMax) external onlyTrader nonReentrant {
+        Range memory r = ranges[rangeIndex];
+        if (_hook(HOOK_BEFORE_ADD_LIQUIDITY)) IVaultHooks(cfg.hooks).beforeAddLiquidity(msg.sender, r.fund, usdcMax, tokensMax, 0, 0);
+        (uint256 u, uint256 t) = VaultUniswap.increase(_fp(r.fund), posm, permit2, r.pos, usdcMax, tokensMax);
+        emit RangeIncreased(r.fund, r.pos, u, t);
+        if (_hook(HOOK_AFTER_ADD_LIQUIDITY)) IVaultHooks(cfg.hooks).afterAddLiquidity(msg.sender, r.fund, r.pos, u, t);
     }
 
     /// @notice The leader ends the vault once every position is sold and every range is out:
@@ -650,8 +651,8 @@ contract Vault is ERC20 {
         for (uint256 k = 0; k < n; k++) {
             fundIndex[k] = ranges[k].fund;
             pos[k] = ranges[k].pos;
-            (low[k], high[k], , usdcAmt[k], tokenAmt[k], , ) = _pool(ranges[k].fund).positionInfo(ranges[k].pos);
-            (, , uint128 l, , , , ) = _pool(ranges[k].fund).positionInfo(ranges[k].pos);
+            uint128 l;
+            (low[k], high[k], l, usdcAmt[k], tokenAmt[k]) = VaultUniswap.position(_fp(ranges[k].fund), posm, ranges[k].pos);
             liq[k] = l;
         }
     }
@@ -676,9 +677,15 @@ contract VaultFactory {
 
     event VaultCreated(address indexed vault, address indexed leader, string name);
 
-    constructor(address umbrella_, address implementation_, uint256 lockSeconds) {
+    address public immutable positionManager;
+    address public immutable universalRouter;
+    address public immutable permit2;
+
+    /// @param uniswap_ Uniswap's v4 PositionManager, Universal Router and Permit2 on this chain.
+    constructor(address umbrella_, address implementation_, uint256 lockSeconds, address[3] memory uniswap_) {
         umbrella = umbrella_;
         implementation = implementation_;
+        (positionManager, universalRouter, permit2) = (uniswap_[0], uniswap_[1], uniswap_[2]);
         LOCK = lockSeconds;
     }
 
@@ -726,6 +733,10 @@ contract VaultFactory {
 
     function count() external view returns (uint256) {
         return vaults.length;
+    }
+
+    function uniswap() external view returns (address, address, address) {
+        return (positionManager, universalRouter, permit2);
     }
 
     /// @dev EIP-1167 minimal proxy: a 45-byte contract that delegates every call to `impl`.

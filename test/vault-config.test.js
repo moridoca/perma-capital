@@ -1,6 +1,7 @@
 // Vaults and trading accounts trade in the sub-fund's Uniswap v4 pool (no order book).
 // Real v4-core PoolManager, the real factory and deployers, Hardhat (cancun).
 const assert = require('assert')
+const { deployUniswap, linkLib } = require('./uniswap-local')
 const hre = require('hardhat'), { ethers: E } = require('ethers'), fs = require('fs'), path = require('path')
 const ART = JSON.parse(fs.readFileSync(path.join(__dirname, 'artifacts.json'), 'utf8'))
 const U = (n) => E.parseUnits(String(n), 6), f6 = (x) => Number(E.formatUnits(x, 6)).toLocaleString('en-US', { maximumFractionDigits: 4 })
@@ -45,8 +46,10 @@ const reverts = async (p, text) => {
 
 
   // ================= configurable vaults =================
-  const impl = await deploy('Vault', [])
-  const vf = await deploy('VaultFactory', [uAddr, await impl.getAddress(), LOCK])
+  const uni = await deployUniswap(gp, await manager.getAddress())
+  const vlib = await deploy('VaultUniswap', [])
+  const impl = await new E.ContractFactory(ART.Vault.abi, linkLib(ART.Vault.bytecode, await vlib.getAddress()), gp).deploy(); await impl.waitForDeployment()
+  const vf = await deploy('VaultFactory', [uAddr, await impl.getAddress(), LOCK, [uni.positionManager, uni.universalRouter, uni.permit2]])
   const vfAddr = await vf.getAddress()
   for (const a of [gp, alice, bob, carol, dave, eve]) await send(usdc.connect(a).approve(vfAddr, E.MaxUint256))
   const cfg = (o) => { const d = { profitShareBps: 1000, leaderMinBps: 500, lockSeconds: LOCK, maxPremiumBps: 500, maxDiscountBps: 5500, maxRanges: 8, fundMask: 0, depositCap: 0, minDeposit: U(1), allowlist: false, hooks: E.ZeroAddress }; return Object.assign(d, o) }
@@ -87,14 +90,19 @@ const reverts = async (p, text) => {
   ok('a vault with an allowlist, a 1,000 minimum, a 40,000 cap and the leader at 30% at least: a stranger and too small, too large or leader-diluting deposits are refused; shares pass only to allowed addresses')
 
   const nav = await fund.navPerToken()
-  await send(v1.buy(0, U(30000), 0, 0, G))
+  await reverts(v1.buy(0, U(30000), 0, 0, G), 'price beyond limit')
+  await send(v1.buy(0, U(3000), 0, 0, G))
   const px1 = await fund.marketPrice()
-  assert(px1 <= (nav * 10205n) / 10000n, 'buy stopped at NAV +2%: ' + f6(px1) + ' vs NAV ' + f6(nav))
+  assert(px1 <= (nav * 10200n) / 10000n, 'buy inside NAV +2%: ' + f6(px1) + ' vs NAV ' + f6(nav))
   await reverts(v1.addLiquidity(0, U(1000), 0, (nav * 95n) / 100n, (nav * 103n) / 100n, G), 'range outside NAV band')
   await reverts(v1.addLiquidity(0, U(1000), 0, (nav * 85n) / 100n, (nav * 99n) / 100n, G), 'range outside NAV band')
   await send(v1.addLiquidity(0, U(1000), 0, (nav * 92n) / 100n, (nav * 99n) / 100n, G))
   await reverts(v1.addLiquidity(0, U(1000), 0, (nav * 92n) / 100n, (nav * 98n) / 100n, G), 'too many ranges')
-  ok('its band NAV -10%..+2%: a buy stops at $' + f6(px1) + ' (NAV $' + f6(nav) + '), ranges outside the band are refused, and only one position at a time')
+  const l0 = (await v1.liquidityRanges())[4][0]
+  await send(v1.increaseLiquidity(0, U(1000), 0, G))
+  const lr1 = await v1.liquidityRanges()
+  assert(lr1[0].length === 1 && lr1[4][0] > l0 * 19n / 10n, 'the same position grew: ' + l0 + ' -> ' + lr1[4][0])
+  ok('its band NAV -10%..+2%: a buy that would go past it is undone, a smaller one leaves the price at $' + f6(px1) + ' (NAV $' + f6(nav) + '), ranges outside the band are refused, only one position at a time, and that position can be increased on its own ticks (Uniswap INCREASE_LIQUIDITY)')
 
   const v2 = await open(eve, 'Other fund only', U(1000), cfg({ fundMask: 2 }))
   await reverts(v2.buy(0, U(100), 0, 0, G), 'sub-fund not allowed')

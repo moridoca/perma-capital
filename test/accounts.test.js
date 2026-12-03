@@ -1,6 +1,7 @@
 // Vaults and trading accounts trade in the sub-fund's Uniswap v4 pool (no order book).
 // Real v4-core PoolManager, the real factory and deployers, Hardhat (cancun).
 const assert = require('assert')
+const { deployUniswap, linkLib } = require('./uniswap-local')
 const hre = require('hardhat'), { ethers: E } = require('ethers'), fs = require('fs'), path = require('path')
 const ART = JSON.parse(fs.readFileSync(path.join(__dirname, 'artifacts.json'), 'utf8'))
 const U = (n) => E.parseUnits(String(n), 6), f6 = (x) => Number(E.formatUnits(x, 6)).toLocaleString('en-US', { maximumFractionDigits: 4 })
@@ -44,7 +45,10 @@ const reverts = async (p, text) => {
   await send(fund.closeSale())
 
   // ================= vaults =================
-  const vf = await deploy('VaultFactory', [uAddr, await (await deploy('Vault', [])).getAddress(), LOCK])
+  const uni = await deployUniswap(gp, await manager.getAddress())
+  const vlib = await deploy('VaultUniswap', [])
+  const vimpl = await new E.ContractFactory(ART.Vault.abi, linkLib(ART.Vault.bytecode, await vlib.getAddress()), gp).deploy(); await vimpl.waitForDeployment()
+  const vf = await deploy('VaultFactory', [uAddr, await vimpl.getAddress(), LOCK, [uni.positionManager, uni.universalRouter, uni.permit2]])
   await send(usdc.connect(eve).approve(await vf.getAddress(), E.MaxUint256))
   await send(vf.connect(eve).create('Pool Value', 'buys below NAV, sells above', U(10000)))
   const vault = at('Vault', await vf.vaults(0), eve), vAddr = await vault.getAddress()
@@ -54,18 +58,22 @@ const reverts = async (p, text) => {
 
   const nav0 = await fund.navPerToken()
   await reverts(vault.connect(carol).buy(0, U(1000), 0, 0, G), 'only the leader')
-  const r = await (await vault.buy(0, U(40000), 0, 0, G)).wait()
+  // Trades go through Uniswap's Universal Router, whose v4 swaps have no price limit: a trade that would take the
+  // price past the vault's band is undone whole.
+  await reverts(vault.buy(0, U(40000), 0, 0, G), 'price beyond limit')
+  await send(vault.buy(0, U(5000), 0, 0, G))
   const pAfter = await fund.marketPrice(), tok = await vault.tokensTotal(0), cashV = await vault.cashTotal()
   const spent = U(60000) - cashV
-  assert(spent < U(40000) && spent > 0n, 'stopped early: spent ' + f6(spent))
-  assert(pAfter <= nav0 * 10500n / 10000n + 1000n && pAfter >= nav0 * 10400n / 10000n, 'stopped at NAV +5%: ' + f6(pAfter))
+  assert(spent === U(5000), 'all of it spent: ' + f6(spent))
+  assert(pAfter <= nav0 * 10500n / 10000n, 'inside NAV +5%: ' + f6(pAfter))
   assert.strictEqual(await usdc.balanceOf(pAddr), 0n, 'FundPool keeps nothing')
-  ok('the leader buys with up to 40,000 mUSDC: the pool stops at NAV +5% ($' + f6(pAfter) + '), ' + f6(spent) + ' spent for ' + f6(tok) + ' tokens, the rest stays in the vault')
+  ok('trades go through Uniswap\'s Universal Router: 40,000 would take the price past NAV +5% and is undone whole (v4 swaps have no price limit); 5,000 buys ' + f6(tok) + ' tokens, price $' + f6(pAfter))
 
-  await send(vault.sell(0, tok / 4n, 0, U(1.04), G))
+  await reverts(vault.sell(0, tok / 4n, 0, pAfter + 1n, G), 'price beyond limit')
+  await send(vault.sell(0, tok / 4n, 0, 1n, G))
   const pS = await fund.marketPrice()
-  assert(pS >= U(1.0399) && pS <= U(1.0401), 'sell stopped at the leader\'s limit $1.04: ' + f6(pS))
-  ok('a sell with the leader\'s own limit $1.04 stops there; unsold tokens stay in the vault (' + f6(await vault.tokensTotal(0)) + ')')
+  assert(pS < pAfter, 'the sale lowered the price: ' + f6(pS))
+  ok('a sell whose limit it would cross is undone; with a limit it stays above, a quarter of the tokens sells ($' + f6(pAfter) + ' -> $' + f6(pS) + ')')
 
   // the vault as an LP manager: a mUSDC range below the price that buys as the price falls
   const navL = await fund.navPerToken()
@@ -77,7 +85,9 @@ const reverts = async (p, text) => {
   assert.strictEqual(lr[0].length, 1); assert(lr[5][0] > U(14000) && lr[6][0] === 0n, 'mUSDC only: ' + f6(lr[5][0]))
   assert(cV0 - (await usdc.balanceOf(vAddr)) <= U(15000))
   const v1 = await vault.value(); assert(v1 + 2n >= v0 && v1 <= v0 + 2n, 'value unchanged: ' + f6(v0) + ' -> ' + f6(v1))
-  ok('the leader puts ' + f6(lr[5][0]) + ' mUSDC of the vault into a range $' + f6(lr[2][0]) + '-$' + f6(lr[3][0]) + ' (NAV -10% to -1%); vault value unchanged; a range reaching above NAV +5% and a non-leader are refused')
+  const posm = new E.Contract(uni.positionManager, ['function ownerOf(uint256) view returns (address)'], gp)
+  assert.strictEqual(await posm.ownerOf(lr[1][0]), vAddr, 'the vault owns the position NFT')
+  ok('the leader puts ' + f6(lr[5][0]) + ' mUSDC of the vault into a range $' + f6(lr[2][0]) + '-$' + f6(lr[3][0]) + ' (NAV -10% to -1%) as Uniswap position NFT #' + lr[1][0] + ' owned by the vault; vault value unchanged; a range reaching above NAV +5% and a non-leader are refused')
 
   // Bob dumps: the market falls far below NAV, through the vault's range; the vault's sells would stop at NAV -55%
   await send(pool.connect(bob).swap(false, U(60000), 0, 0, bob.address, G))
