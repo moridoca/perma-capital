@@ -19,7 +19,7 @@
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 600; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-600-normal.woff2') format('woff2'); }
 </style>
-<link rel="stylesheet" href="perma.css?v=7">
+<link rel="stylesheet" href="perma.css?v=8">
 <style>
 /* Additions to the PERMA design system for the live Sepolia dashboard. */
 html { -webkit-text-size-adjust: 100%; }
@@ -128,8 +128,8 @@ main > section, .view { display: flex; flex-direction: column; gap: 22px; min-wi
 
     <!-- Vaults -->
     <section data-view="vaults" hidden>
-      <div id="vl" class="view"></div>
-      <div id="act-vault" class="vgrid"></div>
+      <div class="uwrap"><div id="vl" class="view"></div><aside id="act-vault" class="uside"></aside></div>
+      <div id="act-vlead"></div>
       <div id="vstrat"></div>
     </section>
 
@@ -158,6 +158,6 @@ main > section, .view { display: flex; flex-direction: column; gap: 22px; min-wi
 
 <script src="vendor/ethers.umd.min.js"></script>
 <script src="config.js?v=16"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
