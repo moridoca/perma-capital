@@ -717,3 +717,16 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .utier.tipon .utip { display: block; }
 @media (hover: hover) { .uinfo:hover + .utip { display: block; } }
 :root[data-theme="light"] .utip { background: #FFFFFF; box-shadow: 0 10px 28px rgba(0,0,0,.12); }
+
+/* Report builder and reporting status */
+#rbuild { display: flex; flex-direction: column; gap: 10px; }
+#rbuild textarea { width: 100%; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: 13px var(--body); resize: vertical; }
+.rbbar { display: flex; flex-wrap: wrap; gap: 8px; }
+.rbchk { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.rbco { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.rbco summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer; list-style: none; } .rbco summary::-webkit-details-marker { display: none; }
+.rbgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.rbmsg { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); } .rbmsg.bad { color: var(--sell); }
+.rbok { margin: 0; font-size: 13px; color: var(--ok); }
+.rbstatus { margin-bottom: 12px; }
+#rbcsv { display: flex; flex-direction: column; gap: 8px; }
