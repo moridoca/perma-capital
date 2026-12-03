@@ -86,6 +86,7 @@ window.PERMA_NETWORKS = {
     // Configurable vaults (VaultConfig + hooks, EIP-1167 clones), deployed 3 Dec 2026 with docs/deploy-vaults.html.
     // The earlier factory 0x97aA64650467703aF2b906F2267a298c15Ecc499 (fixed terms) stays on chain with its vaults.
     vaults: '0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181',
+    vaultsBlock: 334764545, // the factory's deploy block: vault events are read from here
     // ReportRegistry: off-chain financials anchored by hash
     reports: '0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1',
     tkGas: '0.002',

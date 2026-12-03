@@ -19,7 +19,7 @@
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 600; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-600-normal.woff2') format('woff2'); }
 </style>
-<link rel="stylesheet" href="perma.css?v=10">
+<link rel="stylesheet" href="perma.css?v=11">
 <style>
 /* Additions to the PERMA design system for the live Sepolia dashboard. */
 html { -webkit-text-size-adjust: 100%; }
@@ -80,6 +80,7 @@ main > section, .view { display: flex; flex-direction: column; gap: 22px; min-wi
     <nav class="topnav" id="topnav" aria-label="Main sections"></nav>
     <div class="fundsel" id="fundsel"></div>
     <div class="clock" title="Read live from the chain"><i id="netDot"></i><span id="netText">connecting&hellip;</span></div>
+    <button class="themebtn" id="themeBtn" type="button" title="Dark mode">☾</button>
     <button class="rolechip" id="walletChip" data-role="none" disabled><i></i><span>Read-only</span></button>
   </header>
 
@@ -158,6 +159,6 @@ main > section, .view { display: flex; flex-direction: column; gap: 22px; min-wi
 
 <script src="vendor/ethers.umd.min.js"></script>
 <script src="config.js?v=16"></script>
-<script src="app.js?v=22"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>
