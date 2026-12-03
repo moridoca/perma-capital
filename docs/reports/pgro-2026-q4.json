@@ -1,0 +1,121 @@
+{
+  "schema": "perma-report/1",
+  "example": true,
+  "note": "Example data for the Arbitrum Sepolia demo. Companies are fictional; figures are illustrative and internally consistent, not real.",
+  "fund": "pGRO",
+  "period": "2026-Q4",
+  "asOf": "2026-12-31",
+  "currency": "mUSDC",
+  "preparedBy": "GP",
+  "audited": false,
+  "portfolioValue": 394400,
+  "companies": [
+    {
+      "name": "Lumen Ledger",
+      "sector": "Hospitality back-office SaaS",
+      "country": "DE",
+      "acquired": "2026-07",
+      "ownershipPct": 3,
+      "cost": 150000,
+      "fairValue": 182400,
+      "valuationMethod": "8.0x ARR of 760k (equity 6.08m x 3%), in line with the last round",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 760000,
+        "ebitda": -150000,
+        "ebit": -180000,
+        "netIncome": -186000
+      },
+      "balanceSheet": {
+        "totalAssets": 1480000,
+        "netDebt": -760000,
+        "equity": 1170000,
+        "cash": 760000
+      },
+      "kpis": {
+        "employees": 21,
+        "arr": 760000,
+        "netRevenueRetentionPct": 121,
+        "ebitdaMarginPct": -19.7
+      }
+    },
+    {
+      "name": "VoltaGrid Storage",
+      "sector": "Commercial battery storage",
+      "country": "NL",
+      "acquired": "2026-09",
+      "ownershipPct": 8,
+      "cost": 100000,
+      "fairValue": 92000,
+      "valuationMethod": "Cost less 8%: two sites delayed, listed storage peers down",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 1250000,
+        "ebitda": 10000,
+        "ebit": -55000,
+        "netIncome": -70000
+      },
+      "balanceSheet": {
+        "totalAssets": 2150000,
+        "netDebt": 330000,
+        "equity": 830000,
+        "cash": 220000
+      },
+      "kpis": {
+        "employees": 23,
+        "mwhInstalled": 15,
+        "ebitdaMarginPct": 0.8,
+        "netDebtToEbitda": 33.0
+      }
+    },
+    {
+      "name": "Kelpwise Bio",
+      "sector": "Seaweed-based packaging",
+      "country": "ES",
+      "acquired": "2026-11",
+      "ownershipPct": 10,
+      "cost": 120000,
+      "fairValue": 120000,
+      "valuationMethod": "At cost (seed extension, November 2026, post-money 1.2m)",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 180000,
+        "ebitda": -260000,
+        "ebit": -280000,
+        "netIncome": -285000
+      },
+      "balanceSheet": {
+        "totalAssets": 640000,
+        "netDebt": -450000,
+        "equity": 600000,
+        "cash": 450000
+      },
+      "kpis": {
+        "employees": 9,
+        "pilotCustomers": 4,
+        "ebitdaMarginPct": -144.4
+      }
+    }
+  ],
+  "fundLevel": {
+    "commentary": "Lumen Ledger grew ARR 19% in the quarter; VoltaGrid is written down for permit delays; new position in Kelpwise Bio.",
+    "highlights": [
+      "Lumen Ledger ARR +19% to 760k, net revenue retention 121%",
+      "New: 10% of Kelpwise Bio, seaweed packaging with four pilot customers",
+      "VoltaGrid marked down 8% on delays at two sites"
+    ],
+    "outlook": "Q1 2027: Lumen Ledger starts its Series B process; Kelpwise to convert at least two pilots into contracts.",
+    "risks": [
+      "VoltaGrid: if the delays continue, a further write-down",
+      "Kelpwise: early stage, about 18 months of cash",
+      "Valuations are unaudited GP estimates"
+    ],
+    "pipeline": [
+      "Fleet charging software, Berlin (term sheet expected in January)",
+      "Precision irrigation sensors (shared with pAGR as a possible co-investment)"
+    ]
+  }
+}

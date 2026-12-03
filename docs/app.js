@@ -598,6 +598,7 @@
       '<label class="rbchk"><input type="checkbox" data-rbm="audited"' + (d.audited ? ' checked' : '') + '> Figures audited (publish the auditor\'s opinion as a file of its own)</label>' +
       '<label class="ufield"><span>Commentary for investors</span><textarea data-rbm="commentary" rows="3" placeholder="What happened in the period, how the companies were valued">' + esc(d.commentary || '') + '</textarea></label>' +
       '<label class="ufield"><span>Highlights, one per line (shown in the investor presentation)</span><textarea data-rbm="highlights" rows="3" placeholder="Closed the acquisition of …&#10;EBITDA up 11% on the quarter">' + esc(d.highlights || '') + '</textarea></label>' +
+      '<label class="ufield"><span>Pipeline and deal ideas, one per line</span><textarea data-rbm="pipeline" rows="3" placeholder="HVAC installer near Fulda, EBITDA about 90k (LOI)">' + esc(d.pipeline || '') + '</textarea></label>' +
       '<div class="uminmax"><label class="ufield"><span>Outlook</span><textarea data-rbm="outlook" rows="3" placeholder="Next quarter: …">' + esc(d.outlook || '') + '</textarea></label><label class="ufield"><span>Risks, one per line</span><textarea data-rbm="risks" rows="3" placeholder="Customer concentration at …">' + esc(d.risks || '') + '</textarea></label></div>' +
       '<div class="rbbar"><button type="button" class="btn soft sm" data-rb="add">+ Company</button><button type="button" class="btn soft sm" data-rb="last">Start from the latest report</button><button type="button" class="btn soft sm" data-rb="csv">Paste CSV</button><button type="button" class="btn ghost sm" data-rb="tpl">CSV template</button><button type="button" class="btn ghost sm" data-rb="clear">Clear draft</button></div>' +
       '<div id="rbcsv" hidden><textarea rows="5" placeholder="' + RB_COLS.map((c) => c[0]).join(',') + '"></textarea><button type="button" class="btn sm" data-rb="csvgo">Import rows</button></div>' +
@@ -608,14 +609,14 @@
     const box = $('rbuild'); if (!box) return null
     const m = (k) => box.querySelector('[data-rbm="' + k + '"]')
     const rows = [...box.querySelectorAll('.rbco')].map((el) => { const r = {}; el.querySelectorAll('[data-rbf]').forEach((x) => { r[x.dataset.rbf] = x.value }); return r })
-    return { period: m('period').value.trim(), asOf: m('asOf').value.trim(), audited: m('audited').checked, commentary: m('commentary').value, highlights: m('highlights').value, outlook: m('outlook').value, risks: m('risks').value, rows }
+    return { period: m('period').value.trim(), asOf: m('asOf').value.trim(), audited: m('audited').checked, commentary: m('commentary').value, highlights: m('highlights').value, outlook: m('outlook').value, risks: m('risks').value, pipeline: m('pipeline').value, rows }
   }
   function rbReport(dr) {
     const f = cur(), cos = dr.rows.filter((r) => Object.values(r).some((x) => String(x).trim() !== '')).map(rbCompany)
     const pv = cos.reduce((a, c) => a + (isNum(c.fairValue) ? c.fairValue : 0), 0)
     return { schema: 'perma-report/1', fund: f ? f.symbol : '', period: dr.period, asOf: dr.asOf, currency: 'mUSDC', preparedBy: 'GP', audited: !!dr.audited, example: false,
       portfolioValue: Math.round(pv * 1e6) / 1e6, companies: cos,
-      fundLevel: { commentary: dr.commentary, highlights: lines(dr.highlights), outlook: (dr.outlook || '').trim(), risks: lines(dr.risks) } }
+      fundLevel: { commentary: dr.commentary, highlights: lines(dr.highlights), outlook: (dr.outlook || '').trim(), risks: lines(dr.risks), pipeline: lines(dr.pipeline) } }
   }
   const lines = (t) => String(t || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
   const rbFile = (j) => JSON.stringify(j, null, 2) + '\n'
@@ -662,7 +663,7 @@
       if (!lf || !lf.data || !Array.isArray(lf.data.companies)) { log(last ? 'The latest report is still loading or could not be read.' : 'No report has been recorded for this sub-fund yet.', true); return }
       cos.innerHTML = lf.data.companies.map((c, i) => rbCompanyHtml(rbRow(c), i)).join('')
       box.querySelector('[data-rbm="period"]').value = nextQ(lf.data.period || last.period) || ''
-      const fl0 = lf.data.fundLevel || {}; if (Array.isArray(fl0.risks)) box.querySelector('[data-rbm="risks"]').value = fl0.risks.join('\n')
+      const fl0 = lf.data.fundLevel || {}; if (Array.isArray(fl0.risks)) box.querySelector('[data-rbm="risks"]').value = fl0.risks.join('\n'); if (Array.isArray(fl0.pipeline)) box.querySelector('[data-rbm="pipeline"]').value = fl0.pipeline.join('\n')
       log('Report builder: started from ' + (lf.data.period || last.period) + '. Update the figures for the new period.')
     } else if (act === 'clear') { try { localStorage.removeItem(rbKey()) } catch (e) { } cos.innerHTML = ''; box.querySelectorAll('[data-rbm]').forEach((x) => { if (x.type === 'checkbox') x.checked = false; else if (x.dataset.rbm !== 'period') x.value = '' }) }
     else if (act === 'tpl') { const blob = new Blob([RB_COLS.map((c) => c[0]).join(',') + '\n'], { type: 'text/csv' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'perma-report-companies.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000) }
@@ -1368,6 +1369,7 @@
       ca('Cash held by the fund', amt(d.vaultCash), 'on-chain') + ca('Net assets', amt(d.netAssets), 'on-chain') + '</tbody></table><p class="dn2">mUSDC. ' + (sc && sc.failed ? 'The event history was not fully loaded: totals built from events may be incomplete.' : 'Totals are added up from the contracts\' events.') + '</p>')
     // outlook and risks
     h += slide('Outlook and risks', '<div class="dcols"><div><h3>Outlook</h3>' + (fl.outlook ? '<p class="dlead">' + esc(fl.outlook) + '</p>' : '<p class="dmuted">No outlook given in the report.</p>') + '</div><div><h3>Risks</h3>' + list0(fl.risks, 'No risks listed in the report.') + '</div></div>')
+    if (Array.isArray(fl.pipeline) && fl.pipeline.length) h += slide('Pipeline and deal ideas', list0(fl.pipeline, '') + '<p class="dn2">Opportunities the GP is looking at. None is committed; any deployment is announced on-chain first and holders can veto it.</p>')
     // verification
     h += slide('Where the figures come from', '<table class="dtab"><tbody>' + ca('Report file', '<span class="mono">' + esc(r.uri) + '</span>', 'off-chain') + ca('keccak256 of the file', '<span class="mono">' + esc(r.hash.slice(0, 18)) + '…</span>', file.state === 'ok' ? 'matches the file today' : 'does NOT match the file today') +
       ca('Recorded', esc(clock(r.at, true)) + ' by ' + esc(short(r.publisher)), 'ReportRegistry, on-chain') + ca('Portfolio value in the record', amt(r.reportedValue), 'on-chain') + ca('GP valuation when recorded', amt(r.investedValue), 'on-chain') + ca('Audited', j.audited ? 'yes (per the GP)' : 'no', 'report') + '</tbody></table>' +
