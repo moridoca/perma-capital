@@ -2,7 +2,7 @@
  "name": "perma-capital-tests",
  "private": true,
  "scripts": {
-  "test": "node compile-all.js && node pool.test.js && FLIP=1 node pool.test.js && node fund.test.js && node accounts.test.js && node reports.test.js && node strategy.test.js",
+  "test": "node compile-all.js && node pool.test.js && FLIP=1 node pool.test.js && node fund.test.js && node accounts.test.js && node vault-config.test.js && node reports.test.js && node strategy.test.js",
   "serve": "node compile-all.js && node serve.js"
  },
  "dependencies": {

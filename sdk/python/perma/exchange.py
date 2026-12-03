@@ -248,6 +248,24 @@ class Exchange:
         return self._send(fac.functions.create(name, description, usd),
                           lambda rc: {"type": "createVault", "vaultAddress": fac.events.VaultCreated().process_receipt(rc, errors=DISCARD)[0]["args"]["vault"]}, force_wait=True)
 
+    def create_vault_with_config(self, name: str, description: str, usd: int, **config: Any) -> Dict[str, Any]:
+        """Open a vault with your own terms, fixed for its life (like a Uniswap v4 pool's key). Any of:
+        profitShareBps (<= 5000), leaderMinBps (100..5000), lockSeconds (<= 30 days), maxPremiumBps (<= 500),
+        maxDiscountBps (<= 5500), maxRanges (1..8), fundMask (bit i = sub-fund i, 0 = all), depositCap (0 = none),
+        minDeposit (>= 1_000000), allowlist (bool), hooks (address of an IVaultHooks contract). The rest stays at
+        the factory's defaultConfig()."""
+        fac = self.info.contract("VaultFactory", self.network["vaults"])
+        keys = ["profitShareBps", "leaderMinBps", "lockSeconds", "maxPremiumBps", "maxDiscountBps", "maxRanges", "fundMask", "depositCap", "minDeposit", "allowlist", "hooks"]
+        unknown = set(config) - set(keys)
+        if unknown:
+            raise ValueError("unknown setting(s): " + ", ".join(sorted(unknown)))
+        cfg = list(fac.functions.defaultConfig().call())
+        for k, v in config.items():
+            cfg[keys.index(k)] = Web3.to_checksum_address(v) if k == "hooks" else v
+        self._approve(self.info.usdc, fac.address)
+        return self._send(fac.functions.createWithConfig(name, description, usd, tuple(cfg)),
+                          lambda rc: {"type": "createVault", "vaultAddress": fac.events.VaultCreated().process_receipt(rc, errors=DISCARD)[0]["args"]["vault"]}, force_wait=True)
+
     def vault_usd_transfer(self, vault_address: str, is_deposit: bool, usd: int) -> Dict[str, Any]:
         """Deposit `usd` (6-decimal integer) into a vault, or withdraw shares worth about `usd`.
 

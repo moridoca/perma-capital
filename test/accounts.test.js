@@ -44,7 +44,7 @@ const reverts = async (p, text) => {
   await send(fund.closeSale())
 
   // ================= vaults =================
-  const vf = await deploy('VaultFactory', [uAddr, LOCK])
+  const vf = await deploy('VaultFactory', [uAddr, await (await deploy('Vault', [])).getAddress(), LOCK])
   await send(usdc.connect(eve).approve(await vf.getAddress(), E.MaxUint256))
   await send(vf.connect(eve).create('Pool Value', 'buys below NAV, sells above', U(10000)))
   const vault = at('Vault', await vf.vaults(0), eve), vAddr = await vault.getAddress()
