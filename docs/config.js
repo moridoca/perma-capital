@@ -73,7 +73,8 @@ window.PERMA_NETWORKS = {
 }
 ;(function () {
   var key = new URLSearchParams(location.search).get('net')
-  // Arbitrum Sepolia runs the current contracts (order book, vaults); Sepolia still the earlier pool version.
+  // Arbitrum Sepolia: the deployment of the Uniswap v4 version goes here (scripts/perma/deploy_arbitrum_sepolia.ts);
+  // until then it still holds the order-book contracts and the dashboard says so. Sepolia: the first, constant-product version.
   if (!window.PERMA_NETWORKS[key]) key = 'arbitrum'
   window.PERMA_CONFIG = Object.assign({ key: key }, window.PERMA_NETWORKS[key])
 })()

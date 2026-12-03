@@ -5,203 +5,145 @@ separate sub-funds that are issued once and never wound up. University prototype
 
 **Live dashboard:** https://moridoca.github.io/perma-capital/
 
-> Prototype on the Sepolia testnet. mUSDC is play money and the tokens have no value.
+> Prototype on testnets (Arbitrum Sepolia). mUSDC is play money and the tokens have no value.
 > Nothing here is an offer to invest. The contracts are not audited.
+
+## The market: a plain Uniswap v4 pool
+
+Decided 2 Dec 2026 (`design/UNISWAP-POOL.md`): each sub-fund's token trades against mUSDC in an
+ordinary Uniswap v4 pool, fee 0.30%, no hook. The fund does not defend a price near NAV; it is one
+liquidity provider among many. At the close of the sale it puts 5% of the sale cash and new tokens of
+equal value into the pool (75% between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00) and has
+no function to take them out. Anyone adds liquidity next to it, with the dashboard, the SDK or any
+Uniswap tool. NAV stays a reported number: it moves no price.
+
+What the code still enforces: new tokens only in the amount holders approved, offered as a range just
+above the market and only while the market is at or above NAV; buybacks from the surplus pot (the fees
+the fund's liquidity earns) only after a holder vote and only below NAV; dividends after a holder vote;
+the management fee in tokens, locked for a year. The rules in full: `contracts/perma/README.md`.
 
 ## What is in this repository
 
 | Path | Content |
 |---|---|
-| `contracts/perma/` | The Solidity contracts and their own README with the rules the code enforces |
-| `scripts/perma/demo.ts` | End-to-end demo for the Remix VM (about three minutes, several accounts) |
-| `scripts/perma/deploy_sepolia.ts` | Deployment to Sepolia through MetaMask; refuses any other chain |
-| `scripts/perma/sepolia-deployment.json` | All addresses of the live deployment |
-| `scripts/perma/deploy_vaults.ts` | Adds the vault factory to an existing order-book deployment |
-| `test/` | Contract tests on a local chain (`npm test`) |
-| `sdk/python/` | Python SDK after the Hyperliquid Python SDK: `Info`, `Exchange`, vaults, agent keys, batches and pipelining for fast trading |
+| `contracts/perma/` | The fund contracts and their own README with the rules the code enforces |
+| `contracts/pool/FundPool.sol` | The sub-fund's entry to its Uniswap v4 pool: seed, issuance ranges, buyback, fees, trades with a limit, liquidity for anyone |
+| `design/UNISWAP-POOL.md` | The decision for the pool, the assumptions, the risks |
+| `scripts/perma/demo.ts` | End-to-end demo for the Remix VM (about three minutes, several accounts); `test/demo.test.js` runs it headless |
+| `scripts/perma/deploy_arbitrum_sepolia.ts` | Deployment to Arbitrum Sepolia through MetaMask, against Uniswap's PoolManager there; refuses any other chain |
+| `test/` | Contract tests on a local Hardhat chain (cancun) with Uniswap's v4-core PoolManager (`npm test`); `npm run serve` starts a local chain for the dashboard and the SDK |
+| `sdk/python/` | Python SDK after the Hyperliquid Python SDK: `Info`, `Exchange`, vaults, agent keys, batches and pipelining |
 | `docs/` | The dashboard: one static page, no backend, no build step (served by GitHub Pages) |
 
-## Live deployment (Arbitrum Sepolia, chain id 421614)
+## Deployments
 
-The current contracts (order book with NAV ladder, surplus pot with buyback and dividend, vaults), deployed 22 Nov 2026. This is
-the network the dashboard opens with.
+**Arbitrum Sepolia (chain id 421614), the network the dashboard opens with.** Still holds the
+order-book version of 22 Nov 2026 (addresses in `scripts/perma/arbitrum-sepolia-deployment.json`).
+The dashboard of this version cannot read it and says so. The Uniswap version is deployed with
+`scripts/perma/deploy_arbitrum_sepolia.ts` (see below); afterwards the new addresses go under
+`arbitrum` in `docs/config.js`.
 
-| Contract | Address |
-|---|---|
-| UmbrellaFactory | `0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00` |
-| MockUSDC | `0x9944f1A0bd3C616eB09C694A90b4930384A6479A` |
-| TradingAccountFactory (fast trading) | `0xfB32e73a3dE3F0e3c057695D18cf6f58cAC57a6a` |
-| VaultFactory | `0x4A171285495bB9AE8b9f3E004b202205647a1a73` |
-| Perma Buyout (pBUY) | `0x0E3CEd8EE6C925F9A9c2B60f6710A22b1D75A816` |
-| Perma Growth (pGRO) | `0x1a742ac2c5416A6d01A9D1C5b6A039bAC7EC1192` |
-| Perma Agriculture (pAGR) | `0xF1C0EB10E6841F24575C05c6cDB5E8CccE765a37` |
-
-All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`.
-
-## Earlier deployment (Sepolia, chain id 11155111)
-
-Still the first version with a constant-product pool instead of the order book. The
-dashboard reads it under `?net=sepolia` and says so; trading there needs a redeployment
-with `scripts/perma/deploy_sepolia.ts`.
-
-| Contract | Address |
-|---|---|
-| UmbrellaFactory | `0x15690c82c8aabda3F5689157ebF637A4F5c8e672` |
-| MockUSDC | `0x232dA8232534064007557E29A9186240c567B64D` |
-| TradingAccountFactory (fast trading) | `0x8Da83E34460378F94f158C38697c7C93B75E51D4` |
-| Perma Buyout (pBUY) | `0x078526Fd41949e907326378794EF47B56d145c47` |
-| Perma Growth (pGRO) | `0x16F1De8877aB2A18eEFE1f49cf3bfDDFD0c469C6` |
-| Perma Agriculture (pAGR) | `0x6D3494e3ab8B6819A6322d4a05D5c66F08cA12BD` |
-
-Demo clock: one "year" is 3,600 seconds (the ladder's reference price slides 0.5% below NAV per 5-minute "month" without a new mark, at most 5%), a holder vote stays open for 180 seconds.
-Token, order book and vesting addresses are in `scripts/perma/sepolia-deployment.json`.
+**Sepolia (chain id 11155111).** The first version with a constant-product pool, read under
+`?net=sepolia`; it is not compatible with this dashboard either.
 
 ## The dashboard
 
-It reads everything live from the contracts through public Sepolia endpoints, so it works
-without a wallet. With MetaMask on Sepolia it can also send every transaction the contracts
-offer; each one is checked against the contract first, and a refusal is shown with the
-contract's own reason (for example "Fund: discount below trigger").
-
-The interface follows the PERMA Testnet design: a terminal-style top bar with a fund
-selector, five sections, and a tab bar on phones.
+It reads everything live from the contracts through public endpoints, so it works without a
+wallet. With MetaMask it can send every transaction the contracts offer; each one is checked
+against the contract first, and a refusal is shown with the contract's own reason.
 
 | Section | What it shows |
 |---|---|
-| Trade | The trading terminal of the selected fund: price and NAV, candles from on-chain trades, the order book, the trade tape, market and limit orders with a quote, open orders, balances, trade history, treasury. While a fund is still in its primary sale, the order column holds the sale and the chart shows its progress |
-| Funds | Every sub-fund under the umbrella. For the selected one: balance sheet, the rules the code enforces with their status right now, and what only the manager can do |
-| Reports | A fund report built from chain data: statement of net assets, capital account since launch, investments and valuations, manager fee, your position, event log, contract addresses |
-| Portfolio | The connected wallet: account value, holdings across all funds at market and at NAV, test mUSDC |
-| Govern | Votes to replace a manager, the valuations the GP has reported, the manager of each fund |
+| Trade | Price and NAV, candles from every trade in the pool (the PoolManager's Swap events, through any router), depth read by quoting the pool, the liquidity ranges in the pool, the trade tape, market and limit orders with a quote, your liquidity positions, balances, trade history, treasury. While a fund is still in its primary sale, the order column holds the sale |
+| Funds | Every sub-fund. For the selected one: balance sheet, the rules the code enforces with their status right now and the buttons anyone can press (collect pool fees, harvest a sold-out issuance range, mint the fee), and what only the manager can do |
+| Vaults | Leader-run vaults and the strategy builder |
+| Reports | Statement of net assets, capital account since launch, investments and valuations, manager fee, your position, event log, contract addresses |
+| Portfolio | Holdings, provide liquidity, fast trading |
+| Govern | Holder votes on new tokens, buybacks and dividends, the valuations the GP has reported |
 
-**Vaults.** Anyone can open a vault, put in at least 100 mUSDC of their own and trade it
-by any strategy in the order books of this umbrella, as with the user vaults on
-Hyperliquid. Others deposit and share the result. The leader gets 10% of a depositor's
-profit, must own at least 5% of the vault, and can only trade. Deposits and withdrawals
-are in mUSDC: a withdrawal takes the depositor's fraction of the cash and sells the same
-fraction of every position at market. Shares are a token. Vaults are
-separate from the funds' own bid ladders. Rules and limits: `contracts/perma/README.md`.
-The tab shows a note until a `VaultFactory` address is entered in `docs/config.js`.
+**Orders.** A pool has no resting orders. A market order fills now at the pool's price; a limit
+order fills what the pool offers up to (buy) or down to (sell) the limit and returns the rest, like
+an immediate-or-cancel order. To wait at a price, provide liquidity in a range: a range above the
+price sells tokens as the price rises through it, one below buys as it falls, and both earn the
+0.30% fee while the price is inside them. The quote shows when an order is larger than one side of
+the pool: what the pool does not take comes back.
 
-**Strategy builder.** A vault's leader describes what the vault should quote as rules relative to NAV
-("buy 25% of the cash at NAV −3%", "offer the whole position at NAV −0.5%", "only while the market is 5%
-below NAV"), starting from a template (discount buyer, market maker, grid, dip only). Preview shows the
-orders the rules give right now. An agent key in the browser runs them while the tab is open; the same
-rules, exported as JSON, run from the Python SDK without a browser. Nothing of this is on-chain: the
-contract still only enforces the vault's limits, and no deployment was needed.
+**Vaults.** Anyone can open a vault with at least 100 mUSDC of their own and trade it in the pools
+of this umbrella, as with the user vaults on Hyperliquid. Others deposit and share the result. The
+leader gets 10% of a depositor's profit, must own at least 5% of the vault, and can only trade:
+buys stop at NAV +5% and sells at NAV −55% at the most. A withdrawal takes the depositor's fraction
+of the cash and sells the same fraction of every position in the pool; what the pool does not take
+is paid out as tokens.
 
-**Fast trading.** Orders without a wallet pop-up, like an agent key on Hyperliquid, built so
-that it would also hold for real money (`contracts/perma/TradingAccount.sol`):
+**Strategy builder.** A vault's leader writes rules relative to NAV ("buy a quarter of the cash
+while the pool is 3% below NAV", "sell everything once it is back within 0.5%"). At every check,
+each rule whose price the pool has reached becomes an immediate trade with that price as its limit.
+An agent key in the browser runs them while the tab is open; the same rules, exported as JSON, run
+from the Python SDK. `test/strategy.test.js` checks that the dashboard and the SDK plan the same
+trades.
 
-- Your funds sit in a **trading account**, a contract that only your wallet owns. One
-  MetaMask confirmation creates it and starts a session.
-- A **session key** created in the browser signs orders for that account. It can only buy
-  and sell in this umbrella's order books (market and limit orders) and primary sales, only until its expiry (at most 30
-  days), only up to a volume cap, and only at prices the owner allows around NAV (default:
-  buy at most 10% above NAV, sell at least 20% below NAV; market orders are checked after
-  the trade, limit orders by their limit price).
-- It can send funds back to the owner and nowhere else. It never holds funds itself,
-  only a little gas, which comes along in the same confirmation.
-- The owner can end a session at any time; each new session gets a new key.
-- A stolen key can therefore cause at most bad trades within these limits until the
-  session ends. It cannot withdraw.
-
-GP actions and governance still go through MetaMask. The contract is a prototype and not audited.
+**Fast trading.** Orders without a wallet pop-up, like an agent key on Hyperliquid
+(`contracts/perma/TradingAccount.sol`): your funds sit in a trading account only your wallet owns;
+a session key in the browser may trade for it in this umbrella's pools and primary sales, until its
+expiry, up to a volume cap and only within prices around NAV that you set; it can send funds back
+to you and nowhere else.
 
 What the page does not pretend:
 
-- **The book has no matching engine.** A taker names the resting orders it trades against,
-  best price first, and the contract takes the better of order and ladder rung at every
-  step. The dashboard does this for you. A resting order is only filled when someone takes
-  it, so after a NAV change a holder's order can sit on the wrong side of the ladder until
-  a taker picks it up.
-- **There are no company-level statements on-chain.** The contracts hold one number for the
-  whole portfolio and a memo per transaction, so the report shows exactly that. Invested
-  value is flagged as GP-reported wherever it appears.
-- **Valuations cannot be disputed** in this version, and holders cannot replace the GP. What
-  limits a wrong valuation is the code: the fund's bids pay out at most 25% of their cash
-  between two marks, the reference price slides below NAV as a mark gets old, and new tokens
-  are never issued below NAV.
+- **Depth is a quote, not an order list.** Each depth row is what buying or selling that many
+  tokens would cost or bring right now. Liquidity positions opened with other Uniswap tools trade
+  in the same pool but are not listed by name.
+- **There are no company-level statements on-chain.** The contracts hold one number for the whole
+  portfolio and a memo per transaction. Invested value is flagged as GP-reported wherever it appears.
+- **Valuations cannot be disputed** in this version, and holders cannot replace the GP. NAV moves no
+  price, so a wrong valuation no longer moves the market directly; it still sets when new tokens
+  may be offered and up to what a buyback may pay.
 
-The page suggests a tip of 0.05 gwei to the wallet. Sepolia's base fee is close to zero, so
-the tip is the whole price, and MetaMask's default of 1.5 gwei costs 30 times as much.
-Fonts and the stylesheet are served from this repository (fonts under the SIL Open Font
-License, see `docs/vendor/fonts`), so the page makes no third-party request except to the
-Sepolia endpoints.
+## A run of the demo
 
-## A live walkthrough with one wallet
+`npm run demo` in `test/` runs `scripts/perma/demo.ts` on a local chain. One run (3 Dec 2026):
 
-The numbers are from a run of exactly these steps on a local chain.
+| Step | Result |
+|---|---|
+| Sale sells out (9,500,000 pBUY), anyone closes it | The pool opens at $1.00 with 475,000 mUSDC + 475,000 pBUY of fund liquidity |
+| GP deploys 6,000,000 at cost | NAV stays $1.00 |
+| Carol buys for 100,000 mUSDC | 96,954.72 pBUY, exactly the quote; pool $1.0574 |
+| Alice provides 300,000 mUSDC between $0.85 and $0.98 | only cash, below the market |
+| Bob sells 400,000 pBUY, no lower than $0.80 | pool $0.9174, NAV $1.0007, discount 8.3%; Alice's range bought 146,712 pBUY |
+| Anyone collects the fund's pool fees | 300 mUSDC into the surplus pot |
+| Holder votes: buyback of half the pot, dividend of the rest | bought in the pool below NAV and burned; dividend paid and collected |
+| 500,000 new pBUY approved; offering refused while below NAV | after Carol buys up to NAV +5%, 200,000 are offered in a range $1.0555–$1.1207, bought through, harvested into the vault |
+| GP marks the portfolio 6.0M → 7.5M | NAV $1.1546, the pool price stays $1.132 |
+| Fee tranches, GP key change, exit proceeds of 9.0M | NAV $1.2578, pool $1.132 |
 
-| Step | Where | Result |
-|---|---|---|
-| 1 | Portfolio: get test mUSDC, 2,000,000 | Wallet funded |
-| 2 | Trade: primary sale, 1,000,000 | 1,000,000 pBUY at $1.00 |
-| 3 | Trade: close the sale, open the market (GP) | 50,000 mUSDC (5% of the sale) become fund-owned liquidity: 46 bids below NAV, 40 core rungs in 0.5% steps to −20% (1,000 mUSDC each, 80%) and 6 emergency rungs to −50% (1,666.67 each, 20%). Nothing is on offer yet, so the market price is the top bid, $0.9950. The fund may pay out 12,500 mUSDC (25%) before the next mark |
-| 4 | Funds, Manager: deploy capital, 600,000 | NAV stays $1.00; vault cash 350,000 |
-| 5 | Trade: buy for 5,000 mUSDC | "Nothing on offer": no holder sells, and new tokens need a holder vote. The GP proposes an amount under Funds, Manager; the GP cannot vote, so approving it takes a second wallet that holds tokens (Govern) |
-| 6 | Trade: Limit, sell 10,000 at 1.0010 | Rests in the book below the issue price, marked "you"; listed under Open orders |
-| 7 | Trade: Market, sell 25,000 | The ladder takes 12,941.81 over 13 rungs at an average of $0.9652, then the fund's outflow limit of 12,500 mUSDC is used up and the rest stays with the seller. Of the tokens bought, 9,706.36 are offered again one rung higher and 3,235.45 kept. Market $0.9379, NAV $1.0005, discount 6.3%. The 8.75 mUSDC fee is in the surplus pot. Anyone can add cash to a rung under Portfolio → Provide liquidity; it buys before the fund |
-| 8 | Funds, Manager: propose a buyback or a dividend | The GP can ask for at most what is in the surplus pot. Like new tokens, it needs a yes from more than 50% of eligible supply, so a second wallet that holds tokens (Govern). After approval the GP buys back (only below NAV) or pays the dividend; holders collect it under Govern |
-| 9 | Funds, Manager: revalue the portfolio, 750,000 | NAV $1.1524, market $1.0804. Every rung moves with it (top bid $1.1467, lowest bid $0.5762) and the outflow limit starts again (9,375 mUSDC). The limit order at $1.0010 keeps its price and is now the cheapest offer in the book |
-| 10 | Funds, Rules, after one demo year: mint the fee tranche | 2% of supply in new tokens, locked in vesting |
+The numbers depend on the amounts chosen; they show the mechanics, not expected market behaviour.
+Thin liquidity moves the price a lot: selling 90,000 pBUY into a pool seeded from a 1,000,000 sale
+took the price from $1.25 to $0.53 in a dashboard test.
 
-### Variant: sell out the whole sale first
+## Deploying the Uniswap version to Arbitrum Sepolia
 
-Here the market only opens once all 9,500,000 tokens are sold, and then anyone (not just
-the GP) can close the sale. Numbers from a local run with one non-GP wallet:
-
-| Step | Where | Result |
-|---|---|---|
-| 1 | Portfolio: get test mUSDC, 9,500,000 | Wallet funded |
-| 2 | Trade: primary sale, 9,500,000 | Sale sold out; the close button opens for every wallet |
-| 3 | Trade: close the sale, open the market | 475,000 mUSDC become fund-owned liquidity (9,500 on each of the 40 core rungs, 15,833.33 on each of the 6 emergency rungs); vault cash 9,025,000; NAV $1.00, market $0.9950 (top bid); outflow limit 118,750 mUSDC |
-| 4 | Trade: sell 250,000 | The book takes 122,947.19 at an average of $0.9652 until the outflow limit is used up. Market $0.9379, NAV $1.0005, discount 6.3%. Surplus pot: 83.13 mUSDC of fees |
-
-The ladder is deeper here: 9,500 mUSDC on each core rung instead of 1,000, so it takes a
-larger sale to move the price. A buyback is no longer a rule anyone can trigger: it is paid
-from the surplus pot, proposed by the GP and approved by holders.
-
-The contract does not force a sell-out: the GP can still close early once anything is
-sold. Enforcing it would mean changing `closeSale` and deploying again.
-
-The wallet that deployed the contracts is the GP of all three sub-funds. The GP cannot vote
-on his own proposals, so the holder votes need a second wallet that holds tokens.
-
-## Second network: Arbitrum Sepolia
-
-Same contracts on Arbitrum's testnet, where a block comes every ~0.3 s instead of every
-12 s on Sepolia. The chip next to the logo switches between the two deployments
-(`?net=arbitrum`, the default, and `?net=sepolia`); the log shows
-how long each transaction took.
-
-1. MetaMask: the dashboard offers to add Arbitrum Sepolia (chain id 421614) when you press
-   "Switch network" on `?net=arbitrum`.
-2. Get ETH on Arbitrum Sepolia from a faucet, or bridge SepoliaETH at
-   [bridge.arbitrum.io](https://bridge.arbitrum.io).
-3. Remix: compile as before, MetaMask on Arbitrum Sepolia, run
-   `scripts/perma/deploy_arbitrum_sepolia.ts` (9 confirmations). The script stops on any
-   other chain.
-4. Enter the printed umbrella, mUSDC and deploy block under `arbitrum` in `docs/config.js`.
-
-Redeployed on 22 Nov 2026 with the order book, the surplus pot and the vaults (block 331,747,291).
-All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`. The whole deployment
-(9 transactions) cost about 0.0008 ETH.
+1. Remix: compile every file in `contracts/perma` and `contracts/pool` (0.8.26, optimizer 200
+   runs, EVM version cancun). Remix fetches the `@uniswap/v4-core` imports itself.
+2. MetaMask on Arbitrum Sepolia (the dashboard offers to add it), with some ETH from a faucet or
+   bridged at [bridge.arbitrum.io](https://bridge.arbitrum.io).
+3. Run `scripts/perma/deploy_arbitrum_sepolia.ts` (9 confirmations). It checks that Uniswap's
+   PoolManager (`0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317`, from Uniswap's v4 deployment list) has
+   code there and stops on any other chain.
+4. Enter the printed umbrella, mUSDC, trading accounts, vaults and deploy block under `arbitrum` in
+   `docs/config.js`.
 
 ## Running it yourself
 
-- **Remix VM**: follow `contracts/perma/README.md`, then run `scripts/perma/demo.ts`.
-- **Sepolia**: empty the four `EXISTING` addresses in `scripts/perma/deploy_sepolia.ts`, run it
-  in Remix with MetaMask on Sepolia, then put the new umbrella, mUSDC and block number into
-  `docs/config.js`.
-- **Dashboard locally**: serve the `docs` folder over http (for example
-  `python3 -m http.server --directory docs`). MetaMask does not work on pages opened as files.
-
-Contract code is expensive on Sepolia: the full deployment used roughly 150 million gas,
-about 1,560 gas per byte of contract code.
+- **Local chain**: `cd test && npm install && npm run serve`, then serve `docs` over http and add
+  the printed addresses as a network in `docs/config.js`; the Python SDK's tests run against the
+  same chain (`sdk/python/README.md`).
+- **Remix VM**: `scripts/perma/demo.ts`; how to compile is at the top of the file.
+- **Dashboard**: serve the `docs` folder over http (for example `python3 -m http.server --directory docs`).
+  MetaMask does not work on pages opened as files.
 
 ## Known limits
 
 See `contracts/perma/README.md`. In short: the GP-reported investment value is a trust
-assumption, a buyback can be front-run, there is no whitelist and no
-identity check, and nothing has been audited.
+assumption; nothing defends the market price, which can trade far below NAV for long; buybacks and
+issuance happen in a public pool and can be traded against; the fund's concentrated liquidity loses
+when the price trends; there is no whitelist and no identity check; nothing has been audited.

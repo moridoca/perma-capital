@@ -1,7 +1,8 @@
 // Perma Capital - deployment to Arbitrum Sepolia through MetaMask
 //
 // How to run:
-//   1. Compile every .sol file in contracts/perma once (optimizer on, 200 runs).
+//   1. Compile every .sol file in contracts/perma and contracts/pool once (optimizer on, 200 runs,
+//      EVM version cancun, which Uniswap v4 needs). Remix fetches the @uniswap/v4-core imports itself.
 //   2. MetaMask: switch to Arbitrum Sepolia (chain id 421614). The account needs ETH on
 //      Arbitrum Sepolia for gas: a faucet, or bridge SepoliaETH at bridge.arbitrum.io.
 //   3. Deploy & Run tab: choose the MetaMask (browser extension) environment.
@@ -18,9 +19,13 @@ import { ethers } from 'ethers'
 
 const CHAIN_ID = 421614
 
+// Uniswap v4's PoolManager on Arbitrum Sepolia, from Uniswap's deployment list
+// (developers.uniswap.org/docs/protocols/v4/deployments, checked 3 Dec 2026). Every sub-fund's market is a
+// plain pool in it. The script checks that there is code at this address before it deploys anything.
+const POOL_MANAGER = '0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317'
+
 // Demo clock. Production values would be 31536000 (365 days) and 604800 (7 days).
-// One hour: the ladder's reference price slides 0.5% below NAV per "month" (5 minutes) without a
-// new mark, at most 5% - with 300 seconds it would hit 5% after about 4 minutes.
+// One hour, so the management fee and its vesting can be shown in a session.
 const YEAR_SECONDS = 3600
 const VOTING_SECONDS = 180
 // Lock on a vault deposit. Production would be 86400 (one day).
@@ -103,9 +108,16 @@ const artifact = async (name: string) => {
       return c
     }
 
+    const code = await provider.getCode(POOL_MANAGER)
+    if (!code || code === '0x') {
+      console.log('STOPPED: no contract at the PoolManager address ' + POOL_MANAGER + '. Check Uniswap\'s v4 deployment list. Nothing was sent.')
+      return
+    }
+    console.log('  Uniswap v4 PoolManager: ' + POOL_MANAGER)
+
     const usdc = await deployOrAttach('MockUSDC', [], EXISTING.usdc)
     const components = await deployOrAttach('ComponentDeployer', [], EXISTING.components)
-    const fundDeployer = await deployOrAttach('SubFundDeployer', [addrOf(components)], EXISTING.fundDeployer)
+    const fundDeployer = await deployOrAttach('SubFundDeployer', [addrOf(components), POOL_MANAGER], EXISTING.fundDeployer)
     const umbrella = await deployOrAttach(
       'UmbrellaFactory',
       [addrOf(usdc), addrOf(fundDeployer), YEAR_SECONDS, VOTING_SECONDS],
@@ -127,6 +139,7 @@ const artifact = async (name: string) => {
       chainId: CHAIN_ID,
       deployBlock: launched === 0 ? startBlock : null,
       gp: gpAddress,
+      poolManager: POOL_MANAGER,
       yearSeconds: YEAR_SECONDS,
       votingSeconds: VOTING_SECONDS,
       usdc: addrOf(usdc),
@@ -140,13 +153,13 @@ const artifact = async (name: string) => {
     }
     const count = Number(await umbrella.subFundCount())
     for (let i = 0; i < count; i++) {
-      // overview returns: name, fund, token, book, vesting, navPerToken, marketPrice, premiumBps, netAssets
+      // overview returns: name, fund, token, pool, vesting, navPerToken, marketPrice, premiumBps, netAssets
       const o = await umbrella.overview(i)
-      out.subFunds.push({ name: o[0], fund: o[1], token: o[2], book: o[3], vesting: o[4] })
+      out.subFunds.push({ name: o[0], fund: o[1], token: o[2], pool: o[3], vesting: o[4] })
       console.log('  ' + o[0])
       console.log('      fund    ' + o[1])
       console.log('      token   ' + o[2])
-      console.log('      book    ' + o[3])
+      console.log('      pool    ' + o[3])
       console.log('      vesting ' + o[4])
     }
 
