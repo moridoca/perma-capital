@@ -19,9 +19,11 @@ window.PERMA_NETWORKS = {
     receiptMs: 200,
     fees: { priorityGwei: '0', maxGwei: '3' },
     tradingAccounts: '0xa513E6E4b8f2a923D98304ec87F64353C4D5C853',
-    vaults: '0x8A791620dd6260079BF849Dc5567aDC3F2FdC318',
+    vaults: '0x0B306BF915C4d645ff596e518fAf3F9669b97016',
+    // Uniswap's v4 periphery, deployed by test/serve.js next to the PoolManager (on public chains: Uniswap's own).
+    uniswap: { positionManager: '0x8A791620dd6260079BF849Dc5567aDC3F2FdC318', universalRouter: '0xA51c1fc2f0D1a1b8494Ed1FE312d7C3a78Ed91C0', permit2: '0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6', stateView: '0xB7f8BC63BbcaD18155201308C8f3540b07f84F5e', quoter: '0x610178dA211FEF7D417bC0e6FeD39F05609AD788', app: null },
     // ReportRegistry: off-chain financials anchored by hash (contracts/perma/ReportRegistry.sol)
-    reports: '0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44',
+    reports: '0x67d269191c92Caf3cD7723F116c85e6E9bf55933',
     tkGas: '0.05',
     addChain: null
   },
@@ -87,6 +89,8 @@ window.PERMA_NETWORKS = {
     // The earlier factory 0x97aA64650467703aF2b906F2267a298c15Ecc499 (fixed terms) stays on chain with its vaults.
     vaults: '0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181',
     vaultsBlock: 334764545, // the factory's deploy block: vault events are read from here
+    // Uniswap's own v4 deployment on Arbitrum Sepolia (scripts/perma/uniswap-v4-deployments.json, checked on-chain).
+    uniswap: { positionManager: '0xAc631556d3d4019C95769033B5E719dD77124BAc', universalRouter: '0xefd1d4bd4cf1e86da286bb4cb1b8bced9c10ba47', permit2: '0x000000000022D473030F116dDEE9F6B43aC78BA3', stateView: '0x9d467fa9062b6e9b1a46e26007ad82db116c67cb', quoter: '0x421A00F1d80D41a8904Ba6079A92A848696f331E', app: null },
     // ReportRegistry: off-chain financials anchored by hash
     reports: '0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1',
     tkGas: '0.002',

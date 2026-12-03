@@ -125,7 +125,10 @@ vault = r["response"]["vaultAddress"]
 good(Exchange(dave, NET, info=info).vault_usd_transfer(vault, True, 5_000 * ONE))
 vex = Exchange(eve, NET, vault_address=vault, info=info)
 mid = float(info.all_mids()["pBUY"])
-filled(good(vex.order("pBUY", True, 2000, round(mid * 1.01, 6))))
+# vault trades go through Uniswap's Universal Router: no price limit there, so an order that would cross its limit
+# (or the vault's band) is undone whole instead of filling in part
+assert vex.order("pBUY", True, 50_000, round(mid * 1.01, 6))["status"] == "err"
+filled(good(vex.order("pBUY", True, 2000, round(mid * 1.04, 6))))
 d = info.vault_details(vault, dave.address)
 assert d["name"] == "SDK vault" and d["positions"][0]["coin"] == "pBUY" and float(d["followerState"]["shares"]) > 4900
 assert abs(d["leaderFraction"] - 2 / 3) < 0.01
