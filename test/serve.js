@@ -34,7 +34,12 @@ const PORT = Number(process.env.PORT || 8545)
   }
   await send(fund.connect(accts[1]).buy(U(600000))); await send(fund.connect(accts[2]).buy(U(300000))); await send(fund.connect(accts[3]).buy(U(100000)))
   await send(fund.closeSale())
-  await send(fund.deployCapital(accts[9].address, U(400000), 'Acquisition: PortCo A'))
+  // capital leaves in queued deployments of at most 25% of net assets, each after the voting period (audit #1)
+  for (const part of [U(200000), U(200000)]) {
+    await send(fund.deployCapital(accts[9].address, part, 'Acquisition: PortCo A'))
+    await hre.network.provider.send('evm_increaseTime', [Number(process.env.VOTING || 180) + 1]); await hre.network.provider.send('evm_mine', [])
+    await send(fund.executeDeployment())
+  }
   // some trading, so the pool has a history and fees
   const pool = new E.Contract(o.pool, ART.FundPool.abi, accts[0])
   await send(pool.connect(accts[4]).swap(true, U(8000), 0, 0, accts[4].address, G))

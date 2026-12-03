@@ -19,7 +19,12 @@ const reverts = async (p, text) => { try { await (await p).wait() } catch (e) { 
   const o = await umbrella.overview(0), fund = new E.Contract(o.fund, ART.SubFund.abi, gp)
   await send(usdc.mint(alice.address, U(1000000))); await send(usdc.connect(alice).approve(o.fund, E.MaxUint256))
   await send(fund.connect(alice).buy(U(1000000))); await send(fund.closeSale({ gasLimit: 3000000 }))
-  await send(fund.deployCapital(gp.address, U(400000), 'Acquisition: PortCo A'))
+  // capital leaves in queued deployments of at most 25% of net assets, each after the voting period (audit #1)
+  for (const part of [U(200000), U(200000)]) {
+    await send(fund.deployCapital(gp.address, part, 'Acquisition: PortCo A'))
+    await hre.network.provider.send('evm_increaseTime', [604801]); await hre.network.provider.send('evm_mine', [])
+    await send(fund.executeDeployment())
+  }
   const reg = await deploy('ReportRegistry', [])
 
   const bytes = fs.readFileSync(path.join(__dirname, '..', 'docs', 'reports', 'pbuy-2026-q4-example.json'))

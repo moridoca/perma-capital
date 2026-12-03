@@ -80,6 +80,9 @@ contract SubFund {
 
     // --- governance ---
     uint256 public constant APPROVAL_THRESHOLD_BPS = 5000; // a holder vote passes with more than 50% of eligible supply
+    uint256 public constant MAX_DEPLOY_BPS = 2500;    // one deployment: at most 25% of net assets, after a waiting period holders can veto
+    uint256 public constant VETO_THRESHOLD_BPS = 3333; // a third of eligible supply blocks a deployment
+    uint256 public constant MAX_MARK_BPS = 2000;      // marks move the portfolio value by at most 20% of net assets per voting period
 
     string public name;
     IERC20Like public immutable usdc;
@@ -136,6 +139,19 @@ contract SubFund {
     uint256 public issueDeadline;
     uint256 public issueYes;
     mapping(uint256 => mapping(address => uint256)) public issueEscrow;
+
+    // capital deployment: queued, executable after VOTING_PERIOD unless holders veto (audit H-01)
+    uint256 public deployId;
+    address public deployTo;
+    uint256 public deployAmount;    // 0 = nothing queued
+    uint256 public deployReadyAt;
+    uint256 public deployVeto;
+    mapping(uint256 => mapping(address => uint256)) public vetoEscrow;
+
+    // mark limit: how far marks moved the portfolio value in the current window (audit M-01)
+    uint256 public markWindowStart;
+    uint256 public markBase;        // net assets when the window opened
+    uint256 public markUsed;
     uint256 private _escrowTotal; // voting tokens the fund holds for their owners
 
 
@@ -146,6 +162,9 @@ contract SubFund {
     event IssueHarvested(uint256 indexed position, uint256 usdc, uint256 unsoldBurned);
     event FeesCollected(uint256 usdc, uint256 tokensBurned);
     event CapitalDeployed(address indexed to, uint256 amount, string memo);
+    event DeploymentQueued(uint256 indexed id, address indexed to, uint256 amount, uint256 readyAt, string memo);
+    event DeploymentVetoed(uint256 indexed id, address indexed holder, uint256 tokens);
+    event DeploymentDropped(uint256 indexed id, bool vetoed);
     event ProceedsReturned(address indexed from, uint256 amount, uint256 newInvestedValue);
     event InvestmentsMarked(uint256 oldValue, uint256 newValue, string memo);
     event NAVUpdated(uint256 navPerToken, uint256 marketPrice, uint256 timestamp);
@@ -246,18 +265,71 @@ contract SubFund {
     // 2. Portfolio and NAV
     // ==================================================================
 
-    /// @notice GP sends vault cash to an investment (off-chain asset). Booked at cost.
+    /// @notice Step 1: the GP announces an investment (off-chain asset). At most 25%
+    ///         of net assets, one at a time. The cash leaves only after VOTING_PERIOD,
+    ///         and holders with more than a third of eligible supply can veto it. The GP
+    ///         cannot be replaced, so this delay is the holders' protection (audit H-01).
     function deployCapital(address to, uint256 amount, string calldata memo) external onlyGP {
         require(saleClosed, "Fund: sale open");
+        require(deployAmount == 0, "Fund: deployment pending");
+        require(to != address(0) && amount > 0 && amount <= freeCash(), "Fund: above free vault cash");
+        require(amount * 10_000 <= netAssets() * MAX_DEPLOY_BPS, "Fund: above 25% of net assets");
+        deployId += 1;
+        deployTo = to;
+        deployAmount = amount;
+        deployReadyAt = block.timestamp + VOTING_PERIOD;
+        deployVeto = 0;
+        emit DeploymentQueued(deployId, to, amount, deployReadyAt, memo);
+    }
+
+    /// @notice Holders lock tokens against the queued deployment until it is settled.
+    function vetoDeployment(uint256 tokenAmount) external {
+        require(deployAmount > 0 && block.timestamp < deployReadyAt, "Fund: nothing to veto");
+        require(msg.sender != gp && tokenAmount > 0, "Fund: invalid veto");
+        vetoEscrow[deployId][msg.sender] += tokenAmount;
+        deployVeto += tokenAmount;
+        require(token.transferFrom(msg.sender, address(this), tokenAmount), "Fund: lock failed");
+        emit DeploymentVetoed(deployId, msg.sender, tokenAmount);
+    }
+
+    /// @notice Step 2: after the waiting period the GP sends the cash, booked at
+    ///         cost, unless the veto passed; a vetoed deployment is dropped.
+    function executeDeployment() external onlyGP {
+        uint256 amount = deployAmount;
+        require(amount > 0 && block.timestamp >= deployReadyAt, "Fund: not ready");
+        deployAmount = 0;
+        if (deployVeto * 10_000 > eligibleSupply() * VETO_THRESHOLD_BPS) {
+            emit DeploymentDropped(deployId, true);
+            return;
+        }
         require(amount <= freeCash(), "Fund: above free vault cash");
         investedValue += amount;
-        require(usdc.transfer(to, amount), "Fund: transfer failed");
-        emit CapitalDeployed(to, amount, memo);
+        require(usdc.transfer(deployTo, amount), "Fund: transfer failed");
+        emit CapitalDeployed(deployTo, amount, "");
         _emitNAV();
     }
 
+    /// @notice The GP withdraws a queued deployment.
+    function cancelDeployment() external onlyGP {
+        require(deployAmount > 0, "Fund: nothing queued");
+        deployAmount = 0;
+        emit DeploymentDropped(deployId, false);
+    }
+
+    /// @notice Veto tokens come back once the deployment is settled or its waiting period is over.
+    function withdrawVeto(uint256 id) external {
+        require(id < deployId || deployAmount == 0 || block.timestamp >= deployReadyAt, "Fund: veto still running");
+        uint256 amount = vetoEscrow[id][msg.sender];
+        require(amount > 0, "Fund: nothing locked");
+        vetoEscrow[id][msg.sender] = 0;
+        require(token.transfer(msg.sender, amount), "Fund: unlock failed");
+    }
+
     /// @notice GP revalues the off-chain portfolio. This is the oracle of the model.
+    ///         Marks move the value by at most 20% of net assets per voting period;
+    ///         a larger write-down or write-up takes several periods (audit M-01).
     function markInvestments(uint256 newValue, string calldata memo) external onlyGP {
+        _limitMark(investedValue, newValue);
         emit InvestmentsMarked(investedValue, newValue, memo);
         investedValue = newValue;
         _emitNAV();
@@ -265,8 +337,10 @@ contract SubFund {
 
     /// @notice Exit or income comes back into the vault. The GP states the
     ///         remaining portfolio value in the same transaction, so cash is
-    ///         never counted twice. Nothing is paid out: it compounds.
+    ///         never counted twice. Nothing is paid out: it compounds. Expected:
+    ///         the old value minus the proceeds; any other value counts as a mark.
     function returnProceeds(uint256 amount, uint256 newInvestedValue) external onlyGP {
+        _limitMark(investedValue > amount ? investedValue - amount : 0, newInvestedValue);
         require(usdc.transferFrom(msg.sender, address(this), amount), "Fund: payment failed");
         investedValue = newInvestedValue;
         emit ProceedsReturned(msg.sender, amount, newInvestedValue);
@@ -606,6 +680,18 @@ contract SubFund {
     function _burnSpare() private {
         uint256 bal = token.balanceOf(address(this));
         if (bal > _escrowTotal) token.burn(bal - _escrowTotal);
+    }
+
+    /// @dev Rolling limit on how far marks move the portfolio value: the sum of all
+    ///      changes in one voting period stays within 20% of net assets at its start.
+    function _limitMark(uint256 expected, uint256 newValue) private {
+        if (block.timestamp >= markWindowStart + VOTING_PERIOD) {
+            markWindowStart = block.timestamp;
+            markBase = netAssets();
+            markUsed = 0;
+        }
+        markUsed += newValue > expected ? newValue - expected : expected - newValue;
+        require(markUsed * 10_000 <= markBase * MAX_MARK_BPS, "Fund: mark above 20% per period");
     }
 
     function _emitNAV() private {

@@ -31,7 +31,6 @@ contract GPVesting {
 
     event TrancheAdded(uint256 indexed index, uint256 amount, uint256 unlocksAt);
     event Claimed(address indexed gp, uint256 amount);
-    event Forfeited(address indexed oldGP, uint256 paidOutVested, uint256 burnedUnvested);
 
     modifier onlyFund() {
         require(msg.sender == fund, "Vesting: only fund");
@@ -80,22 +79,5 @@ contract GPVesting {
         claimed += amount;
         require(token.transfer(gp, amount), "Vesting: transfer failed");
         emit Claimed(gp, amount);
-    }
-
-    /// @dev GP removal: pay the old GP what already vested, burn the rest.
-    function forfeit(address oldGP) external onlyFund returns (uint256 burned) {
-        uint256 payout = claimable();
-        for (uint256 i = 0; i < tranches.length; i++) {
-            if (block.timestamp < uint256(tranches[i].mintedAt) + vestingPeriod) {
-                burned += tranches[i].amount;
-                tranches[i].amount = 0;
-            }
-        }
-        if (payout > 0) {
-            claimed += payout;
-            require(token.transfer(oldGP, payout), "Vesting: transfer failed");
-        }
-        if (burned > 0) token.burn(burned);
-        emit Forfeited(oldGP, payout, burned);
     }
 }

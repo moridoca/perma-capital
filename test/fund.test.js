@@ -175,7 +175,7 @@ const reverts = async (p, text) => {
 
   // ---------- permanence, management fee, overview ----------
   const fundFns = ART.SubFund.abi.filter((x) => x.type === 'function').map((x) => x.name)
-  assert(!fundFns.some((x) => /withdraw(?!IssuanceVotes)|remove|unseed/i.test(x)), 'no way to pull the pool liquidity: ' + fundFns.join(','))
+  assert(!fundFns.some((x) => /withdraw(?!IssuanceVotes|Veto)|remove|unseed/i.test(x)), 'no way to pull the pool liquidity: ' + fundFns.join(','))
   await reverts(pool.connect(gp).withdraw(0, 1n), 'OnlyController')
   const hNow = await pool.holdings()
   assert(hNow[0] > 0n)
@@ -187,5 +187,38 @@ const reverts = async (p, text) => {
   const ov = await umbrella.overview(0)
   assert.strictEqual(ov[3], pAddr); assert.strictEqual(ov[6], await fund.marketPrice())
   ok('after a year anyone mints the 2% fee (20,000 tokens) into vesting; the umbrella overview reports the pool and its price $' + f6(ov[6]) + ' next to NAV $' + f6(ov[5]))
+  // ---------- security audit #1: queued capital deployment with a one-third veto; rolling mark limit ----------
+  {
+    const T = '0x000000000000000000000000000000000000dEaD'
+    const na = await fund.netAssets()
+    await reverts(fund.deployCapital(T, (na * 2501n) / 10000n, 'too big'), 'above 25% of net assets')
+    await send(fund.deployCapital(T, U(100000), 'deal'))
+    assert.strictEqual(await usdc.balanceOf(T), 0n, 'nothing moves when queued')
+    await reverts(fund.deployCapital(T, U(1), 'second'), 'deployment pending')
+    await reverts(fund.executeDeployment(), 'not ready')
+    const third = (await fund.eligibleSupply()) / 3n
+    assert((await token.balanceOf(alice.address)) > third + U(1), 'alice holds more than a third')
+    await send(fund.connect(alice).vetoDeployment(third + U(1)))
+    await warp(VOTE + 1)
+    await send(fund.executeDeployment())
+    assert.strictEqual(await usdc.balanceOf(T), 0n, 'vetoed by more than a third')
+    await send(fund.connect(alice).withdrawVeto(1))
+    await send(fund.deployCapital(T, U(100000), 'deal 2'))
+    await send(fund.connect(carol).vetoDeployment(U(100000)))
+    await warp(VOTE + 1)
+    await send(fund.executeDeployment())
+    assert.strictEqual(await usdc.balanceOf(T), U(100000), 'a smaller veto does not block')
+    await send(fund.connect(carol).withdrawVeto(2))
+    ok('audit #1 H-01: deployCapital queues at most 25% of net assets; after one voting period it is sent, unless more than a third of eligible supply vetoed it')
+    await warp(VOTE + 1)
+    const inv = await fund.investedValue(), lim = ((await fund.netAssets()) * 2000n) / 10000n
+    await send(fund.markInvestments(inv + lim / 2n, 'up'))
+    await reverts(fund.markInvestments(inv + lim + U(1), 'further up'), 'mark above 20% per period')
+    await send(fund.markInvestments(inv, 'back'))
+    await reverts(fund.markInvestments(inv + U(1), 'again'), 'mark above 20% per period')
+    await warp(VOTE + 1)
+    await send(fund.markInvestments(inv / 2n, 'new period'))
+    ok('audit #1 M-01: valuations move the portfolio value by at most 20% of net assets per voting period, summed over the period')
+  }
   console.log('# ' + n + ' checks passed')
 })().catch((e) => { console.error(e); process.exit(1) })
