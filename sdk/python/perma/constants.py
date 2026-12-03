@@ -7,9 +7,8 @@ ARBITRUM_SEPOLIA = {
     # ladder-as-pool contracts with the audit fixes, deployed 3 Dec 2026
     "umbrella": "0xba7af44966831cebc39317776d575228957d6fd8",
     "usdc": "0x3AF9887aF2331958bE8513d145cffDA6dE942Cb6",
-    # vault and trading-account factories are bound to an umbrella; not yet deployed for this one
-    "vaults": "",
-    "trading_accounts": "",
+    "vaults": "0x28392b632373dad181fc87e85790a7c327525224",
+    "trading_accounts": "0x99e44ecd432b3b56c0208b00d72477625322eb5c",
     "deploy_block": 334568202,
     # Arbitrum charges the base fee only; the cap just has to stay above it.
     "max_fee_gwei": 0.2,

@@ -59,10 +59,9 @@ window.PERMA_NETWORKS = {
     // Arbitrum ignores the tip and charges only the base fee (0.02 gwei on 21 Nov 2026).
     // The cap only has to stay above it; a lower cap means less gas has to sit in the trading key.
     fees: { priorityGwei: '0', maxGwei: '0.2' },
-    // TradingAccountFactory and VaultFactory are bound to an umbrella; the ones of 22 Nov
-    // serve the old one. Empty until they are deployed for the new umbrella.
-    tradingAccounts: '',
-    vaults: '',
+    // TradingAccountFactory and VaultFactory for this umbrella, deployed 3 Dec 2026; vault deposits lock for 120 s.
+    tradingAccounts: '0x99e44ecd432b3b56c0208b00d72477625322eb5c',
+    vaults: '0x28392b632373dad181fc87e85790a7c327525224',
     tkGas: '0.002',
     // Lets MetaMask add the network if it does not know it yet.
     addChain: {

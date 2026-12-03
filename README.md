@@ -34,8 +34,13 @@ one-third holder veto, rolling limit on valuations), deployed 3 Dec 2026. Demo c
 | Perma Buyout (pBUY) – SubFund | `0x1ffc3bb1de6d41196cf3ba91c41f0343eb2ba7fb` |
 | pBUY token | `0xba1d32cbec10d76e19d7dc0a9a15f47e4fbe62d9` |
 | pBUY OrderBook (the ladder) | `0xa9acb5e1df6707d51328b98aeeeddb65655d0be0` |
+| Perma Growth (pGRO) – SubFund, sale open | `0x9c1b6fee8f2474a4db4ebad5cafbaac05d7b17d5` |
+| Perma Agriculture (pAGR) – SubFund, sale open | `0x429cb580bde97b81ef535f23151b0d34a94e6cdf` |
+| TradingAccountFactory (fast trading) | `0x99e44ecd432b3b56c0208b00d72477625322eb5c` |
+| VaultFactory (deposits lock 120 s) | `0x28392b632373dad181fc87e85790a7c327525224` |
+| Uniswap v4 hook (pBUY/mUSDC pool routed into the ladder) | `0xe55E723fec5fcdD5DC19CA07a1E399d6a8262888` |
 
-Trading-account and vault factories are not yet deployed for this umbrella. All addresses:
+All addresses:
 `scripts/perma/arbitrum-sepolia-deployment.json`; the deployment of 22 Nov 2026 (umbrella
 `0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00`, with vaults) is recorded in
 `scripts/perma/arbitrum-sepolia-deployment-2026-11-22.json`.

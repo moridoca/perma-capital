@@ -11,8 +11,8 @@
   "components": "0xd3b2daa68a9b8db46bf4b20876bc5e70e85875dc",
   "fundDeployer": "0x870227ec9b43deadf7d927d52153625e2406f9e7",
   "umbrella": "0xba7af44966831cebc39317776d575228957d6fd8",
-  "tradingAccounts": "",
-  "vaults": "",
+  "tradingAccounts": "0x99e44ecd432b3b56c0208b00d72477625322eb5c",
+  "vaults": "0x28392b632373dad181fc87e85790a7c327525224",
   "subFunds": [
     {
       "name": "Perma Buyout",
@@ -20,11 +20,27 @@
       "token": "0xba1d32cbec10d76e19d7dc0a9a15f47e4fbe62d9",
       "book": "0xa9acb5e1df6707d51328b98aeeeddb65655d0be0",
       "vesting": "0xb6667b9f2d40e8cb39fe313cfe25d4502fa667cf"
+    },
+    {
+      "name": "Perma Growth",
+      "fund": "0x9c1b6fee8f2474a4db4ebad5cafbaac05d7b17d5",
+      "token": "0x1e9c2cd7928b69ae9103e7cfeebef46b77a83d30",
+      "book": "0x25f2a2635805773bf8f631f87e1aa6260cac203f",
+      "vesting": "0x59b198991bc1e6487e0f471431ef8f8b55793c88"
+    },
+    {
+      "name": "Perma Agriculture",
+      "fund": "0x429cb580bde97b81ef535f23151b0d34a94e6cdf",
+      "token": "0xf5063d8463f0c57f8ba837f5287c2e0a44cdd4bc",
+      "book": "0xd3ca03efe6532a9740358dc9e03755ecc9340fcc",
+      "vesting": "0xb9ca7763f3f3cdf5575f1b7ab1c5930620625d9f"
     }
   ],
   "uniswapV4": {
     "poolManager": "0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317",
     "poolSwapTest": "0xf3a39c86dbd13c45365e57fb90fe413371f65af8",
-    "hook": ""
-  }
+    "hook": "0xe55E723fec5fcdD5DC19CA07a1E399d6a8262888",
+    "pool": "pBUY/mUSDC, fee 0, tick spacing 60, float 1,000 + 1,000"
+  },
+  "vaultLockSeconds": 120
 }
