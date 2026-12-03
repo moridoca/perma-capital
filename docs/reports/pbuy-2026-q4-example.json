@@ -1,0 +1,31 @@
+{
+  "schema": "perma-report/1",
+  "example": true,
+  "note": "Illustrative report for the local test chain. The companies and figures are made up; they only show the format.",
+  "fund": "pBUY",
+  "period": "2026-Q4",
+  "asOf": "2026-12-31",
+  "currency": "mUSDC",
+  "preparedBy": "GP",
+  "audited": false,
+  "portfolioValue": 400000,
+  "companies": [
+    {
+      "name": "PortCo A (example)",
+      "sector": "Business services",
+      "country": "DE",
+      "acquired": "2026-11",
+      "ownershipPct": 60,
+      "cost": 400000,
+      "fairValue": 400000,
+      "valuationMethod": "At cost (acquired this quarter)",
+      "source": "Management accounts, unaudited",
+      "pnl": { "period": "LTM", "revenue": 2100000, "ebitda": 310000, "ebit": 240000, "netIncome": 150000 },
+      "balanceSheet": { "totalAssets": 1650000, "netDebt": 420000, "equity": 780000, "cash": 95000 },
+      "kpis": { "employees": 24, "ebitdaMarginPct": 14.8, "netDebtToEbitda": 1.35 }
+    }
+  ],
+  "fundLevel": {
+    "commentary": "First investment closed in November. Valued at cost until the first full quarter of ownership."
+  }
+}

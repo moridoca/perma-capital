@@ -1,0 +1,46 @@
+# Report files: off-chain financials, anchored on-chain
+
+Most of what investors need about the companies a fund owns is not on-chain: revenue, EBITDA, debt,
+KPIs, how the GP values them. The GP publishes that as a file and records it in `ReportRegistry`
+(`contracts/perma/ReportRegistry.sol`) with the **keccak256 hash of the file's exact bytes**, the
+**portfolio value the report states** and, automatically, the fund's **on-chain investedValue** at that
+moment. The dashboard (Reports › Portfolio companies) and the SDK (`Info.reports`) download the file,
+hash it, and show:
+
+- **hash verified**, or **FILE CHANGED** if the file no longer matches what was recorded
+- a **reconciliation**: value stated in the report vs. investedValue at publication and now
+- the companies' figures, with margins, multiple on cost and net debt / EBITDA computed from them
+- flags: GP-reported, audited or not, example data
+
+What it does **not** do: check the figures. They remain the GP's statements; an auditor's opinion can be
+published as a file of its own. A correction is a new report for the same period; earlier ones stay listed.
+
+## Where the file can live
+
+- in this repo under `docs/reports/` → record it as `reports/<name>.json` (relative to the dashboard)
+- on IPFS → `ipfs://<cid>` (shown through ipfs.io)
+- any public `https://` URL
+
+Publish from the dashboard: Funds › Manager › Publish a report (the page hashes the file itself).
+
+## Format (`perma-report/1`, JSON)
+
+```json
+{
+  "schema": "perma-report/1",
+  "fund": "pBUY", "period": "2026-Q4", "asOf": "2026-12-31", "currency": "mUSDC",
+  "preparedBy": "GP", "audited": false, "example": false,
+  "portfolioValue": 400000,
+  "companies": [{
+    "name": "...", "sector": "...", "country": "DE", "acquired": "2026-11", "ownershipPct": 60,
+    "cost": 400000, "fairValue": 400000, "valuationMethod": "...", "source": "Management accounts, unaudited",
+    "pnl": { "period": "LTM", "revenue": 0, "ebitda": 0, "ebit": 0, "netIncome": 0 },
+    "balanceSheet": { "totalAssets": 0, "netDebt": 0, "equity": 0, "cash": 0 },
+    "kpis": { }
+  }],
+  "fundLevel": { "commentary": "..." }
+}
+```
+
+`portfolioValue` should equal the sum of the companies' `fairValue`; the dashboard flags a difference.
+`pbuy-2026-q4-example.json` is made-up example data for the local test chain.

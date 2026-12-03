@@ -20,6 +20,8 @@ window.PERMA_NETWORKS = {
     fees: { priorityGwei: '0', maxGwei: '3' },
     tradingAccounts: '0xa513E6E4b8f2a923D98304ec87F64353C4D5C853',
     vaults: '0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6',
+    // ReportRegistry: off-chain financials anchored by hash (contracts/perma/ReportRegistry.sol)
+    reports: '0x3Aa5ebB10DC797CAC828524e59A333d0A371443c',
     tkGas: '0.05',
     addChain: null
   },

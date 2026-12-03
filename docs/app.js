@@ -157,6 +157,11 @@
     'function liquidityRanges() view returns (uint256[] fundIndex, uint256[] pos, uint256[] low, uint256[] high, uint256[] liq, uint256[] usdcAmt, uint256[] tokenAmt)',
     'function close()'
   ]
+  ABI.reports = [
+    'function count(address fund) view returns (uint256)',
+    'function report(address fund, uint256 index) view returns (tuple(string period, string uri, bytes32 contentHash, uint256 reportedValue, uint256 investedValue, uint64 publishedAt, address publisher))',
+    'function publish(address fund, string period, string uri, bytes32 contentHash, uint256 reportedValue) returns (uint256)'
+  ]
   ABI.vaults = [
     'function count() view returns (uint256)',
     'function vaults(uint256) view returns (address)',
@@ -340,6 +345,31 @@
     return d
   }
 
+  // ---------- off-chain financials, anchored on-chain (contracts/perma/ReportRegistry.sol) ----------
+  // The GP records per sub-fund where a report file is and the keccak256 hash of its bytes. The page
+  // downloads the file, hashes it and shows whether it is still the file that was recorded.
+  async function loadReports(p, f) {
+    if (!CFG.reports) return null
+    const reg = new E.Contract(CFG.reports, ABI.reports, p)
+    const n = Math.min(Number(await reg.count(f.fund)), 40)
+    const rows = await Promise.all(Array.from({ length: n }, (_, i) => reg.report(f.fund, i)))
+    return rows.map((r, i) => ({ i, period: r[0], uri: r[1], hash: r[2], reportedValue: r[3], investedValue: r[4], at: Number(r[5]), publisher: r[6] }))
+  }
+  const repUrl = (uri) => (/^ipfs:\/\//.test(uri) ? 'https://ipfs.io/ipfs/' + uri.slice(7) : new URL(uri, location.href).href)
+  const REPFILE = {} // hash -> { state: 'loading' | 'ok' | 'mismatch' | 'unreachable', data, got }
+  function repFile(r) {
+    const k = r.hash + '|' + r.uri
+    if (REPFILE[k]) return REPFILE[k]
+    REPFILE[k] = { state: 'loading' }
+    fetch(repUrl(r.uri), { cache: 'no-store' }).then((res) => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.arrayBuffer() }).then((buf) => {
+      const bytes = new Uint8Array(buf), got = E.keccak256(bytes)
+      let data = null
+      try { data = JSON.parse(new TextDecoder().decode(bytes)) } catch (e) { data = null }
+      REPFILE[k] = { state: got === r.hash ? 'ok' : 'mismatch', data, got }
+    }).catch((e) => { REPFILE[k] = { state: 'unreachable', err: String(e.message || e) } }).then(() => { if (state.detail) renderReports() })
+    return REPFILE[k]
+  }
+
   async function loadMe(p, funds, d, idx) {
     if (!state.account) return null
     const me = state.account
@@ -418,6 +448,7 @@
       const me = await read((p) => loadMe(p, funds, d, idx))
       let vaults = state.vaults
       try { vaults = await read(loadVaults) } catch (e) { console.warn('PERMA: vaults not read:', e) }
+      try { const r = await read((p) => loadReports(p, f)); if (r) (state.reports || (state.reports = {}))[f.fund] = r } catch (e) { console.warn('PERMA: reports not read:', e) }
       try { await read((p) => scanLogs(p, idx, f, bn)); state.scan[idx].failed = false } catch (e) {
         if (state.scan[idx]) state.scan[idx].failed = true
       }
@@ -888,6 +919,56 @@
   }
 
   // ---------- Reports ----------
+  // Portfolio companies: the latest report file the GP recorded for this sub-fund, checked against its hash.
+  function renderCompanies(f, d, s) {
+    const head = '<div class="rsec"><div class="sechead"><h2>Portfolio companies</h2><small>off-chain, GP-reported, anchored on-chain</small></div>'
+    if (!CFG.reports) return head + '<p class="note">No report registry on this network yet: the companies\' financials are not on-chain, and no report has been anchored. Deploy ReportRegistry and enter its address as <code>reports</code> in docs/config.js.</p></div>'
+    const list = (state.reports || {})[f.fund] || []
+    if (!list.length) return head + '<p class="note">The GP has not published a report for this fund yet (Funds › Manager › Publish a report).</p></div>'
+    const r = list[list.length - 1], file = repFile(r), data = file.data
+    const pill = file.state === 'ok' ? '<span class="pill">hash verified</span>' : file.state === 'mismatch' ? '<span class="pill warn">FILE CHANGED: hash does not match</span>'
+      : file.state === 'unreachable' ? '<span class="pill warn">file not reachable</span>' : '<span class="pill">checking…</span>'
+    const U6n = 10n ** 6n, money = (x) => (x == null || x === '' ? '–' : Number(x).toLocaleString('en-US', { maximumFractionDigits: 0 }))
+    let h = head + '<p class="lead">Report <b>' + esc(r.period) + '</b> · published ' + esc(clock(r.at, true)) + ' by ' + link(r.publisher) + ' · ' + pill +
+      ' · <a target="_blank" rel="noopener" href="' + esc(repUrl(r.uri)) + '">file</a> · hash <span class="mono">' + esc(r.hash.slice(0, 10)) + '…</span></p>'
+    // reconciliation: what the report says the portfolio is worth vs the GP's on-chain valuation
+    const diffNow = r.reportedValue - d.investedValue
+    h += '<div class="rtab"><table class="fin"><tbody>' +
+      '<tr class="hd"><td colspan="2">Reconciliation</td></tr>' +
+      '<tr><td>Portfolio value stated in the report</td><td class="num">' + amt(r.reportedValue) + '</td></tr>' +
+      '<tr><td>On-chain investedValue when it was published</td><td class="num">' + amt(r.investedValue) + '</td></tr>' +
+      '<tr><td>On-chain investedValue now</td><td class="num">' + amt(d.investedValue) + '</td></tr>' +
+      '<tr class="t"><td>Difference to now ' + (diffNow === 0n ? '<small>matches</small>' : '<span class="pill warn">differs</span>') + '</td><td class="num">' + (diffNow < 0n ? '−' + amt(-diffNow) : amt(diffNow)) + '</td></tr></tbody></table></div>'
+    if (file.state !== 'ok' && file.state !== 'mismatch') return h + '</div>'
+    if (!data || !Array.isArray(data.companies)) return h + '<p class="note">The file is not a PERMA report (JSON with a list of companies); open it with the link above.</p></div>'
+    const flags = [data.example ? '<span class="pill warn">example data</span>' : '', data.audited ? '<span class="pill">audited</span>' : '<span class="pill warn">unaudited</span>', '<span class="pill warn">GP-reported</span>'].join(' ')
+    h += '<p class="note">' + flags + (data.asOf ? ' · as of ' + esc(data.asOf) : '') + (data.preparedBy ? ' · prepared by ' + esc(data.preparedBy) : '') + (data.note ? ' · ' + esc(data.note) : '') + '</p>'
+    const sumFv = data.companies.reduce((a, c) => a + Number(c.fairValue || 0), 0)
+    if (Math.abs(sumFv - Number(data.portfolioValue || 0)) > 0.5) h += '<p class="dq">The companies\' fair values add up to ' + money(sumFv) + ', the report states a portfolio value of ' + money(data.portfolioValue) + '.</p>'
+    if (BigInt(Math.round(Number(data.portfolioValue || 0))) * U6n !== r.reportedValue) h += '<p class="dq">The file states ' + money(data.portfolioValue) + ', the on-chain record ' + amt(r.reportedValue) + '.</p>'
+    const row = (k, vals) => '<tr><td class="l">' + k + '</td>' + vals.map((v) => '<td>' + v + '</td>').join('') + '</tr>'
+    const cs = data.companies
+    const g = (c, a, b) => (c[a] && c[a][b] != null ? c[a][b] : null)
+    h += '<div class="rtab"><table class="tt"><thead><tr><th class="l"></th>' + cs.map((c) => '<th>' + esc(c.name) + '</th>').join('') + '</tr></thead><tbody>' +
+      row('Sector / country', cs.map((c) => esc((c.sector || '–') + ' / ' + (c.country || '–')))) +
+      row('Acquired / stake', cs.map((c) => esc((c.acquired || '–') + ' / ' + (c.ownershipPct != null ? c.ownershipPct + '%' : '–')))) +
+      row('<b>Cost</b>', cs.map((c) => money(c.cost))) + row('<b>Fair value</b>', cs.map((c) => money(c.fairValue))) +
+      row('Multiple on cost', cs.map((c) => (c.cost ? (Number(c.fairValue) / Number(c.cost)).toFixed(2) + 'x' : '–'))) +
+      row('Valuation method', cs.map((c) => esc(c.valuationMethod || '–'))) +
+      row('<b>P&amp;L</b> ' + esc((cs[0].pnl && cs[0].pnl.period) || ''), cs.map(() => '')) +
+      row('Revenue', cs.map((c) => money(g(c, 'pnl', 'revenue')))) + row('EBITDA', cs.map((c) => money(g(c, 'pnl', 'ebitda')))) +
+      row('EBITDA margin', cs.map((c) => (g(c, 'pnl', 'revenue') ? ((g(c, 'pnl', 'ebitda') / g(c, 'pnl', 'revenue')) * 100).toFixed(1) + '%' : '–'))) +
+      row('EBIT', cs.map((c) => money(g(c, 'pnl', 'ebit')))) + row('Net income', cs.map((c) => money(g(c, 'pnl', 'netIncome')))) +
+      row('<b>Balance sheet</b>', cs.map(() => '')) +
+      row('Total assets', cs.map((c) => money(g(c, 'balanceSheet', 'totalAssets')))) + row('Cash', cs.map((c) => money(g(c, 'balanceSheet', 'cash')))) +
+      row('Net debt', cs.map((c) => money(g(c, 'balanceSheet', 'netDebt')))) + row('Equity', cs.map((c) => money(g(c, 'balanceSheet', 'equity')))) +
+      row('Net debt / EBITDA', cs.map((c) => (g(c, 'pnl', 'ebitda') ? (g(c, 'balanceSheet', 'netDebt') / g(c, 'pnl', 'ebitda')).toFixed(2) + 'x' : '–'))) +
+      row('Source', cs.map((c) => esc(c.source || '–'))) + '</tbody></table></div>'
+    if (data.fundLevel && data.fundLevel.commentary) h += '<p class="note">GP commentary: ' + esc(data.fundLevel.commentary) + '</p>'
+    if (list.length > 1) h += '<p class="note">Earlier reports: ' + list.slice(0, -1).reverse().map((x) => esc(x.period) + ' (' + esc(clock(x.at, true)) + ', <a target="_blank" rel="noopener" href="' + esc(repUrl(x.uri)) + '">file</a>)').join(' · ') + '</p>'
+    return h + '<p class="note">Margins, multiples and leverage are computed here from the figures in the file. Nothing in the file is checked on-chain except that it is the file the GP recorded.</p></div>'
+  }
+
   function renderReports() {
     const d = state.detail, f = cur(), sc = state.scan[state.selected], s = esc(d.symbol), m = state.me
     const ev = sc ? sc.events : []
@@ -899,6 +980,7 @@
     const deployed = sum('CapitalDeployed', 1), returned = sum('ProceedsReturned', 1)
     const bbSpent = sum('BuybackExecuted', 1), bbBurned = sum('BuybackExecuted', 2)
     const feeTok = sum('ManagementFeeMinted', 1), feeClaimed = sum('Claimed', 1)
+    const divPaid = sum('DividendPaid', 0), divClaimed = sum('DividendClaimed', 1), poolFees = sum('FeesCollected', 0), feeTokBurned = sum('FeesCollected', 1)
     const gain = d.investedValue + returned - deployed
     const sg = (x) => (x < 0n ? '−' + amt(-x) : amt(x))
     const neg = (x) => (x === 0n ? '0' : '−' + amt(x))
@@ -930,9 +1012,23 @@
       fr('Primary sale at $1.00', amt(primary)) + fr('New tokens sold in the pool', amt(followOn)) + fr('Exit proceeds returned', amt(returned)) +
       '<tr class="hd"><td colspan="2">Money out</td></tr>' +
       fr('Capital deployed into investments', neg(deployed)) + fr('Buybacks (tokens burned)', neg(bbSpent), '', amt(bbBurned) + ' ' + s) +
-      fr('Distributions to investors', '0', '', 'by design: nothing is paid out') +
+      fr('Dividends declared (from the surplus pot)', neg(divPaid), '', amt(divClaimed) + ' collected so far') +
       '<tr class="hd"><td colspan="2">Portfolio (GP-reported)</td></tr>' +
       fr('Cost deployed', amt(deployed)) + fr('Proceeds returned', amt(returned)) + fr('Reported value today', amt(d.investedValue)) + fr('Value created', sg(gain), 't') + '</tbody></table></div></div></div>'
+
+    h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Surplus pot</h2><small>from events, mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
+      fr('Pool fees collected', amt(poolFees), '', 'earned by the fund\'s liquidity' + (feeTokBurned > 0n ? '; ' + amt(feeTokBurned) + ' ' + s + ' of fee tokens burned' : '')) +
+      fr('Buybacks', neg(bbSpent), '', 'after holder votes') + fr('Dividends declared', neg(divPaid), '', 'after holder votes') +
+      fr('In the pot now', amt(d.surplus), 't', 'read on-chain') +
+      fr('Approved, not yet used', amt(d.buybackApproved + d.dividendApproved), '', amt(d.buybackApproved) + ' buyback / ' + amt(d.dividendApproved) + ' dividend') + '</tbody></table></div></div>' +
+      '<div class="rsec"><div class="sechead"><h2>The fund in its pool</h2><small>read on-chain</small></div><div class="rtab"><table class="fin"><tbody>' +
+      fr('Pool price', open ? usd(d.marketPrice) : '–', '', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'opens at the close') +
+      fr('The fund\'s mUSDC in the pool', amt(d.polCash), '', 'part of net assets') + fr('The fund\'s tokens in the pool', amt(d.polTokens) + ' ' + s, '', 'treasury stock') +
+      fr('Ranges of the fund', String((d.positions || []).filter((x) => x.isFund).length), '', 'cannot be withdrawn') +
+      fr('Other providers', amt((d.positions || []).filter((x) => !x.isFund).reduce((a, x) => a + x.usdc, 0n)) + ' mUSDC', '', (d.positions || []).filter((x) => !x.isFund).length + ' position(s) through FundPool') +
+      fr('New tokens sold in the pool', amt(followOn), 't', 'mUSDC raised by issuance ranges') + '</tbody></table></div></div></div>'
+
+    h += renderCompanies(f, d, s)
 
     const deals = ev.filter((e) => e.name === 'CapitalDeployed' || e.name === 'ProceedsReturned' || e.name === 'InvestmentsMarked')
     h += '<div class="rsec"><div class="sechead"><h2>Investments and valuations</h2><small>what the contract records</small></div>' +
@@ -945,7 +1041,7 @@
           return '<tr><td class="l">' + esc(when(e)) + '</td><td class="l">' + esc(kind) + '</td><td class="l">' + esc(memo) + '</td><td>' + amount + '</td><td>' + amt(val) + '</td><td>' + txl(e) + '</td></tr>'
         }).join('') })() + '</tbody></table></div>'
         : '<p class="note">No capital has been deployed and no valuation reported yet.</p>') +
-      '<p class="dq">The contracts hold one number for the whole portfolio and a memo per transaction. There are no company-level statements on-chain, so this report cannot show any.</p></div>'
+      '<p class="dq">The contracts hold one number for the whole portfolio and a memo per transaction. Company-level figures are not on-chain: they come from the GP\'s report files under Portfolio companies, checked against the hash recorded on-chain.</p></div>'
 
     const share = d.totalSupply > 0n ? Number((feeTok * 10000n) / d.totalSupply) / 100 : 0
     h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Manager fee</h2><small>' + s + '</small></div><div class="rtab"><table class="fin"><tbody>' +
@@ -1816,6 +1912,16 @@
     { id: 'lpremove', title: 'Remove liquidity', btn: 'Remove', fields: [F.text('pos')],
       why: (d) => need((d.myPositions || []).length > 0, 'No position of this wallet.'),
       steps: async (c, v) => { const p = myPos(c.d, v.pos); if (!p) throw new Error('Not your position.'); return [['Removing position #' + p.pos + ' (' + amt(p.usdc) + ' mUSDC, ' + amt(p.tokens) + ' ' + c.d.symbol + ' and its fees)', c.pool, 'remove', [BigInt(p.pos), p.liq]]] } },
+    { id: 'publishreport', tab: 'gp', gp: true, title: 'Publish a report', lead: 'Put the report file somewhere public (this repo under docs/reports, IPFS or a website), then record it here. The page downloads it, hashes it and records the hash, where it is and the portfolio value it states. Any later change to the file shows as a hash mismatch.', btn: 'Publish',
+      fields: [F.text('per', 'Period, e.g. 2026-Q4'), F.text('uri', 'File: reports/... , https://... or ipfs://...')],
+      why: () => need(!!CFG.reports, 'No report registry on this network yet.'),
+      steps: async (c, v) => {
+        if (!v.per || !v.uri) throw new Error('Give a period and the file\'s location.')
+        const res = await fetch(repUrl(v.uri), { cache: 'no-store' }); if (!res.ok) throw new Error('The file could not be downloaded (HTTP ' + res.status + ').')
+        const bytes = new Uint8Array(await res.arrayBuffer()), hash = E.keccak256(bytes)
+        let value = 0n; try { const j = JSON.parse(new TextDecoder().decode(bytes)); value = BigInt(Math.round(Number(j.portfolioValue || 0))) * 10n ** 6n } catch (e) { value = 0n }
+        return [['Recording report ' + v.per + ' (hash ' + hash.slice(0, 10) + '…, portfolio value ' + amt(value) + ')', new E.Contract(CFG.reports, ABI.reports, c.fund.runner), 'publish', [c.f.fund, v.per, v.uri, hash, value]]]
+      } },
     { id: 'gpkey', tab: 'gp', gp: true, title: 'Move the GP role to a new wallet', lead: 'Step 1 of 2. The new wallet then accepts; until then nothing changes.', btn: 'Propose new key', fields: [F.address('to', 'New GP wallet')],
       why: () => '',
       steps: async (c, v) => [['Proposing ' + short(v.to) + ' as the GP wallet', c.fund, 'proposeGPKey', [v.to]]] },

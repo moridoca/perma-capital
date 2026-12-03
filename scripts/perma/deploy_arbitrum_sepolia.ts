@@ -7,11 +7,12 @@
 //      Arbitrum Sepolia for gas: a faucet, or bridge SepoliaETH at bridge.arbitrum.io.
 //   3. Deploy & Run tab: choose the MetaMask (browser extension) environment.
 //   4. Right-click this file -> Run. MetaMask asks for one confirmation per
-//      transaction: 6 deployments + 1 per sub-fund (9 in total).
+//      transaction: 7 deployments + 1 per sub-fund (10 in total).
 //
 // The script refuses to run on any chain other than Arbitrum Sepolia.
 // Addresses are printed and saved to scripts/perma/arbitrum-sepolia-deployment.json.
-// Afterwards enter umbrella, usdc and the printed deploy block under "arbitrum" in docs/config.js.
+// Afterwards enter umbrella, usdc, tradingAccounts, vaults, reports and the printed deploy block under
+// "arbitrum" in docs/config.js.
 // If a run stops halfway, paste the addresses already printed into EXISTING
 // and run again: finished steps are skipped.
 
@@ -45,7 +46,8 @@ const EXISTING = {
   fundDeployer: '',
   umbrella: '',
   tradingAccounts: '',
-  vaults: ''
+  vaults: '',
+  reports: ''
 }
 
 const OUT_FILE = 'scripts/perma/arbitrum-sepolia-deployment.json'
@@ -119,6 +121,8 @@ const artifact = async (name: string) => {
 
     const tradingAccounts = await deployOrAttach('TradingAccountFactory', [addrOf(umbrella)], EXISTING.tradingAccounts)
     const vaults = await deployOrAttach('VaultFactory', [addrOf(umbrella), VAULT_LOCK_SECONDS], EXISTING.vaults)
+    // off-chain financials anchored by hash: the GP publishes report files through it
+    const reports = await deployOrAttach('ReportRegistry', [], EXISTING.reports)
     const startBlock = Number(await provider.getBlockNumber())
     const launched = Number(await umbrella.subFundCount())
     for (let i = launched; i < SUB_FUNDS.length; i++) {
@@ -139,6 +143,7 @@ const artifact = async (name: string) => {
       components: addrOf(components),
       fundDeployer: addrOf(fundDeployer),
       umbrella: addrOf(umbrella),
+      reports: addrOf(reports),
       tradingAccounts: addrOf(tradingAccounts),
       vaults: addrOf(vaults),
       vaultLockSeconds: VAULT_LOCK_SECONDS,

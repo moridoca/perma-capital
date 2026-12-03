@@ -40,6 +40,7 @@ git ignores the copy).
 | Hyperliquid SDK | Here | Note |
 |---|---|---|
 | `Info.meta`, `all_mids`, `l2_snapshot`, `user_state`, `user_fills`, `candles_snapshot` | same names | `l2_snapshot` quotes the pool at several sizes (a pool has no order list); trades and candles come from the PoolManager's Swap events, so they include trades through any Uniswap router |
+| — | `reports` | the GP's off-chain report files (company P&L, balance sheet, valuation) with a hash check against `ReportRegistry` |
 | — | `quote`, `positions`, `fund_state` | what a trade would pay now; liquidity ranges; NAV, surplus, approvals |
 | `Info.user_vault_equities`, vault details | `user_vault_equities`, `vault_details`, `vaults` | |
 | `Info.subscribe` (websocket) | `subscribe` | polls the chain per block; types `allMids`, `l2Book`, `trades`, `userFills` |

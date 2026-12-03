@@ -41,8 +41,12 @@ const PORT = Number(process.env.PORT || 8545)
   await send(pool.connect(accts[2]).swap(false, U(5000), 0, 0, accts[2].address, G))
   // holders approve new tokens (at most 10% of eligible supply per vote); the GP can offer them once market >= NAV
   await send(fund.proposeIssuance(U(50000))); await send(fund.connect(accts[1]).voteIssuance(U(520000))); await send(fund.connect(accts[3]).executeIssuance()); await send(fund.connect(accts[1]).withdrawIssuanceVotes(1))
+  // the GP publishes the example quarterly report (off-chain file, hash on-chain)
+  const reports = await deploy('ReportRegistry', [])
+  const repBytes = fs.readFileSync(path.join(__dirname, '..', 'docs', 'reports', 'pbuy-2026-q4-example.json'))
+  await send(reports.publish(o.fund, '2026-Q4', 'reports/pbuy-2026-q4-example.json', E.keccak256(repBytes), U(JSON.parse(repBytes).portfolioValue)))
   fs.writeFileSync(path.join(__dirname, 'chain.json'), JSON.stringify({ name: 'local', chain_id: 421614, rpc_url: 'http://127.0.0.1:' + PORT, umbrella: await umbrella.getAddress(), usdc: await usdc.getAddress(),
-    pool_manager: await manager.getAddress(), vaults: await vaults.getAddress(), trading_accounts: await accounts.getAddress(), deploy_block: deployBlock, max_fee_gwei: 3, priority_fee_gwei: 0, log_chunk: 5000,
+    pool_manager: await manager.getAddress(), vaults: await vaults.getAddress(), reports: await reports.getAddress(), trading_accounts: await accounts.getAddress(), deploy_block: deployBlock, max_fee_gwei: 3, priority_fee_gwei: 0, log_chunk: 5000,
     mnemonic: 'test test test test test test test test test test test junk' }, null, 1))
   console.log('READY on http://127.0.0.1:' + PORT)
 })().catch((e) => { console.error(e); process.exit(1) })

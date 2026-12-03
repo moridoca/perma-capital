@@ -79,7 +79,7 @@ selector, five sections, and a tab bar on phones.
 |---|---|
 | Trade | The trading terminal of the selected fund: pool price and NAV, candles from on-chain trades, the pool's depth (read by quoting the pool at several sizes), the trade tape, market and limit orders with a live quote, your liquidity positions, balances, trade history, treasury. While a fund is still in its primary sale, the order column holds the sale and the chart shows its progress |
 | Funds | Every sub-fund under the umbrella. For the selected one: balance sheet, the rules the code enforces with their status right now, and what only the manager can do |
-| Reports | A fund report built from chain data: statement of net assets, capital account since launch, investments and valuations, manager fee, your position, event log, contract addresses |
+| Reports | A fund report: statement of net assets, capital account since launch (dividends included), surplus pot, the fund in its pool, investments and valuations, manager fee, your position, event log, contract addresses, all from chain data. Plus **portfolio companies**: P&L, balance sheet, valuation per company from the GP's off-chain report file, checked against the hash recorded in `ReportRegistry` and reconciled with the on-chain invested value (`docs/reports/README.md`) |
 | Portfolio | The connected wallet: account value, holdings across all funds at market and at NAV, test mUSDC |
 | Govern | Votes to replace a manager, the valuations the GP has reported, the manager of each fund |
 
@@ -125,9 +125,10 @@ What the page does not pretend:
   sellers make it; NAV is a reported number next to it. A limit order fills now as far as
   the pool goes before the limit, and the rest comes back. To wait at a price, provide
   liquidity in a range (Portfolio → Provide liquidity).
-- **There are no company-level statements on-chain.** The contracts hold one number for the
-  whole portfolio and a memo per transaction, so the report shows exactly that. Invested
-  value is flagged as GP-reported wherever it appears.
+- **Company financials are not on-chain.** The contracts hold one number for the whole
+  portfolio and a memo per transaction. Company figures come from the GP's report files; the
+  chain proves only which file was published and when, so the page shows them as GP-reported,
+  with the hash check and a reconciliation against the on-chain invested value.
 - **Valuations cannot be disputed** in this version, and holders cannot replace the GP. A
   valuation moves no price. What it does decide: new tokens can only be offered while the
   pool is at or above NAV, and a buyback only runs while the pool is below NAV and pays at

@@ -144,6 +144,37 @@ class Info:
                         "liquidity": liq, "usdc": px(u), "tokens": px(t), "open": liq > 0})
         return out
 
+    # ---- off-chain financials, anchored on-chain ----------------------
+    def reports(self, name: str, fetch: bool = True) -> List[Dict[str, Any]]:
+        """Reports the GP recorded for one fund (ReportRegistry): period, where the file is, the keccak256 hash of
+        its bytes, the portfolio value it states and the on-chain investedValue when it was published. With
+        fetch=True each file is downloaded and checked: verified is True only if its bytes still hash to the record.
+        Relative paths are resolved against network["dashboard_url"] (default: the GitHub Pages dashboard)."""
+        if not self.network.get("reports"):
+            return []
+        import urllib.request
+        reg = self.contract("ReportRegistry", self.network["reports"])
+        f = self.fund(name)
+        out = []
+        for i in range(reg.functions.count(f["fund"]).call()):
+            period, uri, h, rv, iv, at, who = reg.functions.report(f["fund"], i).call()
+            row = {"index": i, "period": period, "uri": uri, "hash": "0x" + h.hex().removeprefix("0x"), "reportedValue": px(rv),
+                   "investedValueAtPublish": px(iv), "publishedAt": at, "publisher": who}
+            if fetch:
+                url = uri if uri.startswith("http") else ("https://ipfs.io/ipfs/" + uri[7:] if uri.startswith("ipfs://")
+                                                          else self.network.get("dashboard_url", "https://moridoca.github.io/perma-capital/") + uri)
+                try:
+                    data = urllib.request.urlopen(url, timeout=20).read()
+                    row["verified"] = Web3.keccak(data).hex().removeprefix("0x") == row["hash"][2:]
+                    try:
+                        row["content"] = json.loads(data)
+                    except ValueError:
+                        row["content"] = None
+                except Exception as e:  # the file is off-chain: it can be gone
+                    row["verified"], row["error"] = False, str(e)[:200]
+            out.append(row)
+        return out
+
     # ---- accounts -----------------------------------------------------
     def user_state(self, address: str) -> Dict[str, Any]:
         """Balances of a wallet, trading account or vault: mUSDC, fund tokens at the market price, dividends to collect."""

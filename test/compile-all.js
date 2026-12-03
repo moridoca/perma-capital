@@ -19,4 +19,4 @@ if (bad) process.exit(1)
 const art = {}
 for (const f of Object.keys(out.contracts)) for (const [n, c] of Object.entries(out.contracts[f])) if (c.evm.bytecode.object) art[n] = { abi: c.abi, bytecode: '0x' + c.evm.bytecode.object, size: c.evm.deployedBytecode.object.length / 2 }
 fs.writeFileSync('artifacts.json', JSON.stringify(art))
-for (const n of ['PoolManager', 'FundPool', 'SubFund', 'ComponentDeployer', 'PoolDeployer', 'SubFundDeployer', 'UmbrellaFactory', 'Vault', 'VaultFactory', 'TradingAccount', 'TradingAccountFactory']) console.log(n, art[n] && art[n].size)
+for (const n of ['PoolManager', 'FundPool', 'ReportRegistry', 'SubFund', 'ComponentDeployer', 'PoolDeployer', 'SubFundDeployer', 'UmbrellaFactory', 'Vault', 'VaultFactory', 'TradingAccount', 'TradingAccountFactory']) console.log(n, art[n] && art[n].size)

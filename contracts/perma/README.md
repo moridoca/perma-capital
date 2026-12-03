@@ -17,6 +17,7 @@ Prototype for the Remix VM and testnets. mUSDC is play money.
 | ../pool/LocalPoolManager.sol | Uniswap's PoolManager, unchanged, so the Remix VM demo has one; on a testnet Uniswap's own deployment is used. |
 | FundToken.sol | The sub-fund's share token. Freely transferable ERC-20; only the sub-fund can mint. |
 | GPVesting.sol | Holds the manager's fee tokens until they vest. |
+| ReportRegistry.sol | Off-chain financials anchored on-chain: the GP records per sub-fund where a report file is (repo, IPFS, URL), the keccak256 hash of its bytes and the portfolio value it states, next to the on-chain investedValue of that moment. Readers detect any later change to the file. Format: docs/reports/README.md. |
 | Vault.sol | Leader-run vaults, as on Hyperliquid: anyone opens one, trades it in the pools, others deposit. Separate from the funds' own liquidity. With VaultFactory. |
 | TradingAccount.sol | Trading account with session keys (fast trading without wallet prompts) and batch(): several trades in one transaction. With TradingAccountFactory. |
 | Deployers.sol | Helpers that keep every contract under the 24 KB size limit (EIP-170); PoolDeployer creates the FundPool. |
@@ -169,7 +170,7 @@ ComponentDeployer 4,191 · UmbrellaFactory 3,142 bytes; all below 24,576.
 
 ## Known limits
 
-- GP-reported investment value is not verified on-chain.
+- GP-reported investment value is not verified on-chain. Company financials live in off-chain report files; the chain only proves which file the GP published and when (ReportRegistry), not that its figures are right.
 - There is no NAV anchor. The pool can trade far below NAV (a discount that
   persists, as with listed closed-end funds and investment trusts) or far above it.
   In the tests a sale of 110,000 tokens (11% of supply) took the pool from $1.11
