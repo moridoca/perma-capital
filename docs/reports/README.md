@@ -32,7 +32,11 @@ published as a file of its own. A correction is a new report for the same period
    the transaction. It refuses a file that is not `perma-report/1`, is for another period or sub-fund, or whose fair
    values do not add up to `portfolioValue`, and warns when the value is more than 20% away from the on-chain
    valuation or the period is already recorded (then it is a correction).
-4. **Status**: Reports › Portfolio companies shows every sub-fund with its latest period, whether the file still matches
+4. **Present**: Reports › *Quarterly investor presentation* turns a recorded report into slides (cover, at a glance,
+   highlights, portfolio, value bridge against the previous report, one slide per company, capital account, outlook and
+   risks, where the figures come from). *Print / save as PDF* gives one 16:9 page per slide. Highlights, outlook and
+   risks come from the report's `fundLevel` (filled in the builder); report figures and live on-chain figures are labelled apart.
+5. **Status**: Reports › Portfolio companies shows every sub-fund with its latest period, whether the file still matches
    its hash, and whether the last ended quarter is covered.
 
 ## Format (`perma-report/1`, JSON)
@@ -50,7 +54,7 @@ published as a file of its own. A correction is a new report for the same period
     "balanceSheet": { "totalAssets": 0, "netDebt": 0, "equity": 0, "cash": 0 },
     "kpis": { }
   }],
-  "fundLevel": { "commentary": "..." }
+  "fundLevel": { "commentary": "...", "highlights": ["..."], "outlook": "...", "risks": ["..."] }
 }
 ```
 
