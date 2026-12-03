@@ -1,6 +1,7 @@
 node_modules/
 .DS_Store
 test/artifacts.json
+test/artifacts-uni.json
 test/package-lock.json
 chain.json
 sdk/python/examples/config.json

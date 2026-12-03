@@ -126,6 +126,14 @@ class Exchange:
 
         def parse(rc):
             statuses = []
+            if self.mode == "vault":  # vault trades go through Uniswap's router: the vault's Traded event says what filled
+                names = {f["index"]: f["name"] for f in funds}
+                for e in self.vault.events.Traded().process_receipt(rc, errors=DISCARD):
+                    a = e["args"]
+                    if a["fundIndex"] in names:
+                        statuses.append({"filled": {"coin": names[a["fundIndex"]], "side": "B" if a["buy"] else "A", "totalSz": px(a["tokens"]),
+                                                    "avgPx": px(a["usdc"] * ONE // a["tokens"]) if a["tokens"] else "0", "usdc": px(a["usdc"])}})
+                return {"type": "order", "data": {"statuses": statuses or [{"error": "nothing filled"}]}}
             for f in funds:
                 for e in f["poolC"].events.Swapped().process_receipt(rc, errors=DISCARD):
                     a = e["args"]
@@ -145,6 +153,8 @@ class Exchange:
         A buy pays at most `sz` x `limit_px` mUSDC; the pool sells up to `limit_px`, so you get at least `sz`
         tokens if it fills completely (more when the price was better), and unspent mUSDC stays with you.
         If the market is already past the limit, the pool refuses and nothing is sent.
+        In vault mode the trade goes through Uniswap's Universal Router, whose v4 swaps have no price limit: it is
+        all or nothing, undone whole if it would leave the price past `limit_px` or the vault's band.
         """
         tif = order_type.get("limit", {}).get("tif", "Ioc")
         if tif not in ("Ioc", "Gtc"):

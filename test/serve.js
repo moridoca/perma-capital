@@ -2,6 +2,7 @@
 // PoolManager, the umbrella with two sub-funds, vaults and trading accounts. For the dashboard, the Python
 // SDK tests and trying the examples without a testnet: npm run serve, then see sdk/python/README.md.
 // Hardhat's chain (cancun, which Uniswap v4 needs); accounts come from Hardhat's default mnemonic.
+const { deployUniswap, linkLib } = require('./uniswap-local')
 const hre = require('hardhat'), { ethers: E } = require('ethers'), fs = require('fs'), path = require('path')
 const { JsonRpcServer } = require('hardhat/internal/hardhat-network/jsonrpc/server')
 const ART = JSON.parse(fs.readFileSync(path.join(__dirname, 'artifacts.json'), 'utf8'))
@@ -24,8 +25,10 @@ const PORT = Number(process.env.PORT || 8545)
   const umbrella = await deploy('UmbrellaFactory', [await usdc.getAddress(), await fd.getAddress(), Number(process.env.YEAR || 31536000), Number(process.env.VOTING || 180)])
   for (const [n, s] of [['Perma Buyout', 'pBUY'], ['Perma Growth', 'pGRO']]) await send(umbrella.createSubFund(n, s))
   const accounts = await deploy('TradingAccountFactory', [await umbrella.getAddress()])
-  const vaultImpl = await deploy('Vault', [])
-  const vaults = await deploy('VaultFactory', [await umbrella.getAddress(), await vaultImpl.getAddress(), Number(process.env.LOCK || 3)])
+  const uni = await deployUniswap(accts[0], await manager.getAddress())
+  const vaultLib = await deploy('VaultUniswap', [])
+  const vaultImpl = await new E.ContractFactory(ART.Vault.abi, linkLib(ART.Vault.bytecode, await vaultLib.getAddress()), accts[0]).deploy(); await vaultImpl.waitForDeployment()
+  const vaults = await deploy('VaultFactory', [await umbrella.getAddress(), await vaultImpl.getAddress(), Number(process.env.LOCK || 3), [uni.positionManager, uni.universalRouter, uni.permit2]])
   const o = await umbrella.overview(0)
   const fund = new E.Contract(o.fund, ART.SubFund.abi, accts[0]), token = new E.Contract(o.token, ART.FundToken.abi, accts[0])
   // accounts 1-7 get mUSDC; 1-3 buy in the sale; the GP (account 0) closes it and deploys capital
@@ -52,7 +55,7 @@ const PORT = Number(process.env.PORT || 8545)
   const repBytes = fs.readFileSync(path.join(__dirname, '..', 'docs', 'reports', 'pbuy-2026-q4-example.json'))
   await send(reports.publish(o.fund, '2026-Q4', 'reports/pbuy-2026-q4-example.json', E.keccak256(repBytes), U(JSON.parse(repBytes).portfolioValue)))
   fs.writeFileSync(path.join(__dirname, 'chain.json'), JSON.stringify({ name: 'local', chain_id: 421614, rpc_url: 'http://127.0.0.1:' + PORT, umbrella: await umbrella.getAddress(), usdc: await usdc.getAddress(),
-    pool_manager: await manager.getAddress(), vaults: await vaults.getAddress(), reports: await reports.getAddress(), trading_accounts: await accounts.getAddress(), deploy_block: deployBlock, max_fee_gwei: 3, priority_fee_gwei: 0, log_chunk: 5000,
+    pool_manager: await manager.getAddress(), uniswap: uni, vaults: await vaults.getAddress(), reports: await reports.getAddress(), trading_accounts: await accounts.getAddress(), deploy_block: deployBlock, max_fee_gwei: 3, priority_fee_gwei: 0, log_chunk: 5000,
     mnemonic: 'test test test test test test test test test test test junk' }, null, 1))
   console.log('READY on http://127.0.0.1:' + PORT)
 })().catch((e) => { console.error(e); process.exit(1) })

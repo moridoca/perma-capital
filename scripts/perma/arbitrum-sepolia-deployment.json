@@ -12,7 +12,7 @@
   "umbrella": "0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912",
   "reports": "0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1",
   "tradingAccounts": "0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA",
-  "vaults": "0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181",
+  "vaults": "0x6299c44FC473720012e3281FfDC8C5B6B5642793",
   "vaultLockSeconds": 120,
   "subFunds": [
     {
@@ -38,7 +38,14 @@
     }
   ],
   "vaultsFixedTerms": "0x97aA64650467703aF2b906F2267a298c15Ecc499",
-  "vaultImplementation": "0xE3D2ac420F7dE64657162933fD38dBCFf754027C",
-  "vaultsDeployBlock": 334764545,
-  "vaultsNote": "Configurable vaults: Vault implementation (tx 0x7a2e1960854048a9465fc06e1edb8c9ff27ce80b78695adeb225e0c6ff89d8fe) + VaultFactory(umbrella, implementation, 120). The fixed-terms factory is kept as vaultsFixedTerms."
+  "vaultImplementation": "0x2C497b1be86Bab78b8Dd4a6BB55A2E0cEefB94d4",
+  "vaultsDeployBlock": 334776913,
+  "vaultsNote": "Vaults on Uniswap periphery: VaultUniswap library, Vault implementation (linked), VaultFactory(umbrella, implementation, 120, [PositionManager, UniversalRouter, Permit2]). Earlier factories: vaultsConfigurableFundPool, vaultsFixedTerms.",
+  "vaultsConfigurableFundPool": "0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181",
+  "vaultUniswapLibrary": "0x0bb19b25046977B7c1DFDE170f4058d16696eB44",
+  "vaultsUniswap": {
+    "positionManager": "0xAc631556d3d4019C95769033B5E719dD77124BAc",
+    "universalRouter": "0xefd1d4bd4cf1e86da286bb4cb1b8bced9c10ba47",
+    "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+  }
 }
