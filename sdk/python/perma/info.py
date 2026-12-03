@@ -289,6 +289,7 @@ class Info:
             c = v.functions.config().call()
             out["config"] = {"profitShareBps": c[0], "leaderMinBps": c[1], "lockSeconds": c[2], "maxPremiumBps": c[3], "maxDiscountBps": c[4],
                              "maxPositions": c[5], "fundMask": c[6], "depositCap": px(c[7]), "minDeposit": px(c[8]), "allowlist": c[9], "hooks": c[10],
+                             "poolPolicy": c[11] if len(c) > 11 else 0, "band": None if c[3] == 65535 else (c[4], c[3]),
                              "hookFlags": v.functions.hookFlags().call()}
         except Exception:
             out["config"] = None

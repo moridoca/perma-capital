@@ -145,8 +145,13 @@ nav = float(info.fund_state("pBUY")["nav"])
 r = good(vex.provide_liquidity("pBUY", 2_000, 0, round(nav * 0.90, 6), round(min(nav * 0.99, float(info.all_mids()["pBUY"]) * 0.99), 6)))
 lq = info.vault_details(vault)["liquidity"]
 assert len(lq) == 1 and float(lq[0]["usdc"]) > 1_900 and float(lq[0]["tokens"]) == 0, lq
-assert vex.provide_liquidity("pBUY", 100, 0, round(nav * 0.9, 6), round(nav * 1.2, 6))["status"] == "err"  # outside NAV -55% .. +5%
+# NAV is only a reference: a full-range position (like Uniswap's "Full range") next to it
+good(vex.provide_liquidity("pBUY", 200, 100, full_range=True))
+lq = info.vault_details(vault)["liquidity"]
+assert len(lq) == 2 and float(lq[1]["pxLow"]) < 0.001 and float(lq[1]["pxHigh"]) > 1000, lq
+assert info.vault_details(vault)["config"]["band"] is None and info.vault_details(vault)["config"]["poolPolicy"] == 1
 good(vex.collect_fees("pBUY", 0))
+good(vex.remove_liquidity("pBUY", 1))
 good(vex.remove_liquidity("pBUY", 0))
 assert info.vault_details(vault)["liquidity"] == []
 assert Exchange(dave, NET, vault_address=vault, info=info).order("pBUY", True, 10, round(mid * 1.01, 6))["status"] == "err"  # not leader, not agent

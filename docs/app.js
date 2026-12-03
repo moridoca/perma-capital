@@ -169,12 +169,13 @@
     'function tokensTotal(uint256 fundIndex) view returns (uint256)',
     'function buy(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256 limitPrice) returns (uint256, uint256)',
     'function sell(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256 limitPrice) returns (uint256, uint256)',
+    'function addLiquidity(uint256 fundIndex, uint256 pool, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh) returns (uint256 pos)',
     'function addLiquidity(uint256 fundIndex, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh) returns (uint256 pos)',
     'function removeLiquidity(uint256 rangeIndex, uint128 liquidity)',
     'function collectDividends()',
     'function liquidityRanges() view returns (uint256[] fundIndex, uint256[] pos, uint256[] low, uint256[] high, uint256[] liq, uint256[] usdcAmt, uint256[] tokenAmt)',
     'function close()',
-    'function config() view returns ((uint16 profitShareBps, uint16 leaderMinBps, uint32 lockSeconds, uint16 maxPremiumBps, uint16 maxDiscountBps, uint8 maxRanges, uint64 fundMask, uint256 depositCap, uint256 minDeposit, bool allowlist, address hooks))',
+    'function config() view returns ((uint16 profitShareBps, uint16 leaderMinBps, uint32 lockSeconds, uint16 maxPremiumBps, uint16 maxDiscountBps, uint8 maxRanges, uint64 fundMask, uint256 depositCap, uint256 minDeposit, bool allowlist, address hooks, uint8 poolPolicy))',
     'function hookFlags() view returns (uint16)',
     'function posm() view returns (address)',
     'function increaseLiquidity(uint256 rangeIndex, uint256 usdcMax, uint256 tokensMax)',
@@ -200,15 +201,20 @@
     'function count() view returns (uint256)',
     'function vaults(uint256) view returns (address)',
     'function create(string name, string description, uint256 usdcAmount) returns (address)',
-    'function createWithConfig(string name, string description, uint256 usdcAmount, (uint16 profitShareBps, uint16 leaderMinBps, uint32 lockSeconds, uint16 maxPremiumBps, uint16 maxDiscountBps, uint8 maxRanges, uint64 fundMask, uint256 depositCap, uint256 minDeposit, bool allowlist, address hooks) c) returns (address)',
-    'function defaultConfig() view returns ((uint16 profitShareBps, uint16 leaderMinBps, uint32 lockSeconds, uint16 maxPremiumBps, uint16 maxDiscountBps, uint8 maxRanges, uint64 fundMask, uint256 depositCap, uint256 minDeposit, bool allowlist, address hooks))',
+    'function createWithConfig(string name, string description, uint256 usdcAmount, (uint16 profitShareBps, uint16 leaderMinBps, uint32 lockSeconds, uint16 maxPremiumBps, uint16 maxDiscountBps, uint8 maxRanges, uint64 fundMask, uint256 depositCap, uint256 minDeposit, bool allowlist, address hooks, uint8 poolPolicy) c) returns (address)',
+    'function defaultConfig() view returns ((uint16 profitShareBps, uint16 leaderMinBps, uint32 lockSeconds, uint16 maxPremiumBps, uint16 maxDiscountBps, uint8 maxRanges, uint64 fundMask, uint256 depositCap, uint256 minDeposit, bool allowlist, address hooks, uint8 poolPolicy))',
     'function LOCK() view returns (uint256)'
   ]
   ABI.hook = ['function getHookPermissions() view returns (uint16)']
+  // Vaults of the first configurable factory: terms without a pool policy, liquidity only in the fund's pool.
+  ABI.vcfgOld = ['function config() view returns ((uint16 profitShareBps, uint16 leaderMinBps, uint32 lockSeconds, uint16 maxPremiumBps, uint16 maxDiscountBps, uint8 maxRanges, uint64 fundMask, uint256 depositCap, uint256 minDeposit, bool allowlist, address hooks))']
   // Uniswap's v4 periphery: the PositionManager that holds vault positions as NFTs, and StateView for reading them.
-  ABI.posm = ['function getPoolAndPositionInfo(uint256 tokenId) view returns ((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) poolKey, uint256 info)', 'function ownerOf(uint256) view returns (address)']
+  ABI.posm = ['function getPoolAndPositionInfo(uint256 tokenId) view returns ((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) poolKey, uint256 info)', 'function ownerOf(uint256) view returns (address)',
+    'function initializePool((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, uint160 sqrtPriceX96) payable returns (int24)']
   ABI.stateView = ['function getPositionInfo(bytes32 poolId, address owner, int24 tickLower, int24 tickUpper, bytes32 salt) view returns (uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128)',
-    'function getFeeGrowthInside(bytes32 poolId, int24 tickLower, int24 tickUpper) view returns (uint256 feeGrowthInside0X128, uint256 feeGrowthInside1X128)']
+    'function getFeeGrowthInside(bytes32 poolId, int24 tickLower, int24 tickUpper) view returns (uint256 feeGrowthInside0X128, uint256 feeGrowthInside1X128)',
+    'function getSlot0(bytes32 poolId) view returns (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee)',
+    'function getLiquidity(bytes32 poolId) view returns (uint128)']
   ABI.accounts = [
     'function accountOf(address) view returns (address)',
     'function create(address key, uint64 expiry, uint128 volumeCap, uint16 maxPremiumBps, uint16 maxDiscountBps) payable returns (address)'
@@ -358,6 +364,20 @@
     const o0 = (((fg[0] - pi[1]) & M) * pi[0]) / Q, o1 = (((fg[1] - pi[2]) & M) * pi[0]) / Q
     return meta && meta.tokenIs0 ? [o1, o0] : [o0, o1] // [mUSDC, tokens]
   }
+  // A position NFT's pool as the PositionManager recorded it. `other` when it is not the fund's own pool: then its own
+  // fee tier, tick spacing, hook and price (from StateView), since the fund's price is that of its own pool.
+  async function nftPool(p, pmAddr, tokenId, meta) {
+    const [key] = await new E.Contract(pmAddr, ABI.posm, p).getPoolAndPositionInfo(tokenId)
+    const r = { pfee: Number(key[2]), pspacing: Number(key[3]), phooks: key[4] }
+    if (!meta || (r.pfee === meta.fee && r.pspacing === meta.spacing && BigInt(r.phooks) === BigInt(meta.hooks))) return r
+    const id = poolIdOf(key[0], key[1], r.pfee, r.pspacing, r.phooks), s0 = await new E.Contract(CFG.uniswap.stateView, ABI.stateView, p).getSlot0(id)
+    return Object.assign(r, { other: true, px: priceFromSqrt(s0[0], meta.tokenIs0) })
+  }
+  const poolIdOf = (c0, c1, fee, sp, hooks) => E.keccak256(E.AbiCoder.defaultAbiCoder().encode(['address', 'address', 'uint24', 'int24', 'address'], [c0, c1, fee, sp, hooks]))
+  // mUSDC per token (6 decimals both) from a pool's sqrtPriceX96, as a 6-decimal integer.
+  const priceFromSqrt = (sq, tokenIs0) => { const S = BigInt(sq); if (S === 0n) return 0n; const Q = 1n << 192n; return tokenIs0 ? (S * S * 1000000n) / Q : (Q * 1000000n) / (S * S) }
+  // ... and back: the sqrtPriceX96 of a price in mUSDC per token (for a new pool's starting price).
+  const sqrtFromPrice = (px, tokenIs0) => { const r = tokenIs0 ? px : 1 / px; return BigInt(Math.floor(Math.sqrt(r) * 2 ** 48)) * (1n << 48n) }
   async function loadVaults(p, funds) {
     if (!CFG.vaults) return []
     await Promise.all(funds.map((f) => poolMeta(p, f).catch(() => null)))
@@ -372,7 +392,8 @@
     const addrs = await Promise.all(Array.from({ length: n }, (_, i) => fac.vaults(i)))
     return Promise.all(addrs.map(async (a) => {
       const v = new E.Contract(a, ABI.vault, p)
-      const [i, pos, mine, lr, c, hf] = await Promise.all([v.info(), v.positions(), state.account ? v.position(state.account) : null, v.liquidityRanges().catch(() => null), v.config().catch(() => null), v.hookFlags().catch(() => 0n)])
+      const [i, pos, mine, lr, c, hf] = await Promise.all([v.info(), v.positions(), state.account ? v.position(state.account) : null, v.liquidityRanges().catch(() => null),
+        v.config().catch(() => new E.Contract(a, ABI.vcfgOld, p).config().catch(() => null)), v.hookFlags().catch(() => 0n)])
       const al = c && c[9] && state.account ? await v.allowed(state.account).catch(() => false) : null
       // Unclaimed fees of each range, the way Uniswap's "calculate fees" guide gets them without a transaction:
       // the pool's collect, simulated as the vault (eth_call from the vault's address), returns what it would pay.
@@ -381,12 +402,14 @@
       const pmAddr = await v.posm().catch(() => null)
       const fees = !lr ? [] : await Promise.all([...lr[0]].map((x, k) => { const f = funds[Number(x)]; if (!f) return null
         return pmAddr && CFG.uniswap ? nftFees(p, pmAddr, lr[1][k], state.pmeta[f.pool]).catch(() => null) : new E.Contract(f.pool, ABI.pool, p).collect.staticCall(lr[1][k], { from: a }).catch(() => null) }))
+      // The pool each position NFT is in: the fund's own pool or another v4 pool of the pair (fee tier, spacing, hook).
+      const pools = !lr || !pmAddr || !CFG.uniswap ? [] : await Promise.all([...lr[1]].map((id, k) => nftPool(p, pmAddr, id, state.pmeta[(funds[Number(lr[0][k])] || {}).pool]).catch(() => null)))
       return {
         addr: a, posm: pmAddr, name: i[0], desc: i[1], leader: i[2], closed: i[3], shares: i[4], value: i[5], price: i[6], issue: i[7], cash: i[8], leaderShares: i[9], lock: Number(i[10]),
         pos: [...pos[0]].map((x, k) => ({ fund: Number(x), tokens: pos[1][k], price: pos[2][k] })),
         me: mine ? { shares: mine[0], worth: mine[1], paid: mine[2], unlock: Number(mine[3]), allowed: al } : null,
-        cfg: c ? { ps: Number(c[0]), lm: Number(c[1]), lock: Number(c[2]), prem: Number(c[3]), disc: Number(c[4]), mr: Number(c[5]), mask: c[6], cap: c[7], min: c[8], al: c[9], hooks: c[10], flags: Number(hf) } : null,
-        ranges: lr ? [...lr[0]].map((x, k) => ({ i: k, fund: Number(x), pos: lr[1][k], low: lr[2][k], high: lr[3][k], liq: lr[4][k], usdc: lr[5][k], tokens: lr[6][k], feeU: fees[k] ? fees[k][0] : null, feeT: fees[k] ? fees[k][1] : null })) : []
+        cfg: c ? { ps: Number(c[0]), lm: Number(c[1]), lock: Number(c[2]), prem: Number(c[3]), disc: Number(c[4]), mr: Number(c[5]), mask: c[6], cap: c[7], min: c[8], al: c[9], hooks: c[10], flags: Number(hf), pp: c.length > 11 ? Number(c[11]) : 0, v1: c.length <= 11 } : null,
+        ranges: lr ? [...lr[0]].map((x, k) => Object.assign({ i: k, fund: Number(x), pos: lr[1][k], low: lr[2][k], high: lr[3][k], liq: lr[4][k], usdc: lr[5][k], tokens: lr[6][k], feeU: fees[k] ? fees[k][0] : null, feeT: fees[k] ? fees[k][1] : null }, pools[k] || {})) : []
       }
     }))
   }
@@ -1209,7 +1232,7 @@
   const symOf = (i) => (state.funds[i] ? state.funds[i].symbol : 'fund ' + i)
   const priceOf = (i) => (state.funds[i] ? state.funds[i].price : 0n)
   const TICK_STEP = 0.006 // the pools' tick spacing of 60 is about 0.6% between usable prices
-  const inRange = (r) => { const p = priceOf(r.fund); return p > 0n && r.low <= p && p <= r.high }
+  const inRange = (r) => { const p = rPx(r); return p > 0n && r.low <= p && p <= r.high }
   // What a vault holds, valued as the page shows it: cash, tokens at the price the vault counts them at, ranges at the pool price.
   // The contract's cashTotal and tokensTotal include what sits in the vault's ranges; free = not in a range.
   const vFree = (v, i) => ({
@@ -1232,25 +1255,30 @@
   }
   // A position's range drawn like Uniswap's: the range as a bar, the pool price as a marker.
   function rangeBar(r) {
-    const p = num(priceOf(r.fund)), lo = num(r.low), hi = num(r.high)
+    const p = num(rPx(r)), lo = isFull(r) ? (p || 1) * 0.2 : num(r.low), hi = isFull(r) ? (p || 1) * 5 : num(r.high)
     const a = Math.min(lo, p || lo) * 0.97, b = Math.max(hi, p || hi) * 1.03, x = (y) => (((y - a) / (b - a)) * 100).toFixed(2)
     return '<div class="urbar"><i class="span" style="left:' + x(lo) + '%;width:' + (x(hi) - x(lo)).toFixed(2) + '%"></i>' + (p ? '<i class="now" style="left:' + x(p) + '%"></i>' : '') + '</div>'
   }
   // Ticks, as Uniswap counts prices: price = 1.0001^tick of currency1 in currency0. Both tokens have 6 decimals, so the
   // tick of a price in mUSDC per token is log1.0001(price), negated when mUSDC is currency0.
   const metaOf = (i) => (state.funds[i] ? state.pmeta[state.funds[i].pool] : null)
-  const tickAt = (i, price) => { const m = metaOf(i), x = typeof price === 'number' ? price : num(price); if (!m || !(x > 0)) return null; const t = Math.log(x) / Math.log(1.0001); return Math.round((m.tokenIs0 ? t : -t) / m.spacing) * m.spacing }
+  const tickAt = (i, price, sp) => { const m = metaOf(i), x = typeof price === 'number' ? price : num(price); if (!m || !(x > 0)) return null; const t = Math.log(x) / Math.log(1.0001), g = sp || m.spacing; return Math.round((m.tokenIs0 ? t : -t) / g) * g }
   // What the pool will make of a typed range (FundPool._range): each price to its tick, rounded down, then the lower
   // tick down and the upper tick up to the tick spacing. Returns the ticks and the prices they stand for.
-  function snapRange(i, lo, hi) {
-    const m = metaOf(i); if (!m || !(lo > 0) || !(hi > lo)) return null
+  function snapRange(i, lo, hi, mm) {
+    const m = mm || metaOf(i); if (!m || !(lo > 0) || !(hi > lo) || !isFinite(hi)) return null
     const tk = (x) => Math.floor((m.tokenIs0 ? 1 : -1) * Math.log(x) / Math.log(1.0001))
     const a = tk(lo), b = tk(hi), x = Math.min(a, b), y = Math.max(a, b)
     const t0 = Math.floor(x / m.spacing) * m.spacing, t1 = Math.ceil(y / m.spacing) * m.spacing
     const px = (t) => Math.pow(1.0001, m.tokenIs0 ? t : -t), p0 = px(t0), p1 = px(t1)
     return { t0, t1, lo: Math.min(p0, p1), hi: Math.max(p0, p1) }
   }
-  const ticksOf = (r) => { const a = tickAt(r.fund, r.low), b = tickAt(r.fund, r.high); return a === null ? null : [Math.min(a, b), Math.max(a, b)] }
+  const ticksOf = (r) => { if (isFull(r)) return null; const a = tickAt(r.fund, r.low, r.pspacing), b = tickAt(r.fund, r.high, r.pspacing); return a === null ? null : [Math.min(a, b), Math.max(a, b)] }
+  // A position's own pool price (another fee tier has its own), whether it covers every price, and prices as Uniswap writes them.
+  const rPx = (r) => (r.other ? r.px : priceOf(r.fund))
+  const isFull = (r) => num(r.low) < 1e-5 && num(r.high) > 1e9
+  const pxTxt = (x) => { const y = typeof x === 'number' ? x : num(x); return y > 1e9 ? '∞' : y < 1e-5 ? '0' : y.toFixed(4) }
+  const tierOf = (r) => (r.other ? (r.pfee / 10000).toFixed(r.pfee % 100 ? 4 : 2) + '%' : feeTier(r.fund))
   const feeTier = (i) => { const m = metaOf(i); return m ? (m.fee / 10000).toFixed(2) + '%' : '0.30%' }
   // Pool figures as Uniswap's pool page shows them: value locked, volume and fees of the last 24 hours, the liquidity
   // active at the current price. Only for the selected fund (its swaps are the ones read from the chain).
@@ -1267,7 +1295,7 @@
   // A range's share of the fees: its liquidity over the liquidity active at the price, times the last 24 hours' fees.
   // An estimate: it assumes tomorrow trades like the last 24 hours and the price stays in the range.
   function feeEstimate(r, ps) {
-    if (!ps || r.fund !== state.selected || !inRange(r) || ps.active <= 0n) return null
+    if (!ps || r.other || r.fund !== state.selected || !inRange(r) || ps.active <= 0n) return null
     const day = ps.fees * (Number(r.liq) / Number(ps.active)), val = num(r.usdc) + num(r.tokens) * num(priceOf(r.fund))
     return { day, apr: val > 0 ? (day * 365) / val : null }
   }
@@ -1285,11 +1313,11 @@
     return undefined
   }
   function positionCard(v, r, lead, ps) {
-    const s = esc(symOf(r.fund)), on = inRange(r), p = priceOf(r.fund), tk = ticksOf(r), est = feeEstimate(r, ps)
-    let h = '<div class="upos"><div class="uposh"><div class="upair"><span class="utok">' + s.slice(1, 2) + '</span><span class="utok u">$</span><b>' + s + ' / mUSDC</b><span class="pill">' + feeTier(r.fund) + '</span>' + (v.posm ? '<a class="uid" target="_blank" rel="noopener" href="' + esc(CFG.explorer) + '/token/' + esc(v.posm) + '?a=' + r.pos + '" title="Uniswap v4 position NFT, owned by the vault">NFT #' + r.pos + ' ↗</a>' : '<small class="uid">#' + r.pos + '</small>') + '</div>' +
+    const s = esc(symOf(r.fund)), on = inRange(r), p = rPx(r), tk = ticksOf(r), est = feeEstimate(r, ps)
+    let h = '<div class="upos"><div class="uposh"><div class="upair"><span class="utok">' + s.slice(1, 2) + '</span><span class="utok u">$</span><b>' + s + ' / mUSDC</b><span class="pill">' + tierOf(r) + '</span>' + (isFull(r) ? '<span class="pill">Full range</span>' : '') + (r.phooks && BigInt(r.phooks) !== 0n ? '<span class="pill hook">hook</span>' : '') + (v.posm ? '<a class="uid" target="_blank" rel="noopener" href="' + esc(CFG.explorer) + '/token/' + esc(v.posm) + '?a=' + r.pos + '" title="Uniswap v4 position NFT, owned by the vault">NFT #' + r.pos + ' ↗</a>' : '<small class="uid">#' + r.pos + '</small>') + '</div>' +
       '<span class="ustat ' + (on ? 'on' : 'off') + '"><i></i>' + (on ? 'In range' : 'Out of range') + '</span></div>' +
       rangeBar(r) +
-      '<div class="uposg"><div><span>Min price</span><b class="num">' + num(r.low).toFixed(4) + '</b>' + (tk ? '<small>tick ' + tk[0] + '</small>' : '') + '</div><div><span>Max price</span><b class="num">' + num(r.high).toFixed(4) + '</b>' + (tk ? '<small>tick ' + tk[1] + '</small>' : '') + '</div>' +
+      '<div class="uposg"><div><span>Min price</span><b class="num">' + pxTxt(r.low) + '</b>' + (tk ? '<small>tick ' + tk[0] + '</small>' : '') + '</div><div><span>Max price</span><b class="num">' + pxTxt(r.high) + '</b>' + (tk ? '<small>tick ' + tk[1] + '</small>' : '') + '</div>' +
       '<div><span>Pool price</span><b class="num">' + (p > 0n ? num(p).toFixed(4) : '–') + '</b><small>' + s + ' in mUSDC</small></div><div><span>Liquidity</span><b class="num">' + cmp(Number(r.liq) / 1e6) + '</b><small>units of L</small></div>' +
       '<div><span>Holds now</span><b class="num">' + amt(r.usdc) + ' mUSDC</b><small>' + amt(r.tokens) + ' ' + s + '</small></div><div><span>Value</span><b class="num">$' + cmp(num(r.usdc) + num(r.tokens) * num(p)) + '</b><small>at the pool price</small></div>' +
       '<div><span>Unclaimed fees</span><b class="num">' + (r.feeU === null ? '–' : amt(r.feeU) + ' mUSDC') + '</b><small>' + (r.feeU === null ? 'not readable' : amt(r.feeT) + ' ' + s) + '</small></div>' +
@@ -1330,17 +1358,23 @@
   // ---- Vault terms (VaultConfig), the vault's equivalent of a Uniswap v4 PoolKey: fixed at creation ----
   const ZERO = '0x0000000000000000000000000000000000000000'
   const HOOK_NAMES = ['before deposit', 'after deposit', 'before withdraw (told only)', 'after withdraw (told only)', 'before trade', 'after trade', 'before add liquidity', 'after add liquidity', 'before remove liquidity', 'after remove liquidity']
-  const DEF_CFG = { ps: 1000, lm: 500, prem: 500, disc: 5500, mr: 8, mask: 0n, cap: 0n, min: 1000000n, al: false, hooks: ZERO, flags: 0 }
+  const DEF_CFG = { ps: 1000, lm: 500, prem: 500, disc: 5500, mr: 8, mask: 0n, cap: 0n, min: 1000000n, al: false, hooks: ZERO, flags: 0, pp: 0 }
+  // 65535 in maxPremiumBps / maxDiscountBps: no band on that side; NAV is then only a reference line.
+  const FREE = 65535, HUGE = 1n << 200n
   // Vaults opened before vaults were configurable carry Hyperliquid's fixed terms.
   const cfgOf = (v) => (v && v.cfg) || Object.assign({}, DEF_CFG, { lock: v ? v.lock : 0, legacy: true })
-  const bandOf = (v) => { const c = cfgOf(v); return { lo: 1 - c.disc / 10000, hi: 1 + c.prem / 10000, loB: BigInt(10000 - c.disc), hiB: BigInt(10000 + c.prem) } }
+  const bandOf = (v) => { const c = cfgOf(v), fl = c.disc === FREE, fh = c.prem === FREE
+    return { lo: fl ? 0 : 1 - c.disc / 10000, hi: fh ? Infinity : 1 + c.prem / 10000, loB: fl ? 0n : BigInt(10000 - c.disc), hiB: fh ? HUGE : BigInt(10000 + c.prem), freeLo: fl, freeHi: fh, free: fl && fh,
+      vlo: fl ? 0.5 : 1 - c.disc / 10000, vhi: fh ? 1.5 : 1 + c.prem / 10000 } } // vlo/vhi: a window to draw when a side is free
   const bp = (x) => (x / 100).toFixed(x % 100 ? 1 : 0) + '%'
-  const bandTxt = (v) => { const c = cfgOf(v); return 'NAV −' + bp(c.disc) + ' … +' + bp(c.prem) }
+  const bandTxtC = (c) => c.disc === FREE && c.prem === FREE ? 'no band · NAV as reference' : (c.disc === FREE ? 'any price' : 'NAV −' + bp(c.disc)) + ' … ' + (c.prem === FREE ? 'any price' : '+' + bp(c.prem))
+  const bandTxt = (v) => bandTxtC(cfgOf(v))
+  const POOL_POLICY = ['only the fund\'s own pool', 'any hookless v4 pool of the pair (every fee tier)', 'any v4 pool of the pair, hooked pools too']
   const fundsTxt = (c) => (!c.mask || c.mask === 0n ? 'all sub-funds' : state.funds.map((f, i) => ((c.mask >> BigInt(i)) & 1n ? esc(f.symbol) : null)).filter(Boolean).join(', ') || 'none')
   const hookList = (flags) => HOOK_NAMES.filter((_, i) => flags & (1 << i))
   function termsRows(c, lockS) {
     return [['Profit share', bp(c.ps) + ' of a depositor\'s profit'], ['Leader keeps', 'at least ' + bp(c.lm) + ' of the vault'], ['Lock', dur(lockS)],
-      ['Price band', 'NAV −' + bp(c.disc) + ' … +' + bp(c.prem)], ['Positions', 'up to ' + c.mr + ' at a time'], ['Sub-funds', fundsTxt(c)],
+      ['Price band', bandTxtC(c)], ['Pools', POOL_POLICY[c.pp || 0]], ['Positions', 'up to ' + c.mr + ' at a time'], ['Sub-funds', fundsTxt(c)],
       ['Deposits', (c.cap > 0n ? 'cap $' + cmp(num(c.cap)) : 'no cap') + ' · minimum ' + amt(c.min) + ' mUSDC'], ['Who can deposit', c.al ? 'only addresses the leader allows' : 'anyone'],
       ['Hook', !c.hooks || BigInt(c.hooks) === 0n ? 'none' : link(c.hooks) + '<br><small>' + hookList(c.flags).join(' · ') + '</small>']]
   }
@@ -1442,11 +1476,11 @@
       body = svgBars(bars, { empty: 'No trades by this vault in this period.', fmt: (x) => '$' + cmp(x) })
     } else if (tab === 'liquidity') {
       const d = state.detail, pos = d.positions || [], p = num(d.marketPrice), nav = num(d.navPerToken), bd = bandOf(v)
-      const a = Math.min(nav * bd.lo * 0.95, p * 0.8), b = Math.max(nav * bd.hi * 1.05, p * 1.2), N = 48
+      const a = Math.min(nav * bd.vlo * 0.95, p * 0.8), b = Math.max(nav * bd.vhi * 1.05, p * 1.2), N = 48
       const all = pos.map((x) => ({ low: x.low, high: x.high, liq: x.liq, me: !v.posm && v.ranges.some((r) => r.fund === state.selected && String(r.pos) === String(x.pos)) }))
-      for (const w of state.vaults) if (w.posm) for (const r of w.ranges) if (r.fund === state.selected) all.push({ low: r.low, high: r.high, liq: r.liq, me: w === v })
-      const bars = Array.from({ length: N }, (_, i) => { const c = a + ((i + 0.5) * (b - a)) / N; let L = 0, M = 0; for (const x of all) { if (num(x.low) <= c && c <= num(x.high)) { L += Number(x.liq); if (x.me) M += Number(x.liq) } } return { y: L / 1e12, cls: M > 0 ? 'me' : c >= nav * bd.lo && c <= nav * bd.hi ? 'band' : '', label: c.toFixed(4) + (M > 0 ? ' · this vault' : '') } })
-      body = svgBars(bars, { empty: 'No liquidity in this pool.', fmt: (x) => cmp(x) + ' L' }) + '<div class="ukey"><span><b class="me"></b>this vault\'s positions</span><span><b class="band"></b>inside its band</span><span>pool price ' + p.toFixed(4) + ' · NAV ' + nav.toFixed(4) + '</span></div>'
+      for (const w of state.vaults) if (w.posm) for (const r of w.ranges) if (r.fund === state.selected && !r.other) all.push({ low: r.low, high: r.high, liq: r.liq, me: w === v })
+      const bars = Array.from({ length: N }, (_, i) => { const c = a + ((i + 0.5) * (b - a)) / N; let L = 0, M = 0; for (const x of all) { if (num(x.low) <= c && c <= num(x.high)) { L += Number(x.liq); if (x.me) M += Number(x.liq) } } return { y: L / 1e12, cls: M > 0 ? 'me' : !bd.free && c >= nav * bd.lo && c <= nav * bd.hi ? 'band' : '', label: c.toFixed(4) + (M > 0 ? ' · this vault' : '') } })
+      body = svgBars(bars, { empty: 'No liquidity in this pool.', fmt: (x) => cmp(x) + ' L' }) + '<div class="ukey"><span><b class="me"></b>this vault\'s positions</span>' + (bd.free ? '' : '<span><b class="band"></b>inside its band</span>') + '<span>pool price ' + p.toFixed(4) + ' · NAV ' + nav.toFixed(4) + '</span></div>'
     } else {
       const dp = state.detail.depth || { bids: [], asks: [] }
       const bars = dp.bids.slice().reverse().map((x) => ({ y: num(x.sz), cls: 'bid', label: 'sell ' + amt(x.sz) + ' at avg ' + num(x.px).toFixed(4) })).concat(dp.asks.map((x) => ({ y: num(x.sz), cls: 'ask', label: 'buy ' + amt(x.sz) + ' at avg ' + num(x.px).toFixed(4) })))
@@ -1511,7 +1545,7 @@
     } else if (view === 'newpos') {
       const v = curV()
       h = '<a class="uback" data-vnav="detail">← ' + esc(v.name) + '</a><h1 class="utitle">New position</h1>' + stepper(['Select pair and fee tier', 'Set price range and deposit amounts'], state.vpstep || 1) +
-        '<p class="note">Paid from the vault\'s cash and tokens. The range must lie inside this vault\'s band, ' + bandTxt(v) + '; ' + v.ranges.length + ' of ' + cfgOf(v).mr + ' positions used.</p>'
+        '<p class="note">Paid from the vault\'s cash and tokens. ' + (bandOf(v).free ? 'No price band: NAV is shown as a reference only' : 'The range must lie inside this vault\'s band, ' + bandTxt(v)) + '; pools: ' + POOL_POLICY[cfgOf(v).v1 ? 0 : cfgOf(v).pp || 0] + '; ' + v.ranges.length + ' of ' + cfgOf(v).mr + ' positions used.</p>'
     } else if (view === 'swap') {
       const v = curV()
       h = '<div class="ucrumb"><a data-vnav="list">Vaults</a> › <a data-vnav="detail">' + esc(v.name) + '</a> › Swap</div>'
@@ -1582,18 +1616,21 @@
   // Option rows like Uniswap's fee tiers: a title, a line on what it means, a selected state.
   const opts = (key, list) => '<div class="utiers">' + list.map((o) => '<button type="button" class="utier" data-vopt="' + key + ':' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>').join('') + '</div>'
   const sect = (title, text, body, extra) => '<div class="usect"><div class="usecth"><h3>' + title + '</h3>' + (extra || '') + '</div>' + (text ? '<p class="note">' + text + '</p>' : '') + body + '</div>'
-  const BANDS = { tight: [1000, 200], balanced: [2500, 500], full: [5500, 500] }
+  const BANDS = { none: [FREE, FREE], tight: [1000, 200], balanced: [2500, 500], full: [5500, 500], wide: [9000, 10000] }
   function newVaultDefaults() {
     if (state.vnew) return state.vnew
-    return (state.vnew = { ps: 1000, band: 'full', disc: 5500, prem: 500, mask: state.funds.map(() => true), mr: 8, lm: 500, lock: 'def', cap: '', min: '1', al: false, hook: '' })
+    return (state.vnew = { ps: 1000, band: 'none', disc: FREE, prem: FREE, pp: 1, mask: state.funds.map(() => true), mr: 8, lm: 500, lock: 'def', cap: '', min: '1', al: false, hook: '', bdc: '', bpc: '' })
   }
   function newVaultHtml() {
     const n = newVaultDefaults(), dl = state.vdefLock || 0, step = state.vstep || 1, locks = [['def', dur(dl), 'this deployment\'s default'], ['3600', '1 hour', ''], ['86400', '1 day', 'Hyperliquid\'s lock'], ['604800', '7 days', '']]
     const s1 = '<div class="ucard uform unv" data-vstepbox="1"' + (step === 1 ? '' : ' hidden') + '>' +
       sect('Profit share', 'Your share of each depositor\'s profit, taken when they withdraw. Like a fee tier: choose what suits your strategy. No management fee.',
         opts('ps', [['0', '0%', 'no share'], ['500', '5%', ''], ['1000', '10%', 'Hyperliquid\'s terms'], ['2000', '20%', 'hedge-fund style']]) + '<label class="ufield sm"><span>Custom, % (up to 50)</span><input data-vc="psc" inputmode="decimal" placeholder="e.g. 15"></label>') +
-      sect('Price band', 'Where the vault may buy, sell and place liquidity, relative to the fund\'s NAV. The protocol allows at most NAV −55% … +5%; a narrower band protects depositors from trades far from NAV.',
-        opts('band', [['tight', '−10% … +2%', 'close to NAV'], ['balanced', '−25% … +5%', ''], ['full', '−55% … +5%', 'the protocol\'s limit']])) +
+      sect('Price band', 'Free by default, as on Uniswap: the vault trades and places ranges at any price, NAV is shown only as a reference. A band is an optional promise to depositors: the contract then refuses trades and ranges beyond it.',
+        opts('band', [['none', 'No band', 'NAV as reference (default)'], ['tight', '−10% … +2%', 'close to NAV'], ['balanced', '−25% … +5%', ''], ['full', '−55% … +5%', 'the earlier fixed band'], ['wide', '−90% … +100%', 'only extremes']]) +
+        '<div class="uminmax"><label class="ufield sm"><span>Custom: below NAV, % (empty = free)</span><input data-vc="bdc" inputmode="decimal" placeholder="free"></label><label class="ufield sm"><span>Custom: above NAV, % (empty = free)</span><input data-vc="bpc" inputmode="decimal" placeholder="free"></label></div>') +
+      sect('Pools', 'Where the vault may place liquidity, like choosing among Uniswap\'s fee tiers and hooks. Trades always go through the fund\'s own pool.',
+        opts('pp', [['1', 'Any fee tier', '0.01% · 0.05% · 0.30% · 1% · custom, no hook (default)'], ['0', 'Fund\'s pool only', 'the most conservative'], ['2', 'Any pool, hooks too', 'a hook could move value: depositors must trust the leader']])) +
       sect('Sub-funds', 'The pools the vault may trade and provide liquidity in.', '<div class="upairs">' + state.funds.map((f, i) => '<button type="button" data-vfund="' + i + '">' + esc(f.symbol) + ' / mUSDC</button>').join('') + '</div>') +
       sect('Liquidity positions', 'How many positions the vault may hold at a time.', opts('mr', [['1', '1', 'one range'], ['2', '2', ''], ['4', '4', ''], ['8', '8', 'the maximum']])) +
       sect('Your stake and the lock', 'The share of the vault you must keep while it is open, and how long a deposit stays locked.',
@@ -1616,31 +1653,92 @@
     let mask = 0n; n.mask.forEach((on, i) => { if (on) mask |= 1n << BigInt(i) })
     const ps = n.psc !== undefined && n.psc !== '' ? Math.round(Number(n.psc) * 100) : n.ps
     const money = (x, dflt) => { const t = String(x || '').replace(/,/g, '').trim(); return t === '' ? dflt : E.parseUnits(Number(t).toFixed(6), D) }
-    return { ps, lm: n.lm, lock: n.lock === 'def' ? dl : Number(n.lock), prem: n.prem, disc: n.disc, mr: n.mr, mask: all ? 0n : mask, cap: money(n.cap, 0n), min: money(n.min, U6), al: n.al, hooks: /^0x[0-9a-fA-F]{40}$/.test(n.hook || '') ? n.hook : ZERO, flags: n.hookFlags || 0 }
+    const cust = (x) => { const t = String(x || '').replace(',', '.').trim(); return t === '' ? null : Math.round(Number(t) * 100) }
+    const cd = cust(n.bdc), cp = cust(n.bpc), custom = cd !== null || cp !== null
+    return { ps, lm: n.lm, lock: n.lock === 'def' ? dl : Number(n.lock), prem: custom ? (cp === null ? FREE : cp) : n.prem, disc: custom ? (cd === null ? FREE : cd) : n.disc, mr: n.mr, pp: n.pp, mask: all ? 0n : mask, cap: money(n.cap, 0n), min: money(n.min, U6), al: n.al, hooks: /^0x[0-9a-fA-F]{40}$/.test(n.hook || '') ? n.hook : ZERO, flags: n.hookFlags || 0 }
   }
   function newCfgProblem(c) {
     if (!(c.ps >= 0 && c.ps <= 5000)) return 'The profit share must be 0% to 50%.'
+    if (!(c.disc === FREE || (c.disc >= 0 && c.disc <= 10000))) return 'Below NAV: 0% to 100%, or empty for no limit.'
+    if (!(c.prem === FREE || (c.prem >= 0 && c.prem < FREE))) return 'Above NAV: a percentage, or empty for no limit.'
     if (!state.vnew.mask.some(Boolean)) return 'Choose at least one sub-fund.'
     if (c.min < U6) return 'The minimum deposit is at least 1 mUSDC.'
     if (state.vnew.hook && c.hooks === ZERO) return 'The hook address is not an address.'
     if (c.hooks !== ZERO && !(state.vhook && state.vhook.addr === c.hooks && state.vhook.flags > 0)) return 'The hook does not answer getHookPermissions() with valid calls.'
-    const dflt = c.ps === 1000 && c.lm === 500 && c.lock === (state.vdefLock || 0) && c.prem === 500 && c.disc === 5500 && c.mr === 8 && c.mask === 0n && c.cap === 0n && c.min === U6 && !c.al && c.hooks === ZERO
-    if (state.vfacNew === false && !dflt) return 'This deployment\'s factory only opens vaults on the default terms (10%, NAV −55% … +5%, 8 positions, the default lock, no cap, no allowlist, no hook).'
+    const dflt = c.ps === 1000 && c.lm === 500 && c.lock === (state.vdefLock || 0) && c.prem === FREE && c.disc === FREE && c.pp === 1 && c.mr === 8 && c.mask === 0n && c.cap === 0n && c.min === U6 && !c.al && c.hooks === ZERO
+    if (state.vfacNew === false && !dflt) return 'This deployment\'s factory only opens vaults on the default terms (10%, no band, 8 positions, the default lock, no cap, no allowlist, no hook).'
     return ''
   }
+  // ---- New position, as on app.uniswap.org: pair, fee tier (any v4 pool of the pair the vault's terms allow, created
+  // with a starting price if it does not exist yet), hook, then Full range or a custom range and the amounts. ----
+  const TIERS = [[100, 1, 'Best for very stable pairs'], [500, 10, 'Best for stable pairs'], [3000, 60, 'Best for most pairs'], [10000, 200, 'Best for exotic pairs']]
+  const lpBase = () => metaOf(state.selected)
+  // The pool chosen for the new position: null = the fund's own pool.
+  function lpSpec() {
+    const m = lpBase(), q = state.vpool
+    if (!m || !q) return null
+    if (q.fee === m.fee && q.sp === m.spacing && BigInt(q.hooks || 0) === BigInt(m.hooks)) return null
+    return q
+  }
+  const lpMeta = () => { const m = lpBase(), q = lpSpec(); return m && q ? Object.assign({}, m, { fee: q.fee, spacing: q.sp, hooks: q.hooks || ZERO }) : m }
+  const lpKeyStr = (q) => q.fee + ':' + q.sp + ':' + String(q.hooks || ZERO).toLowerCase()
+  const lpInfo = () => { const q = lpSpec(); return q ? (state.vpools || {})[state.selected + ':' + lpKeyStr(q)] : null }
+  const lpPrice = () => { const q = lpSpec(); if (!q) return state.detail ? num(state.detail.marketPrice) : 0; const i = lpInfo(); return i && i.px ? num(i.px) : 0 }
+  const lpTier = () => { const m = lpMeta(); return m ? (m.fee / 10000).toFixed(m.fee % 100 ? 4 : 2) + '%' : '0.30%' }
+  // pool = 0 for the fund's own pool, else fee | tickSpacing << 24 | hooks << 48, as Vault.addLiquidity takes it.
+  const lpPoolArg = () => { const q = lpSpec(); return q ? BigInt(q.fee) | (BigInt(q.sp) << 24n) | (BigInt(q.hooks || ZERO) << 48n) : 0n }
+  // Which v4 pools of the pair exist, with their price and active liquidity (StateView), for the fee-tier cards.
+  function loadLpPools() {
+    const m = lpBase(), f = cur(); if (!m || !f || !CFG.uniswap || !CFG.uniswap.stateView) return
+    state.vpools = state.vpools || {}
+    const hk = (state.vlp && state.vlp.hk && /^0x[0-9a-fA-F]{40}$/.test(state.vlp.hk)) ? state.vlp.hk : ZERO
+    const list = TIERS.map((t) => ({ fee: t[0], sp: t[1], hooks: hk })).concat(state.vpool ? [state.vpool] : [])
+    const todo = list.filter((q) => { const k = state.selected + ':' + lpKeyStr(q), x = state.vpools[k]; return !x || x.block !== state.block })
+    if (!todo.length) return
+    const sel = state.selected
+    read((p) => Promise.all(todo.map(async (q) => {
+      const sv = new E.Contract(CFG.uniswap.stateView, ABI.stateView, p), id = poolIdOf(m.c0, m.c1, q.fee, q.sp, q.hooks || ZERO)
+      const [s0, L] = await Promise.all([sv.getSlot0(id), sv.getLiquidity(id)])
+      state.vpools[sel + ':' + lpKeyStr(q)] = { created: s0[0] > 0n, px: priceFromSqrt(s0[0], m.tokenIs0), liq: L, block: state.block }
+    }))).then(() => { state.vpoolsV = (state.vpoolsV || 0) + 1; if (vView() === 'newpos') buildVaultForms() }, () => {})
+  }
   function newPosHtml(v) {
-    const f = cur() || {}, sym = esc(f.symbol || 'token'), step = state.vpstep || 1, c = cfgOf(v), m = metaOf(state.selected), ps = poolStats()
+    const f = cur() || {}, sym = esc(f.symbol || 'token'), step = state.vpstep || 1, c = cfgOf(v), m = lpBase(), ps = poolStats(), bd = bandOf(v)
     const allowed = (i) => !c.mask || c.mask === 0n || ((c.mask >> BigInt(i)) & 1n) === 1n
+    const pp = c.v1 || !c.pp ? 0 : c.pp, lp = state.vlp || (state.vlp = { cf: '', cs: '', hk: '', sp: '' })
+    const q = state.vpool || (m ? { fee: m.fee, sp: m.spacing, hooks: m.hooks } : null), info = lpInfo(), own = !lpSpec()
+    const hk = pp === 2 && /^0x[0-9a-fA-F]{40}$/.test(lp.hk || '') ? lp.hk : ZERO
+    const tierBtn = (fee, sp, desc) => {
+      const isOwn = m && fee === m.fee && sp === m.spacing && BigInt(hk) === BigInt(m.hooks), x = (state.vpools || {})[state.selected + ':' + fee + ':' + sp + ':' + hk.toLowerCase()]
+      const st = isOwn ? 'The fund\'s pool' + (ps ? ' · $' + cmp(num(ps.tvl)) + ' TVL' : '') : !x ? '…' : !x.created ? 'Not created' : 'Created · ' + cmp(Number(x.liq) / 1e6) + ' L active'
+      const off = pp === 0 && !isOwn, on = q && q.fee === fee && q.sp === sp && BigInt(q.hooks || 0) === BigInt(hk)
+      return '<button type="button" class="utier" data-vtier="' + fee + ':' + sp + '" aria-pressed="' + !!on + '"' + (off ? ' disabled title="This vault\'s terms keep positions in the fund\'s own pool"' : '') + '><b>' + (fee / 10000).toFixed(fee % 100 ? 4 : 2) + '%</b><small>' + desc + '</small><small class="' + (isOwn ? 'up' : x && !x.created ? 'dim' : '') + '">' + st + '</small></button>'
+    }
+    const std = TIERS.map((t) => tierBtn(t[0], t[1], t[2] + ' · spacing ' + t[1]))
+    if (m && !TIERS.some((t) => t[0] === m.fee && t[1] === m.spacing)) std.unshift(tierBtn(m.fee, m.spacing, 'the fund\'s pool · spacing ' + m.spacing))
+    const custom = q && !TIERS.some((t) => t[0] === q.fee && t[1] === q.sp) && !(m && q.fee === m.fee && q.sp === m.spacing)
+    const needCreate = !own && info && !info.created
+    const hookNote = pp === 2
+      ? '<p class="note">Optional: the address of a Uniswap v4 hook contract. The pool\'s key then includes it, and every swap and liquidity change in that pool calls it. A hook can take or move value: use only one you have reviewed.</p><label class="ufield sm"><span>Pool hook address (empty = none)</span><input data-vlp="hk" autocomplete="off" spellcheck="false" placeholder="0x… (none)" value="' + esc(lp.hk || '') + '"></label>'
+      : '<p class="note">' + (m && BigInt(m.hooks) !== 0n ? 'The fund\'s pool runs hook ' + link(m.hooks) + '. ' : '') + (pp === 1 ? 'This vault\'s terms allow hookless pools of every fee tier; hooked pools need the terms "Any pool, hooks too".' : 'This vault\'s terms keep its positions in the fund\'s own pool.') + '</p>'
     const s1 = '<div class="ucard uform unv"' + (step === 1 ? '' : ' hidden') + '>' +
-      sect('Select pair', 'The vault provides liquidity in a sub-fund\'s pool against mUSDC.', '<div class="upairs big">' + state.funds.map((x, i) => '<button data-vpair="' + i + '" aria-pressed="' + (i === state.selected) + '"' + (x.saleClosed && allowed(i) ? '' : ' disabled title="' + (allowed(i) ? 'Its pool opens when the sale closes' : 'Not allowed by this vault\'s terms') + '"') + '><span class="utok">' + esc(x.symbol.slice(1, 2)) + '</span>' + esc(x.symbol) + ' / mUSDC</button>').join('') + '</div>') +
-      sect('Fee tier', 'The amount earned providing liquidity. Each sub-fund has one pool, so one tier.', '<div class="utiers"><button type="button" class="utier" aria-pressed="true"><b>' + feeTier(state.selected) + '</b><small>' + (ps ? '$' + cmp(num(ps.tvl)) + ' TVL' : 'the fund\'s pool') + ' · tick spacing ' + (m ? m.spacing : 60) + '</small></button></div>') +
-      sect('Hook', '', '<p class="note">' + (m && BigInt(m.hooks) !== 0n ? 'This pool runs hook ' + link(m.hooks) + '.' : 'This pool has no hook (address 0): a plain v4 pool.') + (BigInt(c.hooks || 0) !== 0n ? ' The vault\'s own hook ' + link(c.hooks) + ' is called before and after the position is added, if it asked for that.' : '') + '</p>') +
-      '<button type="button" class="btn" data-vpnext="2">Continue</button></div>'
-    const s2 = '<div class="ucard uform unv unew" data-a="vaddlp"' + (step === 2 ? '' : ' hidden') + '><div class="ucardh"><h3>' + sym + ' / mUSDC <span class="pill">' + feeTier(state.selected) + '</span></h3><button type="button" class="btn ghost sm" data-vpnext="1">Edit</button></div>' +
-      sect('Set price range', '', '<div class="useg up" role="group">' + [['narrow', 'Narrow ±2%'], ['common', 'Common ±5%'], ['wide', 'Wide'], ['max', 'Whole band']].map((x) => '<button data-vpreset="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
+      sect('Select pair', 'The vault provides liquidity in a pool of a sub-fund\'s token against mUSDC.', '<div class="upairs big">' + state.funds.map((x, i) => '<button data-vpair="' + i + '" aria-pressed="' + (i === state.selected) + '"' + (x.saleClosed && allowed(i) ? '' : ' disabled title="' + (allowed(i) ? 'Its pool opens when the sale closes' : 'Not allowed by this vault\'s terms') + '"') + '><span class="utok">' + esc(x.symbol.slice(1, 2)) + '</span>' + esc(x.symbol) + ' / mUSDC</button>').join('') + '</div>') +
+      sect('Fee tier', 'The amount earned providing liquidity. Choose an amount that suits your risk tolerance and strategy. Every tier is its own Uniswap v4 pool of the same pair; trades always go through the fund\'s pool, other pools earn from routers and arbitrage.',
+        '<div class="utiers">' + std.join('') + '</div>' +
+        '<details class="usect uhook"' + (custom ? ' open' : '') + '><summary><h3>Custom fee tier <small>any fee, any tick spacing</small></h3></summary><div class="uminmax"><label class="ufield sm"><span>Fee, % (0.0001 to 100)</span><input data-vlp="cf" inputmode="decimal" placeholder="e.g. 0.25" value="' + esc(lp.cf || '') + '"></label><label class="ufield sm"><span>Tick spacing (1 to 32767)</span><input data-vlp="cs" inputmode="numeric" placeholder="e.g. 50" value="' + esc(lp.cs || '') + '"></label></div>' +
+        '<button type="button" class="btn ghost sm" data-vtier="custom"' + (pp === 0 ? ' disabled' : '') + '>Use this tier</button>' + (custom ? '<p class="note">Chosen: ' + (q.fee / 10000) + '% · tick spacing ' + q.sp + (info ? (info.created ? ' · created' : ' · not created') : '') + '</p>' : '') + '</details>') +
+      sect('Hook', '', hookNote) +
+      (needCreate ? '<div data-a="vcreatepool">' + sect('Create the pool', 'This ' + lpTier() + ' pool does not exist yet. As on Uniswap you create it with a starting price: anyone can, it is one transaction and takes no tokens. Then add the position.',
+        uIn('sp', 'Starting price, mUSDC per ' + sym, 'mUSDC') + '<p class="note">The fund\'s pool trades at ' + (state.detail ? num(state.detail.marketPrice).toFixed(4) : '–') + ', NAV ' + (state.detail ? num(state.detail.navPerToken).toFixed(4) : '–') + '. A starting price far from them invites arbitrage against the first liquidity.</p><p class="note why"></p><button class="btn go">Create pool</button>') + '</div>' : '') +
+      '<button type="button" class="btn" data-vpnext="2"' + (needCreate || (!own && !info) ? ' disabled' : '') + '>Continue</button></div>'
+    const presets = [['full', 'Full range'], ['narrow', '±2%'], ['common', '±5%'], ['wide', '−20% … +5%']].concat(bd.free ? [] : [['max', 'Whole band']])
+    const full = !!state.vfull
+    const s2 = '<div class="ucard uform unv unew" data-a="vaddlp"' + (step === 2 ? '' : ' hidden') + '><div class="ucardh"><h3>' + sym + ' / mUSDC <span class="pill">' + lpTier() + '</span>' + (own ? '<span class="pill">fund pool</span>' : '') + (BigInt((lpMeta() || {}).hooks || 0) !== 0n ? '<span class="pill hook">hook</span>' : '') + '</h3><button type="button" class="btn ghost sm" data-vpnext="1">Edit</button></div>' +
+      sect('Set price range', full ? 'Full range: liquidity over every price, like a v2 pool. Simple and never out of range, but it earns less per dollar than a concentrated range.' : 'Custom range: liquidity only between two prices. ' + (bd.free ? 'NAV is a reference, not a limit: any range is allowed.' : 'This vault\'s band, ' + bandTxt(v) + ', limits it.'),
+        '<div class="useg up" role="group">' + presets.map((x) => '<button data-vpreset="' + x[0] + '" aria-pressed="' + ((x[0] === 'full') === full && (x[0] === 'full' || state.vpre === x[0])) + '">' + x[1] + '</button>').join('') + '</div>' +
         '<div id="vlp-chart" class="uchart"></div><div class="unow" id="vlp-now"></div>' +
-        '<div class="uminmax"><div class="ubox"><span>Min price</span><div class="ustepper"><button data-vstep="lo:-1">−</button><input data-k="lo" inputmode="decimal" autocomplete="off" placeholder="0"><button data-vstep="lo:1">+</button></div><small>mUSDC per ' + sym + ' · <em id="vlp-lo"></em></small></div>' +
-        '<div class="ubox"><span>Max price</span><div class="ustepper"><button data-vstep="hi:-1">−</button><input data-k="hi" inputmode="decimal" autocomplete="off" placeholder="0"><button data-vstep="hi:1">+</button></div><small>mUSDC per ' + sym + ' · <em id="vlp-hi"></em></small></div></div>') +
+        '<div class="uminmax"><div class="ubox"><span>Min price</span><div class="ustepper"><button data-vstep="lo:-1"' + (full ? ' disabled' : '') + '>−</button><input data-k="lo" inputmode="decimal" autocomplete="off" placeholder="0"' + (full ? ' disabled' : '') + '><button data-vstep="lo:1"' + (full ? ' disabled' : '') + '>+</button></div><small>mUSDC per ' + sym + ' · <em id="vlp-lo"></em></small></div>' +
+        '<div class="ubox"><span>Max price</span><div class="ustepper"><button data-vstep="hi:-1"' + (full ? ' disabled' : '') + '>−</button><input data-k="hi" inputmode="decimal" autocomplete="off" placeholder="' + (full ? '∞' : '0') + '"' + (full ? ' disabled' : '') + '><button data-vstep="hi:1"' + (full ? ' disabled' : '') + '>+</button></div><small>mUSDC per ' + sym + ' · <em id="vlp-hi"></em></small></div></div>') +
       sect('Deposit amounts', 'From the vault.', uIn('u', 'mUSDC', 'mUSDC', true, 'lpu') + uIn('t', sym, sym, true, 'lpt') + '<div class="uquote" id="vlp-q"></div>') +
       '<p class="note pre"></p><p class="note why"></p><button class="btn go">Add position</button></div>'
     return s1 + s2
@@ -1658,7 +1756,7 @@
     const r = v.ranges.find((x) => String(x.pos) === state.vincR)
     if (!r) return ''
     const sym = esc(symOf(r.fund))
-    return '<div data-a="vincrease" data-vm="increase"><h3>Add liquidity · NFT #' + r.pos + '</h3><p class="lead">' + sym + ' / mUSDC, ' + num(r.low).toFixed(4) + ' – ' + num(r.high).toFixed(4) + '. The same position grows on its own ticks; its unclaimed fees are taken along.</p>' +
+    return '<div data-a="vincrease" data-vm="increase"><h3>Add liquidity · NFT #' + r.pos + '</h3><p class="lead">' + sym + ' / mUSDC ' + tierOf(r) + ', ' + pxTxt(r.low) + ' – ' + pxTxt(r.high) + '. The same position grows on its own ticks; its unclaimed fees are taken along.</p>' +
       '<input type="hidden" data-k="ri" value="' + r.pos + '">' + uIn('u', 'mUSDC', 'mUSDC', true) + uIn('t', sym, sym, true) + '<p class="note pre"></p><p class="note why"></p><button class="btn go">Add liquidity</button></div>'
   }
   function swapPageHtml(v) {
@@ -1667,9 +1765,9 @@
       '<div><div class="ucardh"><span class="pill">' + sym + ' pool</span><div class="upairs sm">' + state.funds.map((x, i) => '<button data-vpair="' + i + '" aria-pressed="' + (i === state.selected) + '"' + (x.saleClosed ? '' : ' disabled') + '>' + esc(x.symbol) + '</button>').join('') + '</div></div>' +
         '<div class="uslip"><span>Max slippage</span>' + SLIPS.map((x) => '<button type="button" data-vslip="' + x + '">' + x + '%</button>').join('') + '</div>' +
         '<div data-a="vbuy" data-vs="buy">' + uIn('a', 'Sell', 'mUSDC', false, 'buy') + '<button class="uflip" data-vswap="sell" title="Switch">↓</button><div class="uin ro"><span class="ul">Buy (estimate)</span><b class="uest" id="vsw-buy">0</b><span class="ut">' + sym + '</span></div><div class="uquote" id="vsw-q-buy"></div>' +
-        '<label class="ufield sm"><span>Limit price, optional: undone if crossed</span><input data-k="p" inputmode="decimal" autocomplete="off" placeholder="the band: NAV +' + bp(c.prem) + '"></label><p class="note pre"></p><p class="note why"></p><button class="btn go">Swap</button></div>' +
+        '<label class="ufield sm"><span>Limit price, optional: undone if crossed</span><input data-k="p" inputmode="decimal" autocomplete="off" placeholder="' + (c.prem === FREE ? 'none: the price may go anywhere' : 'the band: NAV +' + bp(c.prem)) + '"></label><p class="note pre"></p><p class="note why"></p><button class="btn go">Swap</button></div>' +
         '<div data-a="vsell" data-vs="sell">' + uIn('a', 'Sell', sym, false, 'sell') + '<button class="uflip" data-vswap="buy" title="Switch">↓</button><div class="uin ro"><span class="ul">Buy (estimate)</span><b class="uest" id="vsw-sell">0</b><span class="ut">mUSDC</span></div><div class="uquote" id="vsw-q-sell"></div>' +
-        '<label class="ufield sm"><span>Limit price, optional: undone if crossed</span><input data-k="p" inputmode="decimal" autocomplete="off" placeholder="the band: NAV −' + bp(c.disc) + '"></label><p class="note pre"></p><p class="note why"></p><button class="btn go">Swap</button></div></div></div>'
+        '<label class="ufield sm"><span>Limit price, optional: undone if crossed</span><input data-k="p" inputmode="decimal" autocomplete="off" placeholder="' + (c.disc === FREE ? 'none: the price may go anywhere' : 'the band: NAV −' + bp(c.disc)) + '"></label><p class="note pre"></p><p class="note why"></p><button class="btn go">Swap</button></div></div></div>'
   }
   function manageHtml(v, c) {
     return '' +
@@ -1681,15 +1779,22 @@
   function buildVaultForms(force) {
     const view = vView(), v = curV()
     const lead = (view === 'detail' || view === 'newpos' || view === 'swap') && isLeader() && !v.closed
-    const key = [view, view === 'detail' || view === 'newpos' || view === 'swap' ? v.addr : '', lead, state.selected, state.signer ? state.account : 'none', v ? v.closed : '', state.vstep, state.vpstep, state.funds.length, state.vincR, v ? v.ranges.length : 0].join('|')
+    const key = [view, view === 'detail' || view === 'newpos' || view === 'swap' ? v.addr : '', lead, state.selected, state.signer ? state.account : 'none', v ? v.closed : '', state.vstep, state.vpstep, state.funds.length, state.vincR, v ? v.ranges.length : 0, view === 'newpos' ? [JSON.stringify(state.vpool || null), state.vpoolsV || 0, !!state.vfull, state.vpre || ''].join('/') : ''].join('|')
     if (!force && key === state.vformsKey) { applyPrefill(); return }
     state.vformsKey = key
     if (!(lead ? ['deposit', 'withdraw', 'manage', 'increase'] : ['deposit', 'withdraw']).includes(state.vmode)) state.vmode = 'deposit'
+    // keep what was typed in the range form across a rebuild (a tier's status arriving, Full range toggled)
+    const keep = {}; document.querySelectorAll('#act-vault [data-a="vaddlp"] input[data-k], #act-vault [data-a="vcreatepool"] input[data-k]').forEach((el) => { keep[el.closest('[data-a]').dataset.a + el.dataset.k] = el.value })
     $('act-vault').innerHTML = view === 'new' ? newVaultHtml() : view === 'newpos' ? newPosHtml(v) : view === 'detail' ? sidePanelHtml(v) : view === 'swap' ? swapPageHtml(v) : ''
+    if (view === 'newpos') {
+      document.querySelectorAll('#act-vault [data-a="vaddlp"] input[data-k], #act-vault [data-a="vcreatepool"] input[data-k]').forEach((el) => { const x = keep[el.closest('[data-a]').dataset.a + el.dataset.k]; if (x !== undefined && !el.disabled) el.value = x })
+      const sp = document.querySelector('#act-vault [data-a="vcreatepool"] [data-k="sp"]'); if (sp && !sp.value && state.detail) sp.value = num(state.detail.marketPrice).toFixed(6)
+      loadLpPools()
+    }
     $('act-vlead').innerHTML = ''
     if (view === 'new') {
       const n = newVaultDefaults(), box = $('act-vault')
-      for (const [k, x] of [['psc', n.psc], ['cap', n.cap], ['min', n.min], ['hook', n.hook]]) { const el = box.querySelector('[data-vc="' + k + '"]'); if (el && x !== undefined) el.value = x }
+      for (const [k, x] of [['psc', n.psc], ['cap', n.cap], ['min', n.min], ['hook', n.hook], ['bdc', n.bdc], ['bpc', n.bpc]]) { const el = box.querySelector('[data-vc="' + k + '"]'); if (el && x !== undefined) el.value = x }
     }
     applyPrefill()
     updateActions()
@@ -1726,7 +1831,7 @@
     // New vault: the chosen terms, the hook's permissions, the review.
     if ($('vnew-review')) {
       const n = newVaultDefaults()
-      document.querySelectorAll('#act-vault [data-vopt]').forEach((b) => { const [k, x] = b.dataset.vopt.split(':'); const cur0 = k === 'band' ? n.band : k === 'lock' ? String(n.lock) : k === 'al' ? (n.al ? '1' : '0') : String(n[k]); b.setAttribute('aria-pressed', String(cur0 === x && !(k === 'ps' && n.psc))) })
+      document.querySelectorAll('#act-vault [data-vopt]').forEach((b) => { const [k, x] = b.dataset.vopt.split(':'); const cur0 = k === 'band' ? n.band : k === 'lock' ? String(n.lock) : k === 'al' ? (n.al ? '1' : '0') : String(n[k]); b.setAttribute('aria-pressed', String(cur0 === x && !(k === 'ps' && n.psc) && !(k === 'band' && (n.bdc || n.bpc)))) })
       document.querySelectorAll('#act-vault [data-vfund]').forEach((b) => b.setAttribute('aria-pressed', String(!!n.mask[Number(b.dataset.vfund)])))
       const hk = state.vhook, addr = (n.hook || '').trim()
       setH0($('vnew-hook'), !addr ? '' : !/^0x[0-9a-fA-F]{40}$/.test(addr) ? '<p class="note bad">Not an address.</p>' : !hk || hk.addr !== addr ? '<p class="note">Reading the hook…</p>' : hk.err ? '<p class="note bad">' + esc(hk.err) + '</p>'
@@ -1774,15 +1879,16 @@
     }
     const row = document.querySelector('#act-vault [data-a="vaddlp"]')
     if (!row) return
-    const p = num(d.marketPrice), nav = num(d.navPerToken), lo = rd(row, 'lo'), hi = rd(row, 'hi')
-    const sn0 = lo && hi ? snapRange(state.selected, lo, hi) : null, m0 = metaOf(state.selected)
-    const rel = (x, isLo) => { if (!x || !p) return ''; const t = sn0 && m0 ? (isLo === m0.tokenIs0 ? sn0.t0 : sn0.t1) : null; return pcs(x / p - 1) + ' vs pool' + (t !== null ? ' · tick ' + t : '') }
+    const p = lpPrice(), nav = num(d.navPerToken), full = !!state.vfull, mm = lpMeta(), bd = bandOf(v)
+    const lo = full ? 0 : rd(row, 'lo'), hi = full ? Infinity : rd(row, 'hi')
+    const sn0 = !full && lo && hi ? snapRange(state.selected, lo, hi, mm) : null
+    const rel = (x, isLo) => { if (full) return isLo ? 'minUsableTick' : 'maxUsableTick'; if (!x || !p) return ''; const t = sn0 && mm ? (isLo === mm.tokenIs0 ? sn0.t0 : sn0.t1) : null; return pcs(x / p - 1) + ' vs pool' + (t !== null ? ' · tick ' + t : '') }
     const elo = $('vlp-lo'), ehi = $('vlp-hi'); if (elo) elo.textContent = rel(lo, true); if (ehi) ehi.textContent = rel(hi, false)
-    const now0 = $('vlp-now'); const nowTxt = 'Pool price ' + (p ? p.toFixed(4) : '–') + ' · NAV ' + nav.toFixed(4) + ' · this vault\'s band ' + (nav * bandOf(v).lo).toFixed(4) + ' to ' + (nav * bandOf(v).hi).toFixed(4)
+    const now0 = $('vlp-now'); const nowTxt = (lpSpec() ? lpTier() + ' pool price ' : 'Pool price ') + (p ? p.toFixed(4) : '–') + ' · NAV ' + nav.toFixed(4) + ' (reference)' + (bd.free ? '' : ' · this vault\'s band ' + (bd.freeLo ? '0' : (nav * bd.lo).toFixed(4)) + ' to ' + (bd.freeHi ? '∞' : (nav * bd.hi).toFixed(4)))
     if (now0 && now0.textContent !== nowTxt) now0.textContent = nowTxt
     // Uniswap's rule for one-sided ranges: above the price only tokens go in, below it only mUSDC.
     // One-sided or not is decided by the range the pool will really hold (rounded to ticks), not the prices typed.
-    const above = lo && p && (sn0 ? sn0.lo : lo) >= p, below = hi && p && (sn0 ? sn0.hi : hi) <= p
+    const above = !full && lo && p && (sn0 ? sn0.lo : lo) >= p, below = !full && hi && p && (sn0 ? sn0.hi : hi) <= p
     const iu = row.querySelector('[data-k="u"]'), it = row.querySelector('[data-k="t"]')
     if (iu) { iu.disabled = !!above; iu.closest('.uin').classList.toggle('off', !!above); if (above && iu.value) iu.value = '' }
     if (it) { it.disabled = !!below; it.closest('.uin').classList.toggle('off', !!below); if (below && it.value) it.value = '' }
@@ -1790,11 +1896,11 @@
     // What goes in, as Uniswap shows it before minting: both amounts, their split by value, the price range in ticks.
     const u = rd(row, 'u') || 0, t = rd(row, 't') || 0, vu = u, vt = t * p, tot = vu + vt
     let qh = ''
-    if (lo && hi && hi > lo && tot > 0) {
-      const sn = snapRange(state.selected, lo, hi)
-      qh = '<div><span>Deposit split</span><b>' + ((vu / tot) * 100).toFixed(0) + '% mUSDC · ' + ((vt / tot) * 100).toFixed(0) + '% ' + esc(d.symbol) + '</b></div>' +
+    if ((full || (lo && hi && hi > lo)) && tot > 0) {
+      qh = '<div><span>Pool</span><b>' + esc(d.symbol) + ' / mUSDC · ' + lpTier() + (mm ? ' · spacing ' + mm.spacing : '') + (lpSpec() ? '' : ' · the fund\'s pool') + '</b></div>' +
+        '<div><span>Deposit split</span><b>' + ((vu / tot) * 100).toFixed(0) + '% mUSDC · ' + ((vt / tot) * 100).toFixed(0) + '% ' + esc(d.symbol) + '</b></div>' +
         '<div><span>Value</span><b>$' + cmp(tot) + '</b></div>' +
-        (sn ? '<div><span>Ticks (spacing ' + metaOf(state.selected).spacing + ')</span><b>' + sn.t0 + ' to ' + sn.t1 + '</b></div><div><span>Range after rounding</span><b>' + sn.lo.toFixed(4) + ' – ' + sn.hi.toFixed(4) + '</b></div>' : '') +
+        (full ? '<div><span>Range</span><b>Full range: 0 – ∞ (ticks minUsable … maxUsable)</b></div>' : sn0 ? '<div><span>Ticks (spacing ' + mm.spacing + ')</span><b>' + sn0.t0 + ' to ' + sn0.t1 + '</b></div><div><span>Range after rounding</span><b>' + sn0.lo.toFixed(4) + ' – ' + sn0.hi.toFixed(4) + '</b></div>' : '') +
         '<div><span>Positions</span><b>' + v.ranges.length + ' of ' + cfgOf(v).mr + ' used</b></div>' +
         (u > num(fr.cash) + 1e-6 || t > num(fr.tok) + 1e-6 ? '<div class="w"><span>Balance</span><b>The vault holds only ' + amt(fr.cash) + ' mUSDC and ' + amt(fr.tok) + ' ' + esc(d.symbol) + ' outside its positions</b></div>' : '')
     }
@@ -1803,33 +1909,43 @@
   // Liquidity by price in the pool, as Uniswap draws it: every listed position adds its liquidity over its range.
   function drawRangeChart(d, lo, hi) {
     const box = $('vlp-chart'); if (!box) return
-    const p = num(d.marketPrice), nav = num(d.navPerToken), pos = d.positions || []
-    const a = Math.min(nav * 0.4, p * 0.8, lo || Infinity), b = Math.max(nav * 1.1, p * 1.2, hi || 0)
+    // Bars: liquidity of the chosen pool (the fund's pool: every listed position; another tier: the vaults' positions there).
+    const q = lpSpec(), p = lpPrice(), nav = num(d.navPerToken)
+    const pos = !q ? d.positions || [] : [].concat(...state.vaults.map((w) => w.ranges.filter((r) => r.fund === state.selected && r.other && r.pfee === q.fee && r.pspacing === q.sp)))
+    const fin = (x) => isFinite(x) && x > 0
+    const a = Math.min(nav * 0.4, (p || nav) * 0.6, fin(lo) ? lo : Infinity), b = Math.max(nav * 1.6, (p || nav) * 1.5, fin(hi) ? hi : 0)
     const N = 60, W = 300, H = 110, bw = W / N, sc = (y) => ((y - a) / (b - a)) * W
     const liq = Array(N).fill(0)
-    for (const x of pos) { const L = Number(x.liq) / 1e12, l = num(x.low), h = num(x.high); for (let i = 0; i < N; i++) { const c = a + ((i + 0.5) * (b - a)) / N; if (c >= l && c <= h) liq[i] += L } }
+    for (const x of pos) { const L = Number(x.liq) / 1e12, l = num(x.low), h = Math.min(num(x.high), 1e30); for (let i = 0; i < N; i++) { const c = a + ((i + 0.5) * (b - a)) / N; if (c >= l && c <= h) liq[i] += L } }
     const mx = Math.max(...liq, 1e-12)
     const key = [a, b, p, lo, hi, liq.join(',')].join('|')
     if (box.__k === key) return
     box.__k = key
     let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">'
     const bd = bandOf(curV())
-    s += '<rect class="allow" x="' + sc(nav * bd.lo) + '" y="0" width="' + (sc(nav * bd.hi) - sc(nav * bd.lo)) + '" height="' + H + '"/>'
+    if (!bd.free) { const x0 = Math.max(0, sc(nav * bd.lo)), x1 = Math.min(W, bd.freeHi ? W : sc(nav * bd.hi)); s += '<rect class="allow" x="' + x0 + '" y="0" width="' + Math.max(0, x1 - x0) + '" height="' + H + '"/>' }
     liq.forEach((y, i) => { if (y > 0) { const c = a + ((i + 0.5) * (b - a)) / N, inSel = lo && hi && c >= lo && c <= hi; s += '<rect class="' + (inSel ? 'bar sel' : 'bar') + '" x="' + (i * bw + 0.5) + '" y="' + (H - (y / mx) * (H - 6)) + '" width="' + (bw - 1) + '" height="' + ((y / mx) * (H - 6)) + '"/>' } })
-    if (lo && hi && hi > lo) s += '<rect class="rng" x="' + sc(lo) + '" y="0" width="' + Math.max(1, sc(hi) - sc(lo)) + '" height="' + H + '"/><line class="rb" x1="' + sc(lo) + '" x2="' + sc(lo) + '" y1="0" y2="' + H + '"/><line class="rb" x1="' + sc(hi) + '" x2="' + sc(hi) + '" y1="0" y2="' + H + '"/>'
+    if ((lo || lo === 0) && hi && hi > lo) { const x0 = Math.max(0, sc(lo)), x1 = Math.min(W, sc(Math.min(hi, b * 10))); s += '<rect class="rng" x="' + x0 + '" y="0" width="' + Math.max(1, x1 - x0) + '" height="' + H + '"/>' + (sc(lo) >= 0 ? '<line class="rb" x1="' + x0 + '" x2="' + x0 + '" y1="0" y2="' + H + '"/>' : '') + (isFinite(hi) && sc(hi) <= W ? '<line class="rb" x1="' + x1 + '" x2="' + x1 + '" y1="0" y2="' + H + '"/>' : '') }
     if (p) s += '<line class="now" x1="' + sc(p) + '" x2="' + sc(p) + '" y1="0" y2="' + H + '"/>'
     s += '<line class="nav" x1="' + sc(nav) + '" x2="' + sc(nav) + '" y1="0" y2="' + H + '"/>'
     s += '</svg><div class="uaxis"><span>' + a.toFixed(2) + '</span><span>' + ((a + b) / 2).toFixed(2) + '</span><span>' + b.toFixed(2) + '</span></div>'
-    box.innerHTML = s + '<div class="ukey"><span><b class="now"></b>pool price</span><span><b class="nav"></b>NAV</span><span><b class="allow"></b>allowed for vaults</span><span><b class="sel"></b>your range</span></div>'
+    box.innerHTML = s + '<div class="ukey"><span><b class="now"></b>pool price</span><span><b class="nav"></b>NAV</span>' + (bd.free ? '' : '<span><b class="allow"></b>this vault\'s band</span>') + '<span><b class="sel"></b>your range' + (lo === 0 && !isFinite(hi) ? ' (full: 0 – ∞)' : '') + '</span></div>' + (q && !pos.length ? '<p class="note">No vault liquidity in this ' + lpTier() + ' pool yet.</p>' : '')
   }
   // Presets and steppers of the New position card, as on Uniswap: centred on the pool price, kept inside what the vault may do.
   function vRange(kind) {
-    const d = state.detail, row = document.querySelector('#act-vault [data-a="vaddlp"]')
+    const d = state.detail; let row = document.querySelector('#act-vault [data-a="vaddlp"]')
     if (!d || !row) return
-    const p = num(d.marketPrice), nav = num(d.navPerToken), bd = bandOf(curV()), fl = nav * bd.lo, cap = nav * bd.hi
+    const p = lpPrice(), nav = num(d.navPerToken), bd = bandOf(curV()), fl = nav * bd.lo, cap = nav * bd.hi
     const W = { narrow: [0.98, 1.02], common: [0.95, 1.05], wide: [0.8, 1.05] }
+    state.vpre = kind
+    if (kind === 'full') {
+      if (!bd.free) { log('This vault has a price band (' + bandTxt(curV()) + '): a full-range position would reach past it, so the contract refuses it.', true); return }
+      state.vfull = true; buildVaultForms(); pairAmounts(document.querySelector('#act-vault [data-a="vaddlp"]'), 'u'); updateActions(); return
+    }
+    if (state.vfull) { state.vfull = false; buildVaultForms() }
+    row = document.querySelector('#act-vault [data-a="vaddlp"]')
     let lo, hi
-    if (kind === 'max') { lo = fl; hi = cap } else { lo = p * W[kind][0]; hi = p * W[kind][1] }
+    if (kind === 'max') { lo = bd.freeLo ? p * 0.5 : fl; hi = bd.freeHi ? p * 2 : cap } else { lo = p * W[kind][0]; hi = p * W[kind][1] }
     lo = Math.max(fl, lo); hi = Math.min(cap, hi)
     if (hi <= lo) { lo = Math.max(fl, Math.min(lo, cap * 0.98)); hi = cap }
     const f = fitBand(lo, hi)
@@ -1840,13 +1956,13 @@
   // The pool rounds a range outward to its tick spacing (0.6%), the vault checks the band on the prices entered. A preset
   // picks prices whose rounded range stays inside the vault's band, so what is shown is what the pool will hold.
   function fitBand(lo, hi) {
-    const d = state.detail, m = metaOf(state.selected), nav = num(d.navPerToken), bd = bandOf(curV()), fl = nav * bd.lo, cap = nav * bd.hi
+    const d = state.detail, m = lpMeta(), nav = num(d.navPerToken), bd = bandOf(curV()), fl = nav * bd.lo, cap = nav * bd.hi
     const r6 = (x, up) => (up ? Math.ceil(x * 1e6) : Math.floor(x * 1e6)) / 1e6
     lo = r6(Math.max(lo, fl), true); hi = r6(Math.min(hi, cap), false)
     if (!m) return [lo, hi]
     const step = Math.pow(1.0001, m.spacing)
     for (let k = 0; k < 8; k++) {
-      const sn = snapRange(state.selected, lo, hi); if (!sn) break
+      const sn = snapRange(state.selected, lo, hi, m); if (!sn) break
       let moved = false
       if (sn.hi > cap * (1 + 1e-9)) { hi = r6(hi / step, false); moved = true }
       if (sn.lo < fl * (1 - 1e-9)) { lo = r6(lo * step, true); moved = true }
@@ -1888,7 +2004,8 @@
   function vStep(k, dir) {
     const row = document.querySelector('#act-vault [data-a="vaddlp"]'), d = state.detail
     if (!row || !d) return
-    const el = row.querySelector('[data-k="' + k + '"]'), x = Number(el.value.replace(',', '.')) || num(d.marketPrice)
+    if (state.vfull) return
+    const el = row.querySelector('[data-k="' + k + '"]'), x = Number(el.value.replace(',', '.')) || lpPrice()
     el.value = (x * (1 + dir * TICK_STEP)).toFixed(4)
     pairAmounts(row, 'u')
     updateActions()
@@ -1906,8 +2023,8 @@
   function pairAmounts(row, from) {
     const d = state.detail; if (!d) return
     const g = (k) => { const x = Number((row.querySelector('[data-k="' + k + '"]').value || '').replace(',', '.')); return isFinite(x) ? x : 0 }
-    const p = num(d.marketPrice), sn = snapRange(state.selected, g('lo'), g('hi')), a = sn ? sn.lo : g('lo'), b = sn ? sn.hi : g('hi')
-    if (!(p > 0 && a > 0 && b > a && a < p && p < b)) return
+    const full = !!state.vfull, p = lpPrice(), sn = full ? null : snapRange(state.selected, g('lo'), g('hi'), lpMeta()), a = full ? 0 : sn ? sn.lo : g('lo'), b = full ? Infinity : sn ? sn.hi : g('hi')
+    if (!(p > 0 && (full || a > 0) && b > a && a < p && p < b)) return
     const uPerL = Math.sqrt(p) - Math.sqrt(a), tPerL = 1 / Math.sqrt(p) - 1 / Math.sqrt(b)
     const other = from === 'u' ? 't' : 'u', x = g(from)
     if (!(x > 0)) return
@@ -2790,7 +2907,7 @@
         const k = newCfg(), bad = newCfgProblem(k)
         if (bad) throw new Error(bad)
         if (k.cap > 0n && v.a > k.cap) throw new Error('The first deposit is above the cap you set.')
-        const call = state.vfacNew === false ? ['create', [v.n, v.ds, v.a]] : ['createWithConfig', [v.n, v.ds, v.a, [k.ps, k.lm, k.lock, k.prem, k.disc, k.mr, k.mask, k.cap, k.min, k.al, k.hooks]]]
+        const call = state.vfacNew === false ? ['create', [v.n, v.ds, v.a]] : ['createWithConfig', [v.n, v.ds, v.a, [k.ps, k.lm, k.lock, k.prem, k.disc, k.mr, k.mask, k.cap, k.min, k.al, k.hooks, k.pp]]]
         return [await approval(c, c.usdc, CFG.vaults, v.a, 'mUSDC'), ['Opening the vault ' + v.n, c.vf, call[0], call[1]]]
       },
       pre: (d, m, v) => v.a < 100n * U6 ? 'At least 100 mUSDC.' : 'You get about ' + amt(v.a) + ' shares at 1.0000 and become the leader.' },
@@ -2852,26 +2969,44 @@
       steps: async (c, x) => [[(x.on === '0' ? 'Ending' : 'Allowing') + ' agent ' + short(x.g), c.vault, 'setAgent', [x.g, x.on !== '0']]] },
     { id: 'vbuy', title: 'Leader: buy for the vault', btn: 'Buy now', fields: [F.usdc('a'), Object.assign(F.usdc('p', 'Stop at price (optional)'), { opt: true })],
       show: isLeader, why: leaderWhy,
-      pre: (d, m, x) => 'Through Uniswap\'s Universal Router. Undone whole if it would take the price past ' + (x.p > 0n ? usd(x.p) + ' or ' : '') + 'the vault\'s band, NAV +' + bp(cfgOf(curV()).prem) + ' (' + usd((d.navPerToken * bandOf(curV()).hiB) / 10000n) + ').',
+      pre: (d, m, x) => 'Through Uniswap\'s Universal Router. ' + (bandOf(curV()).freeHi ? (x.p > 0n ? 'Undone whole if it would take the price past ' + usd(x.p) + '. ' : 'No limit: this vault has no band, NAV (' + usd(d.navPerToken) + ') is a reference. ') : 'Undone whole if it would take the price past ' + (x.p > 0n ? usd(x.p) + ' or ' : '') + 'the vault\'s band, NAV +' + bp(cfgOf(curV()).prem) + ' (' + usd((d.navPerToken * bandOf(curV()).hiB) / 10000n) + ').'),
       steps: async (c, x) => { const min = await minOut(c, true, x); return [['Buying ' + c.d.symbol + ' for ' + curV().name + ' (at least ' + amt(min) + ')', c.vault, 'buy', [state.selected, x.a, min, x.p || 0n]]] } },
     { id: 'vsell', title: 'Leader: sell for the vault', btn: 'Sell now', fields: [F.tok('a'), Object.assign(F.usdc('p', 'Stop at price (optional)'), { opt: true })],
       show: isLeader, why: leaderWhy,
-      pre: (d, m, x) => 'Through Uniswap\'s Universal Router. Undone whole if it would take the price below ' + (x.p > 0n ? usd(x.p) + ' or ' : '') + 'the vault\'s band, NAV −' + bp(cfgOf(curV()).disc) + ' (' + usd((d.navPerToken * bandOf(curV()).loB) / 10000n) + ').',
+      pre: (d, m, x) => 'Through Uniswap\'s Universal Router. ' + (bandOf(curV()).freeLo ? (x.p > 0n ? 'Undone whole if it would take the price below ' + usd(x.p) + '. ' : 'No limit: this vault has no band, NAV (' + usd(d.navPerToken) + ') is a reference. ') : 'Undone whole if it would take the price below ' + (x.p > 0n ? usd(x.p) + ' or ' : '') + 'the vault\'s band, NAV −' + bp(cfgOf(curV()).disc) + ' (' + usd((d.navPerToken * bandOf(curV()).loB) / 10000n) + ').'),
       steps: async (c, x) => { const min = await minOut(c, false, x); return [['Selling ' + c.d.symbol + ' for ' + curV().name + ' (at least ' + amt(min) + ' mUSDC)', c.vault, 'sell', [state.selected, x.a, min, x.p || 0n]]] } },
-    { id: 'vaddlp', title: 'Leader: provide liquidity for the vault', optional: true, lead: 'Like a Uniswap LP manager: put vault mUSDC and/or tokens into a price range of the selected fund\'s pool and earn the 0.30% fee on trades through it. Below the price a range buys as the price falls, above it sells as the price rises. The whole range must lie inside the vault\'s band (at most NAV −55% … +5%), and the vault holds as many positions as its terms allow.', btn: 'Add range',
+    { id: 'vaddlp', title: 'Leader: provide liquidity for the vault', optional: true, lead: 'Like a Uniswap LP manager: put vault mUSDC and/or tokens into a v4 pool of a sub-fund\'s token against mUSDC, over the full range or between two prices, in the fund\'s own pool or another fee tier the vault\'s terms allow. NAV is a reference unless the vault was opened with a band.', btn: 'Add range',
       fields: [F.usdc('lo', 'Min price'), F.usdc('hi', 'Max price'), F.usdc('u', 'mUSDC at most'), F.tok('t', 'Tokens at most')],
       show: isLeader, why: leaderWhy,
       pre: (d, m, x) => {
-        const bd = bandOf(curV()), lo = (d.navPerToken * bd.loB) / 10000n, hi = (d.navPerToken * bd.hiB) / 10000n
-        if (!x.lo || !x.hi) return 'Allowed: ' + usd(lo) + ' to ' + usd(hi) + ' · pool ' + usd(d.marketPrice) + ' · the vault holds ' + amt(curV().cash) + ' mUSDC'
+        const v = curV(), bd = bandOf(v), lo = (d.navPerToken * bd.loB) / 10000n, hi = (d.navPerToken * bd.hiB) / 10000n, full = !!state.vfull, pa = lpPoolArg()
+        const pTxt = lpSpec() ? ' in the ' + lpTier() + ' pool (pool price ' + lpPrice().toFixed(4) + ')' : ' in the fund\'s pool'
+        if (pa > 0n && (cfgOf(v).v1 || !cfgOf(v).pp)) return 'This vault\'s terms keep positions in the fund\'s own pool: choose its fee tier.'
+        if (pa >> 48n > 0n && cfgOf(v).pp < 2) return 'A pool with a hook needs the terms "Any pool, hooks too".'
+        if (full) return bd.free ? 'Full range' + pTxt + ': liquidity at every price (Uniswap minUsableTick … maxUsableTick); both assets go in at the pool price.' : 'This vault\'s band, ' + bandTxt(v) + ', refuses a full-range position.'
+        if (!x.lo || !x.hi) return (bd.free ? 'Any range' + pTxt + ' · NAV ' + usd(d.navPerToken) + ' is a reference' : 'Allowed: ' + (bd.freeLo ? '0' : usd(lo)) + ' to ' + (bd.freeHi ? '∞' : usd(hi))) + ' · the vault holds ' + amt(v.cash) + ' mUSDC'
         if (x.hi <= x.lo) return 'The second price must be higher than the first.'
-        if (x.lo < lo || x.hi > hi) return 'Outside this vault\'s band, ' + bandTxt(curV()) + ' (' + usd(lo) + ' to ' + usd(hi) + '): the contract refuses it.'
-        return 'Range ' + usd(x.lo) + '–' + usd(x.hi) + ' (' + vsNav(x.lo, d.navPerToken) + ' to ' + vsNav(x.hi, d.navPerToken) + '); ' + (x.hi <= d.marketPrice ? 'below the price: only mUSDC goes in, the range buys as the price falls into it' : x.lo >= d.marketPrice ? 'above the price: only tokens go in, the range sells as the price rises into it' : 'around the price: both go in and it earns fees from the next trade') + '. Prices are rounded to the pool\'s 0.6% steps.'
+        if (x.lo < lo || x.hi > hi) return 'Outside this vault\'s band, ' + bandTxt(v) + ': the contract refuses it.'
+        const px = E.parseUnits(lpPrice().toFixed(6), D), sp = (lpMeta() || { spacing: 60 }).spacing
+        return 'Range ' + usd(x.lo) + '–' + usd(x.hi) + pTxt + ' (' + vsNav(x.lo, d.navPerToken) + ' to ' + vsNav(x.hi, d.navPerToken) + ' vs NAV); ' + (x.hi <= px ? 'below the price: only mUSDC goes in, the range buys as the price falls into it' : x.lo >= px ? 'above the price: only tokens go in, the range sells as the price rises into it' : 'around the price: both go in and it earns fees from the next trade') + '. Prices are rounded to the pool\'s tick spacing of ' + sp + ' (' + ((Math.pow(1.0001, sp) - 1) * 100).toFixed(2) + '% steps).'
       },
       steps: async (c, x) => {
-        if (!x.lo || !x.hi || x.hi <= x.lo) throw new Error('Set a min price below the max price.')
+        const full = !!state.vfull, v = curV()
+        if (!full && (!x.lo || !x.hi || x.hi <= x.lo)) throw new Error('Set a min price below the max price, or choose Full range.')
         if (!x.u && !x.t) throw new Error('Enter an amount of mUSDC, tokens or both.')
-        return [['Adding a liquidity position for ' + curV().name, c.vault, 'addLiquidity', [state.selected, x.u || 0n, x.t || 0n, x.lo, x.hi]]]
+        const lo = full ? 0n : x.lo, hi = full ? E.MaxUint256 : x.hi, pa = lpPoolArg(), tag = (full ? 'full-range ' : '') + 'liquidity position' + (lpSpec() ? ' in the ' + lpTier() + ' pool' : '')
+        // Vaults of the first configurable factory take the five-argument form (the fund's pool only).
+        if (cfgOf(v).v1 || cfgOf(v).legacy) { if (pa > 0n || full) throw new Error('This vault predates free ranges: only bounded ranges in the fund\'s pool.'); return [['Adding a ' + tag + ' for ' + v.name, c.vault, 'addLiquidity(uint256,uint256,uint256,uint256,uint256)', [state.selected, x.u || 0n, x.t || 0n, lo, hi]]] }
+        return [['Adding a ' + tag + ' for ' + v.name, c.vault, 'addLiquidity(uint256,uint256,uint256,uint256,uint256,uint256)', [state.selected, pa, x.u || 0n, x.t || 0n, lo, hi]]]
+      } },
+    // Create another v4 pool of the pair with a starting price, through Uniswap's PositionManager (anyone may).
+    { id: 'vcreatepool', title: 'Create a pool', btn: 'Create pool', fields: [F.usdc('sp', 'Starting price')],
+      why: () => need(!!(CFG.uniswap && CFG.uniswap.positionManager), 'Uniswap\'s PositionManager is not configured for this network.') || need(!!lpSpec(), 'Choose a fee tier first.'),
+      pre: (d, m, x) => x.sp ? 'Creates ' + esc(d.symbol) + ' / mUSDC ' + lpTier() + ' (tick spacing ' + lpMeta().spacing + (BigInt(lpMeta().hooks) !== 0n ? ', hook ' + short(lpMeta().hooks) : ', no hook') + ') at ' + usd(x.sp) + ' (' + vsNav(x.sp, d.navPerToken) + ' vs NAV). No tokens are needed.' : 'Enter the starting price.',
+      steps: async (c, x) => {
+        const m = lpMeta(), q = lpSpec(); if (!q) throw new Error('Choose a fee tier first.')
+        const pm = new E.Contract(CFG.uniswap.positionManager, ABI.posm, c.usdc.runner)
+        return [['Creating the ' + lpTier() + ' pool at ' + usd(x.sp), pm, 'initializePool', [[m.c0, m.c1, q.fee, q.sp, q.hooks || ZERO], sqrtFromPrice(num(x.sp), m.tokenIs0)]]]
       } },
     { id: 'vremovelp', title: 'Remove liquidity', btn: 'Remove', fields: [F.text('ri'), F.text('l')],
       why: () => need(isLeader(), 'Only the leader or an agent can remove liquidity.'),
@@ -3082,7 +3217,8 @@
       await refresh(true)
       // A new vault opens on its own page, like a new Uniswap position.
       if (done && a.id === 'vcreate' && state.vaults.length) { state.vsel = state.vaults.length - 1; state.vview = 'detail'; state.vnew = null; state.vstep = 1; renderVaults() }
-      if (done && a.id === 'vaddlp') { state.vview = 'detail'; state.vpstep = 1; renderVaults() }
+      if (done && a.id === 'vaddlp') { state.vview = 'detail'; state.vpstep = 1; state.vfull = false; renderVaults() }
+      if (done && a.id === 'vcreatepool') { state.vpools = {}; loadLpPools() }
       updateActions(); tkBalance()
     }
   }
@@ -3098,7 +3234,7 @@
   function selectFund(i) {
     state.fsel = false
     if (i === state.selected || !state.funds[i]) { renderTop(); return }
-    state.selected = i; state.detail = null; state.me = null
+    state.selected = i; state.detail = null; state.me = null; state.vpool = null; state.vfull = false
     renderTop(); renderFunds(); buildActions(true)
     refresh(true)
   }
@@ -3113,9 +3249,9 @@
     const vXt = t.closest('[data-vxtab]'); if (vXt) { state.vxtab = vXt.dataset.vxtab; renderVaults(); return }
     const vSo = t.closest('[data-vsort]'); if (vSo) { state.vsort = vSo.dataset.vsort; renderVaults(); return }
     const vPn0 = t.closest('button[data-vpanel]'); if (vPn0 || t.id === 'act-vault') { if (vPn0 || vView() === 'detail') { setPanel(false); return } }
-    const vNav = t.closest('[data-vnav]'); if (vNav) { setPanel(false); state.vview = vNav.dataset.vnav; if (state.vview === 'new') state.vstep = 1; if (state.vview === 'newpos') state.vpstep = 1; renderVaults(); window.scrollTo(0, 0); return }
+    const vNav = t.closest('[data-vnav]'); if (vNav) { setPanel(false); state.vview = vNav.dataset.vnav; if (state.vview === 'new') state.vstep = 1; if (state.vview === 'newpos') { state.vpstep = 1; state.vpool = null; state.vfull = false; state.vpre = '' } renderVaults(); window.scrollTo(0, 0); return }
     const vOpt = t.closest('[data-vopt]'); if (vOpt) { const n = newVaultDefaults(), [k, x] = vOpt.dataset.vopt.split(':')
-      if (k === 'band') { n.band = x; n.disc = BANDS[x][0]; n.prem = BANDS[x][1] } else if (k === 'lock') n.lock = x === 'def' ? 'def' : x; else if (k === 'al') n.al = x === '1'; else { n[k] = Number(x); if (k === 'ps') { n.psc = ''; const el = document.querySelector('[data-vc="psc"]'); if (el) el.value = '' } }
+      if (k === 'band') { n.band = x; n.disc = BANDS[x][0]; n.prem = BANDS[x][1]; n.bdc = n.bpc = ''; document.querySelectorAll('[data-vc="bdc"],[data-vc="bpc"]').forEach((el) => { el.value = '' }) } else if (k === 'lock') n.lock = x === 'def' ? 'def' : x; else if (k === 'al') n.al = x === '1'; else { n[k] = Number(x); if (k === 'ps') { n.psc = ''; const el = document.querySelector('[data-vc="psc"]'); if (el) el.value = '' } }
       updateActions(); return }
     const vFd = t.closest('[data-vfund]'); if (vFd) { const n = newVaultDefaults(), i = Number(vFd.dataset.vfund); n.mask[i] = !n.mask[i]; updateActions(); return }
     const vNx = t.closest('[data-vnext]'); if (vNx) { if (vNx.dataset.vnext === '2') { const bad = newCfgProblem(newCfg()); if (bad) { log(bad, true); return } } state.vstep = Number(vNx.dataset.vnext); renderVaults(); window.scrollTo(0, 0); return }
@@ -3127,6 +3263,11 @@
     const vSw = t.closest('[data-vswap]'); if (vSw) { state.vswap = vSw.dataset.vswap; updateActions(); return }
     const vPair = t.closest('[data-vpair]'); if (vPair) { if (!vPair.disabled) selectFund(Number(vPair.dataset.vpair)); return }
     const vPre = t.closest('[data-vpreset]'); if (vPre) { vRange(vPre.dataset.vpreset); return }
+    const vTi = t.closest('[data-vtier]'); if (vTi && !vTi.disabled) { const lp = state.vlp || {}, c = cfgOf(curV()), hk = !c.v1 && c.pp === 2 && /^0x[0-9a-fA-F]{40}$/.test(lp.hk || '') ? lp.hk : ZERO
+      if (vTi.dataset.vtier === 'custom') { const fee = Math.round(Number(String(lp.cf || '').replace(',', '.')) * 10000), sp = Math.round(Number(lp.cs))
+        if (!(fee >= 1 && fee <= 1000000) || !(sp >= 1 && sp <= 32767)) { log('Custom tier: a fee of 0.0001% to 100% and a tick spacing of 1 to 32767.', true); return }
+        state.vpool = { fee, sp, hooks: hk } } else { const [fee, sp] = vTi.dataset.vtier.split(':').map(Number); state.vpool = { fee, sp, hooks: hk } }
+      state.vfull = false; buildVaultForms(); updateActions(); return }
     const vSl = t.closest('[data-vslip]'); if (vSl) { state.vslip = Number(vSl.dataset.vslip); updateActions(); return }
     const vMx = t.closest('[data-vmax]'); if (vMx) { e.preventDefault(); vMax(vMx.dataset.vmax); return }
     const vInc = t.closest('[data-vinc]'); if (vInc) { const r = curV().ranges[Number(vInc.dataset.vinc)]
@@ -3188,6 +3329,9 @@
     if (e.target.id === 'f-q') { state.fq = e.target.value; PUT('f-list').h = fundList(); return }
     if (e.target.dataset && e.target.dataset.sk) { stInput(e.target); return }
     if (e.target.classList.contains('orange')) { setPct(e.target.closest('[data-a]'), Number(e.target.value)); return }
+    if (e.target.dataset && e.target.dataset.vlp) { state.vlp = state.vlp || {}; state.vlp[e.target.dataset.vlp] = e.target.value
+      if (e.target.dataset.vlp === 'hk' && state.vpool) { const ok = /^0x[0-9a-fA-F]{40}$/.test(e.target.value.trim()); state.vpool = Object.assign({}, state.vpool, { hooks: ok ? e.target.value.trim() : ZERO }); state.vpools = {}; loadLpPools() }
+      return }
     if (e.target.dataset && e.target.dataset.vc) { const n = newVaultDefaults(); n[e.target.dataset.vc] = e.target.value; if (e.target.dataset.vc === 'hook') hookCheck(e.target.value.trim()); updateActions(); return }
     const inc = e.target.closest('[data-a="vincrease"]'); if (inc && (e.target.dataset.k === 'u' || e.target.dataset.k === 't')) { const v = curV(), r = v && v.ranges.find((y) => String(y.pos) === state.vincR); if (r) pairRange(inc, num(r.low), num(r.high), e.target.dataset.k) }
     const lp = e.target.closest('[data-a="vaddlp"]'); if (lp && e.target.dataset.k) { if (e.target.dataset.k === 'u' || e.target.dataset.k === 't') pairAmounts(lp, e.target.dataset.k); else pairAmounts(lp, 'u') }

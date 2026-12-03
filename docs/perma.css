@@ -702,3 +702,7 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .uactions .btn { width: auto; }
 .uswapcard [data-a] { display: flex; flex-direction: column; gap: 10px; }
 .uswapcard > div { display: flex; flex-direction: column; gap: 10px; }
+/* fee-tier cards: pool status (created / not created / the fund's pool) */
+.utier small.up { color: var(--up, #2e9e6b); } .utier small.dim { color: var(--faint); font-style: italic; }
+.utier[disabled] { opacity: .45; cursor: not-allowed; }
+.usect details.usect, details.usect > summary { cursor: pointer; }

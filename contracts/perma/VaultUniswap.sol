@@ -70,6 +70,17 @@ library VaultUniswap {
         bytes hookData;
     }
 
+    struct MintArgs {
+        address fundPool;
+        address posm;
+        address permit2;
+        uint256 pool;      // 0 = the fund's own pool; else fee | tickSpacing << 24 | hooks << 48 (same pair)
+        uint256 usdcMax;
+        uint256 tokensMax;
+        uint256 priceLow;  // 0 with priceHigh = type(uint256).max: full range
+        uint256 priceHigh;
+    }
+
     struct Pool {
         PoolKey key;
         IPoolManager manager;
@@ -84,6 +95,24 @@ library VaultUniswap {
         p.manager = IPoolManager(IFundPoolKey(fundPool).manager());
         p.tokenIs0 = IFundPoolKey(fundPool).tokenIs0();
         (p.token, p.usdc) = p.tokenIs0 ? (c0, c1) : (c1, c0);
+    }
+
+    /// @dev Another v4 pool of the same pair: same currencies, the given fee, tick spacing and hooks.
+    function _withSpec(Pool memory p, uint256 spec) private pure returns (Pool memory) {
+        if (spec != 0) {
+            p.key.fee = uint24(spec);
+            p.key.tickSpacing = int24(uint24(spec >> 24));
+            p.key.hooks = IHooks(address(uint160(spec >> 48)));
+        }
+        return p;
+    }
+
+    /// @dev The pool a position NFT is in, as the PositionManager recorded it, with the fund's currencies.
+    function _poolOf(address fundPool, address posm, uint256 tokenId) private view returns (Pool memory p) {
+        p = _pool(fundPool);
+        (PoolKey memory k,) = IPositionManagerV4(posm).getPoolAndPositionInfo(tokenId);
+        require(Currency.unwrap(k.currency0) == Currency.unwrap(p.key.currency0) && Currency.unwrap(k.currency1) == Currency.unwrap(p.key.currency1), "Vault: other pair");
+        p.key = k;
     }
 
     function _sqrtPrice(Pool memory p) private view returns (uint160 s) {
@@ -116,11 +145,12 @@ library VaultUniswap {
     /// @dev Prices to ticks the way PERMA's FundPool does it: each to its tick, the lower one rounded down
     ///      and the upper one up to the tick spacing.
     function _ticks(Pool memory p, uint256 priceLow, uint256 priceHigh) private pure returns (int24 lo, int24 hi) {
+        int24 sp = p.key.tickSpacing;
+        if (priceLow == 0 && priceHigh == type(uint256).max) return (TickMath.minUsableTick(sp), TickMath.maxUsableTick(sp)); // full range
         require(priceLow > 0 && priceHigh > priceLow, "Vault: bad range");
         int24 a = TickMath.getTickAtSqrtPrice(_sqrtOf(p, priceLow));
         int24 b = TickMath.getTickAtSqrtPrice(_sqrtOf(p, priceHigh));
         (int24 x, int24 y) = a < b ? (a, b) : (b, a);
-        int24 sp = p.key.tickSpacing;
         lo = x / sp * sp;
         if (x < 0 && x % sp != 0) lo -= sp;
         hi = y / sp * sp;
@@ -169,15 +199,14 @@ library VaultUniswap {
         IPermit2Allowance(permit2).approve(token, spender, uint160(amount), uint48(block.timestamp));
     }
 
-    /// @notice Mint a new position NFT, owned by the vault, between two prices.
-    function mint(address fundPool, address posm, address permit2, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh)
-        external
-        returns (uint256 tokenId, uint256 uIn, uint256 tIn)
-    {
-        Pool memory p = _pool(fundPool);
-        tokenId = IPositionManagerV4(posm).nextTokenId();
-        (bytes[] memory params, uint256 a0, uint256 a1) = _mintParams(p, usdcMax, tokensMax, priceLow, priceHigh);
-        (uIn, tIn,,) = _posm(p, posm, permit2, a0, a1, abi.encodePacked(MINT_POSITION, SETTLE_PAIR), params);
+    /// @notice Mint a new position NFT, owned by the vault, between two prices (or over the full range), in the
+    ///         fund's own pool or in another v4 pool of the same pair. The pool must already exist.
+    function mint(MintArgs memory a) external returns (uint256 tokenId, uint256 uIn, uint256 tIn) {
+        Pool memory p = _withSpec(_pool(a.fundPool), a.pool);
+        require(_sqrtPrice(p) != 0, "Vault: pool not created");
+        tokenId = IPositionManagerV4(a.posm).nextTokenId();
+        (bytes[] memory params, uint256 a0, uint256 a1) = _mintParams(p, a.usdcMax, a.tokensMax, a.priceLow, a.priceHigh);
+        (uIn, tIn,,) = _posm(p, a.posm, a.permit2, a0, a1, abi.encodePacked(MINT_POSITION, SETTLE_PAIR), params);
     }
 
     function _mintParams(Pool memory p, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh)
@@ -198,7 +227,7 @@ library VaultUniswap {
         external
         returns (uint256 uIn, uint256 tIn)
     {
-        Pool memory p = _pool(fundPool);
+        Pool memory p = _poolOf(fundPool, posm, tokenId);
         (bytes[] memory params, uint256 a0, uint256 a1) = _increaseParams(p, posm, tokenId, usdcMax, tokensMax);
         (uIn, tIn,,) = _posm(p, posm, permit2, a0, a1, abi.encodePacked(INCREASE_LIQUIDITY, CLOSE_CURRENCY, CLOSE_CURRENCY), params);
     }
@@ -220,7 +249,7 @@ library VaultUniswap {
     /// @notice Take `liquidity` out of a position (0 = only collect its fees), or burn it with everything
     ///         left. What comes out, fees included, goes to the vault.
     function decrease(address fundPool, address posm, uint256 tokenId, uint128 liquidity, bool burn) external returns (uint256 uOut, uint256 tOut) {
-        Pool memory p = _pool(fundPool);
+        Pool memory p = _poolOf(fundPool, posm, tokenId);
         bytes[] memory params = new bytes[](2);
         params[0] = burn ? abi.encode(tokenId, uint128(0), uint128(0), bytes("")) : abi.encode(tokenId, uint256(liquidity), uint128(0), uint128(0), bytes(""));
         params[1] = abi.encode(p.key.currency0, p.key.currency1, address(this));
@@ -233,7 +262,7 @@ library VaultUniswap {
         view
         returns (uint256 priceLow, uint256 priceHigh, uint128 liq, uint256 usdcAmt, uint256 tokenAmt)
     {
-        Pool memory p = _pool(fundPool);
+        Pool memory p = _poolOf(fundPool, posm, tokenId);
         (int24 lo, int24 hi) = _ticksOf(posm, tokenId);
         liq = IPositionManagerV4(posm).getPositionLiquidity(tokenId);
         (usdcAmt, tokenAmt) = _amounts(p, lo, hi, liq);

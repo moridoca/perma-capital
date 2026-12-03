@@ -26,14 +26,16 @@ struct VaultConfig {
     uint16 profitShareBps; // leader's share of a depositor's profit, up to 50% (default 10%)
     uint16 leaderMinBps;   // share of the vault the leader must keep, 1% to 50% (default 5%)
     uint32 lockSeconds;    // a deposit can be withdrawn after this, up to 30 days
-    uint16 maxPremiumBps;  // buys and ranges reach at most NAV + this, up to 5%
-    uint16 maxDiscountBps; // sells and ranges reach at least NAV - this, up to 55%
+    uint16 maxPremiumBps;  // optional band: buys and ranges reach at most NAV + this; 65535 = no band (NAV is only a reference)
+    uint16 maxDiscountBps; // optional band: sells and ranges reach at least NAV - this (at most 100%); 65535 = no band
     uint8 maxRanges;       // liquidity positions at a time, 1 to 8
     uint64 fundMask;       // sub-funds the vault may trade: bit i = sub-fund i; 0 = all
     uint256 depositCap;    // vault value after a deposit at most this (mUSDC); 0 = no cap
     uint256 minDeposit;    // smallest deposit, at least 1 mUSDC
     bool allowlist;        // only addresses the leader allows can deposit or receive shares
     address hooks;         // a contract called around the vault's actions; 0 = none
+    uint8 poolPolicy;      // where positions may go: 0 = the fund's own pool, 1 = any v4 pool of the pair without a
+                           // hook (any fee tier / tick spacing), 2 = any v4 pool of the pair, hooked ones included
 }
 
 /// @notice Hooks for a vault, after Uniswap v4's hooks: an external contract the vault calls before
@@ -107,24 +109,20 @@ interface IERC20ForVault {
 contract Vault is ERC20 {
     uint256 private constant ONE = 1e6;
     // The protocol's limits on a vault's configuration.
-    uint256 public constant LIMIT_PROFIT_SHARE_BPS = 5000; // at most 50% of a depositor's profit
-    uint256 public constant LIMIT_PREMIUM_BPS = 500;       // a buy never fills above NAV +5%
-    uint256 public constant LIMIT_DISCOUNT_BPS = 5500;     // a sell never fills below NAV -55%
-    uint256 public constant LIMIT_LOCK = 30 days;
     uint256 public constant MAX_FUNDS = 6;                 // sub-funds one vault can hold
     uint256 public constant MAX_RANGES = 8;                // liquidity ranges one vault can hold at a time
 
     // Hook permissions, as bits of IVaultHooks.getHookPermissions().
-    uint16 public constant HOOK_BEFORE_DEPOSIT = 1;
-    uint16 public constant HOOK_AFTER_DEPOSIT = 2;
-    uint16 public constant HOOK_BEFORE_REDEEM = 4;
-    uint16 public constant HOOK_AFTER_REDEEM = 8;
-    uint16 public constant HOOK_BEFORE_TRADE = 16;
-    uint16 public constant HOOK_AFTER_TRADE = 32;
-    uint16 public constant HOOK_BEFORE_ADD_LIQUIDITY = 64;
-    uint16 public constant HOOK_AFTER_ADD_LIQUIDITY = 128;
-    uint16 public constant HOOK_BEFORE_REMOVE_LIQUIDITY = 256;
-    uint16 public constant HOOK_AFTER_REMOVE_LIQUIDITY = 512;
+    uint16 internal constant HOOK_BEFORE_DEPOSIT = 1;
+    uint16 internal constant HOOK_AFTER_DEPOSIT = 2;
+    uint16 internal constant HOOK_BEFORE_REDEEM = 4;
+    uint16 internal constant HOOK_AFTER_REDEEM = 8;
+    uint16 internal constant HOOK_BEFORE_TRADE = 16;
+    uint16 internal constant HOOK_AFTER_TRADE = 32;
+    uint16 internal constant HOOK_BEFORE_ADD_LIQUIDITY = 64;
+    uint16 internal constant HOOK_AFTER_ADD_LIQUIDITY = 128;
+    uint16 internal constant HOOK_BEFORE_REMOVE_LIQUIDITY = 256;
+    uint16 internal constant HOOK_AFTER_REMOVE_LIQUIDITY = 512;
 
     // Every vault is a minimal proxy (EIP-1167) of one implementation, so these live in storage.
     address public factory;
@@ -339,7 +337,7 @@ contract Vault is ERC20 {
         require(cfg.depositCap == 0 || _value(false) + usdcAmount <= cfg.depositCap, "Vault: above the deposit cap");
         minted = (usdcAmount * totalSupply) / v;
         require(minted > 0 && minted >= minShares, "Vault: too few shares");
-        require(usdc.transferFrom(msg.sender, address(this), usdcAmount), "Vault: usdc transfer failed");
+        require(usdc.transferFrom(msg.sender, address(this), usdcAmount), "Vault: transfer failed");
         _issue(msg.sender, minted, usdcAmount);
         _leaderShare();
         if (_hook(HOOK_AFTER_DEPOSIT)) IVaultHooks(cfg.hooks).afterDeposit(msg.sender, usdcAmount, minted);
@@ -432,11 +430,11 @@ contract Vault is ERC20 {
             try this.sellOwed(funds[k], owed[k]) returns (uint256 got) {
                 usdcOut += got;
             } catch {
-                require(_token(funds[k]).transfer(msg.sender, owed[k]), "Vault: token transfer failed");
+                require(_token(funds[k]).transfer(msg.sender, owed[k]), "Vault: transfer failed");
             }
         }
-        require(usdcOut >= minUsdcOut, "Vault: less mUSDC than asked for");
-        if (usdcOut > 0) require(usdc.transfer(msg.sender, usdcOut), "Vault: usdc transfer failed");
+        require(usdcOut >= minUsdcOut, "Vault: below minUsdcOut");
+        if (usdcOut > 0) require(usdc.transfer(msg.sender, usdcOut), "Vault: transfer failed");
         if (_hook(HOOK_AFTER_REDEEM)) try IVaultHooks(cfg.hooks).afterRedeem{gas: 200_000}(msg.sender, shareAmount, usdcOut) {} catch {}
     }
 
@@ -445,7 +443,9 @@ contract Vault is ERC20 {
         require(msg.sender == address(this), "Vault: only the vault");
         address fp = _fp(fundIndex);
         (got, ) = VaultUniswap.swap(fp, router, permit2, false, amount, 0);
-        require(VaultUniswap.price(fp) >= _floor(fundIndex), "Vault: price beyond band");
+        // a withdrawal never sells below the band, or below NAV -55% when the vault has none: past that the
+        // depositor gets the tokens instead of a fire sale
+        require(VaultUniswap.price(fp) >= _sellFloor(fundIndex), "Vault: price beyond band");
     }
 
     /// @notice With an allowlist: the leader allows addresses to deposit and hold shares, or takes that back.
@@ -476,11 +476,18 @@ contract Vault is ERC20 {
     }
 
     function _cap(uint256 fundIndex) private view returns (uint256) {
+        if (cfg.maxPremiumBps == type(uint16).max) return type(uint256).max;
         return (_fund(fundIndex).navPerToken() * (10_000 + cfg.maxPremiumBps)) / 10_000;
     }
 
     function _floor(uint256 fundIndex) private view returns (uint256) {
-        return (_fund(fundIndex).navPerToken() * (10_000 - cfg.maxDiscountBps)) / 10_000;
+        return cfg.maxDiscountBps == type(uint16).max ? 0 : _sellFloor(fundIndex);
+    }
+
+    /// @dev The band's floor; for a withdrawal without a band, NAV -55%.
+    function _sellFloor(uint256 fundIndex) private view returns (uint256) {
+        uint256 d = cfg.maxDiscountBps == type(uint16).max ? 5500 : cfg.maxDiscountBps;
+        return (_fund(fundIndex).navPerToken() * (10_000 - d)) / 10_000;
     }
 
     function _track(uint256 fundIndex) private {
@@ -542,19 +549,22 @@ contract Vault is ERC20 {
     ///         range must lie between NAV -55% and NAV +5%, the same bounds as the vault's trades:
     ///         a range can never buy above NAV +5% or sell below NAV -55%. What the range does not
     ///         need stays in the vault. At most 8 ranges at a time.
-    function addLiquidity(uint256 fundIndex, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh)
+    /// @param pool 0 = the fund's own pool; else another v4 pool of the same pair: fee | tickSpacing << 24 | hooks << 48.
+    ///        priceLow 0 and priceHigh type(uint256).max: full range.
+    function addLiquidity(uint256 fundIndex, uint256 pool, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh)
         external
         onlyTrader
         nonReentrant
         returns (uint256 pos)
     {
-        require(priceLow >= _floor(fundIndex) && priceHigh <= _cap(fundIndex), "Vault: range outside NAV band");
+        require(priceLow >= _floor(fundIndex) && priceHigh <= _cap(fundIndex), "Vault: outside band");
+        require(pool == 0 || (cfg.poolPolicy > 0 && (pool >> 48 == 0 || cfg.poolPolicy > 1)), "Vault: pool not allowed");
         require(ranges.length < cfg.maxRanges, "Vault: too many ranges");
         _track(fundIndex);
         if (_hook(HOOK_BEFORE_ADD_LIQUIDITY)) IVaultHooks(cfg.hooks).beforeAddLiquidity(msg.sender, fundIndex, usdcMax, tokensMax, priceLow, priceHigh);
         uint256 uIn;
         uint256 tIn;
-        (pos, uIn, tIn) = VaultUniswap.mint(_fp(fundIndex), posm, permit2, usdcMax, tokensMax, priceLow, priceHigh);
+        (pos, uIn, tIn) = VaultUniswap.mint(VaultUniswap.MintArgs(_fp(fundIndex), posm, permit2, pool, usdcMax, tokensMax, priceLow, priceHigh));
         ranges.push(Range(uint64(fundIndex), uint192(pos)));
         emit RangeAdded(fundIndex, pos, priceLow, priceHigh, uIn, tIn);
         if (_hook(HOOK_AFTER_ADD_LIQUIDITY)) IVaultHooks(cfg.hooks).afterAddLiquidity(msg.sender, fundIndex, pos, uIn, tIn);
@@ -590,8 +600,8 @@ contract Vault is ERC20 {
     /// @notice The leader ends the vault once every position is sold and every range is out:
     ///         trading and deposits stop, everyone withdraws their share of the cash without a lock.
     function close() external onlyLeader nonReentrant {
-        require(ranges.length == 0, "Vault: remove all liquidity first");
-        for (uint256 k = 0; k < funds.length; k++) require(tokensTotal(funds[k]) < ONE, "Vault: sell all positions first");
+        require(ranges.length == 0, "Vault: liquidity open");
+        for (uint256 k = 0; k < funds.length; k++) require(tokensTotal(funds[k]) < ONE, "Vault: tokens held");
         closed = true;
         emit Closed();
     }
@@ -691,7 +701,7 @@ contract VaultFactory {
 
     /// @notice The configuration of a vault opened with create(): Hyperliquid's terms.
     function defaultConfig() public view returns (VaultConfig memory) {
-        return VaultConfig(1000, 500, uint32(LOCK), 500, 5500, 8, 0, 0, 1e6, false, address(0));
+        return VaultConfig(1000, 500, uint32(LOCK), type(uint16).max, type(uint16).max, 8, 0, 0, 1e6, false, address(0), 1);
     }
 
     /// @notice Open a vault with the default configuration and become its leader.
@@ -717,7 +727,8 @@ contract VaultFactory {
         require(c.profitShareBps <= 5000, "Vaults: profit share above 50%");
         require(c.leaderMinBps >= 100 && c.leaderMinBps <= 5000, "Vaults: leader share 1% to 50%");
         require(c.lockSeconds <= 30 days, "Vaults: lock above 30 days");
-        require(c.maxPremiumBps <= 500 && c.maxDiscountBps <= 5500, "Vaults: band beyond NAV -55%..+5%");
+        require(c.maxDiscountBps <= 10_000 || c.maxDiscountBps == type(uint16).max, "Vaults: discount above 100%");
+        require(c.poolPolicy <= 2, "Vaults: pool policy 0 to 2");
         require(c.maxRanges >= 1 && c.maxRanges <= 8, "Vaults: 1 to 8 positions");
         require(c.minDeposit >= 1e6, "Vaults: minimum deposit below 1");
         vault = Vault(_clone(implementation));
