@@ -9,6 +9,10 @@
   const SALE_CAP = 9500000n * 10n ** 6n
   const $ = (id) => document.getElementById(id)
 
+  // Errors of FundPool and of Uniswap v4's pool maths. They bubble up through vaults and trading accounts, so all three
+  // ABIs carry them; otherwise a refusal shows as "unknown custom error".
+  const POOL_ERRORS = ['error Slippage()', 'error NotInitialized()', 'error OnlyController()', 'error BadRange()',
+    'error PriceLimitAlreadyExceeded(uint160 sqrtPriceCurrentX96, uint160 sqrtPriceLimitX96)', 'error PriceLimitOutOfBounds(uint160 sqrtPriceLimitX96)']
   const ABI = {
     umbrella: [
       'function subFundCount() view returns (uint256)',
@@ -121,7 +125,7 @@
       'event Issued(uint256 indexed pos, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 tokens)',
       'event Harvested(uint256 indexed pos, uint256 usdcToVault, uint256 tokensBack)',
       'event BoughtBack(uint256 usdcIn, uint256 tokensOut)'
-    ],
+    ].concat(POOL_ERRORS),
     vesting: [
       'function trancheCount() view returns (uint256)',
       'function claimable() view returns (uint256)',
@@ -148,7 +152,7 @@
     'function sellInPool(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256 limitPrice) returns (uint256 usdcOut, uint256 sold)',
     'function buyPrimary(uint256 fundIndex, uint256 tokenAmount)',
     'function withdrawToOwner(address token, uint256 amount)'
-  ]
+  ].concat(POOL_ERRORS)
   ABI.vault = [
     'function info() view returns (string name, string description, address leader, bool closed, uint256 totalShares, uint256 value, uint256 sharePrice, uint256 issuePrice, uint256 cash, uint256 leaderShares, uint256 lock)',
     'function positions() view returns (uint256[] index, uint256[] tokens, uint256[] prices)',
@@ -166,7 +170,7 @@
     'function collectDividends()',
     'function liquidityRanges() view returns (uint256[] fundIndex, uint256[] pos, uint256[] low, uint256[] high, uint256[] liq, uint256[] usdcAmt, uint256[] tokenAmt)',
     'function close()'
-  ]
+  ].concat(POOL_ERRORS)
   ABI.reports = [
     'function count(address fund) view returns (uint256)',
     'function report(address fund, uint256 index) view returns (tuple(string period, string uri, bytes32 contentHash, uint256 reportedValue, uint256 investedValue, uint64 publishedAt, address publisher))',
@@ -346,10 +350,14 @@
       const mid = d.marketPrice
       const q = (buying, amt) => pool.quote.staticCall(buying, amt).catch(() => 0n)
       const out = await Promise.all(DEPTH_SIZES.flatMap((sz) => [q(false, sz), q(true, (sz * mid) / 10n ** 6n)]))
+      // A quote says what comes out, not how much of the input the pool took. Once a size empties one side of the
+      // pool the rest of the input would come back and the average would be wrong: that row is marked, larger ones left out.
+      const sideU = d.positions.reduce((a, x) => a + x.usdc, 0n), sideT = d.positions.reduce((a, x) => a + x.tokens, 0n)
+      let bidEnd = false, askEnd = false
       DEPTH_SIZES.forEach((sz, k) => {
         const got = out[2 * k], bought = out[2 * k + 1], spend = (sz * mid) / 10n ** 6n
-        if (got > 0n) d.depth.bids.push({ sz, px: (got * 10n ** 6n) / sz })
-        if (bought > 0n) d.depth.asks.push({ sz: bought, px: (spend * 10n ** 6n) / bought })
+        if (got > 0n && !bidEnd) { bidEnd = got * 1000n >= sideU * 995n; d.depth.bids.push({ sz, px: (got * 10n ** 6n) / sz, all: bidEnd }) }
+        if (bought > 0n && !askEnd) { askEnd = bought * 1000n >= sideT * 995n; d.depth.asks.push({ sz: bought, px: (spend * 10n ** 6n) / bought, all: askEnd }) }
       })
     }
     return d
@@ -732,7 +740,7 @@
     // A pool has no order list: depth is read by quoting it at several sizes (fee included).
     const mx = Math.max(1, ...d.depth.bids.map((r) => num(r.sz)), ...d.depth.asks.map((r) => num(r.sz)))
     const row = (r, side) => { const px = num(r.px), q = num(r.sz), imp = P0 ? (px / P0 - 1) * 100 : 0
-      return '<div class="br ' + side + '"><i style="width:' + ((q / mx) * 100).toFixed(1) + '%"></i><span class="p">' + px.toFixed(4) + '</span><span>' + cmp(q) + '</span><span>' + (imp >= 0 ? '+' : '') + imp.toFixed(2) + '%</span></div>' }
+      return '<div class="br ' + side + '"><i style="width:' + ((q / mx) * 100).toFixed(1) + '%"></i><span class="p">' + (r.all ? '<em>all</em> ' : '') + px.toFixed(4) + '</span><span>' + cmp(q) + '</span><span>' + (r.all ? 'empty' : (imp >= 0 ? '+' : '') + imp.toFixed(2) + '%') + '</span></div>' }
     const fundPos = d.positions.filter((x) => x.isFund), others = d.positions.filter((x) => !x.isFund)
     const lpU = others.reduce((a, x) => a + x.usdc, 0n), lpT = others.reduce((a, x) => a + x.tokens, 0n)
     body.h = '<div class="bh"><span>Avg price</span><span>Size (' + esc(d.symbol) + ')</span><span>vs pool</span></div><div class="basks">' +
@@ -741,6 +749,7 @@
       '</span><span class="bnav">NAV ' + nav.toFixed(4) + '</span></div>' +
       '<div class="bbids">' + (d.depth.bids.length ? d.depth.bids.map((r) => row(r, 'bid')).join('') : '<div class="bempty">Nothing to sell into: the pool holds no mUSDC below the price</div>') + '</div>' +
       '<p class="bfoot">A Uniswap v4 pool (' + esc(d.symbol) + '/mUSDC, 0.30% fee, no hook): each row is what buying or selling that size right now would cost or bring on average, fee included. ' +
+      (d.depth.asks.concat(d.depth.bids).some((r) => r.all) ? 'A row marked all empties that side of the pool: a larger order gets no more, the rest comes back. ' : '') +
       'The fund\'s own liquidity: ' + amt(d.polCash) + ' mUSDC and ' + amt(d.polTokens) + ' ' + esc(d.symbol) + ' in ' + fundPos.length + ' range' + (fundPos.length === 1 ? '' : 's') + ' (75% between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00, plus approved new tokens on offer); the fund cannot take it out. ' +
       (others.length ? others.length + ' other provider position' + (others.length === 1 ? '' : 's') + ' hold ' + amt(lpU) + ' mUSDC and ' + amt(lpT) + ' ' + esc(d.symbol) + '. ' : '') +
       'Anyone can add liquidity in any range (Portfolio → Provide liquidity). There is no NAV anchor: the pool price is whatever buyers and sellers make it.</p>'
@@ -1420,10 +1429,14 @@
   // e.error ("could not coalesce error") and a rejection under e.info.error.
   const walletErr = (e) => (e && (e.error || (e.info && e.info.error))) || null
   const unauthorised = (e) => { const w = walletErr(e); return !!e && (e.code === 4100 || !!(w && w.code === 4100)) }
+  const POOL_ERROR_TEXT = { Slippage: 'Slippage: the pool would pay out less than the minimum (the price moved).', NotInitialized: 'The pool is not open yet.',
+    OnlyController: 'Only the fund can do this.', BadRange: 'The price range is not valid.',
+    PriceLimitAlreadyExceeded: 'The pool is already past the limit price of this trade (yours, the vault\'s or the session\'s): nothing would fill.',
+    PriceLimitOutOfBounds: 'The limit price is outside what the pool can reach.' }
   const reason = (e) => {
     const w = walletErr(e)
     if (unauthorised(e)) return 'MetaMask has not authorised this account on ' + CFG.network + '. Disconnect this site in MetaMask, connect again and retry.'
-    const r = (e && (e.reason || (e.revert && e.revert.args && e.revert.args[0]) || (e.code === 'UNKNOWN_ERROR' && w && w.message) || e.shortMessage || (w && w.message) || e.message)) || String(e)
+    const r = (e && ((e.revert && POOL_ERROR_TEXT[e.revert.name]) || e.reason || (e.revert && e.revert.args && e.revert.args[0]) || (e.code === 'UNKNOWN_ERROR' && w && w.message) || e.shortMessage || (w && w.message) || e.message)) || String(e)
     return String(r).replace(/^execution reverted:?\s*/i, '').slice(0, 220)
   }
   async function syncWallet() {
@@ -1749,6 +1762,31 @@
     return undefined
   }
   const QUOTING = [['Quoting the pool…', '']]
+  // How much of a market order the pool would really take: the swap simulated from the wallet. null when that is not
+  // possible (no wallet, a session key, no approval yet, not enough balance); undefined while asked.
+  const SC = new Map()
+  function poolUsed(buying, amount) {
+    const f = cur(), who = state.account
+    if (!f || !who || tkOn() || !amount || amount <= 0n) return null
+    const k = f.pool + ':' + who + ':' + buying + ':' + amount + ':' + state.block
+    if (SC.has(k)) return SC.get(k)
+    if (SC.size > 300) SC.clear()
+    SC.set(k, undefined)
+    read((p) => new E.Contract(f.pool, ABI.pool, p).swap.staticCall(buying, amount, 0n, 0n, who, { from: who }))
+      .then((x) => { SC.set(k, x[1]); updateActions() }, () => { SC.set(k, null); updateActions() })
+    return undefined
+  }
+  // A session key's trades stop at NAV plus its premium (buys) or minus its discount (sells): TradingAccount.buyInPool/sellInPool.
+  const sessionStop = (d, buying) => { const s = state.tk.sess; if (!tkOn() || !s) return null; return buying ? (d.navPerToken * (10000n + BigInt(s.maxPremiumBps))) / 10000n : (d.navPerToken * (10000n - BigInt(s.maxDiscountBps))) / 10000n }
+  // Rows that say up front why an order would not fill: not enough in the account, or the session's price limit already passed.
+  function blockers(d, m, buying, amount) {
+    const have = m ? (buying ? m.usdc : m.token) : null, out = []
+    if (have !== null && amount > have) out.push(['More than you hold', amt(have) + (buying ? ' mUSDC' : ' ' + d.symbol) + (tkOn() ? ' in the trading account' : '')])
+    const stop = sessionStop(d, buying)
+    if (stop !== null && (buying ? d.marketPrice >= stop : d.marketPrice <= stop)) out.push(['Session limit', 'the session key ' + (buying ? 'buys only up to ' : 'sells only down to ') + usd(stop) + ' and the pool is at ' + usd(d.marketPrice) + ': nothing would fill. Use MetaMask, or start a session with wider limits.'])
+    else if (stop !== null) out.push(['Session limit', 'the trade stops at ' + usd(stop) + '; what the pool cannot fill before that stays in the account'])
+    return out
+  }
   // <<< pool quotes
 
   const myAddr = () => (state.account || '').toLowerCase()
@@ -1776,13 +1814,15 @@
     { id: 'swapbuy', title: 'Buy in the pool', btn: 'Buy', term: 'buy', fields: [F.usdc('a')],
       why: marketOpen,
       quote: (d, m, v) => {
-        const out = poolQuote(true, v.a)
+        const out = poolQuote(true, v.a), b = blockers(d, m, true, v.a)
         if (out === null) return null
-        if (out === undefined) return QUOTING
-        if (out <= 0n) return [['Nothing to buy', 'the pool holds no tokens above the price']]
-        const avg = (v.a * U6) / out
-        return [['You pay', amt(v.a) + ' mUSDC'], ['You receive about', amt(out) + ' ' + d.symbol], ['Average price', usd(avg)], ['Price impact', impact(avg, d)],
-          ['Average vs NAV', vsNav(avg, d.navPerToken)], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included'], ['Minimum received', amt((out * 99n) / 100n) + ' ' + d.symbol]]
+        if (out === undefined) return b.concat(QUOTING)
+        if (out <= 0n) return b.concat([['Nothing to buy', 'the pool holds no tokens above the price']])
+        const used = poolUsed(true, v.a), paid = used || v.a, avg = (paid * U6) / out
+        if (used && used < v.a) b.push(['Pool runs out', 'it sells all it has for ' + amt(used) + ' mUSDC; the other ' + amt(v.a - used) + ' come back'])
+        else if (!used && num(avg) > 1.5 * num(d.marketPrice)) b.push(['Check the size', 'the pool may run out of tokens before this amount is used: what it does not take comes back'])
+        return b.concat([['You pay', amt(paid) + ' mUSDC'], ['You receive about', amt(out) + ' ' + d.symbol], ['Average price', usd(avg)], ['Price impact', impact(avg, d)],
+          ['Average vs NAV', vsNav(avg, d.navPerToken)], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included'], ['Minimum received', amt((out * 99n) / 100n) + ' ' + d.symbol]])
       },
       steps: async (c, v) => {
         const q = await c.pool.quote.staticCall(true, v.a)
@@ -1791,13 +1831,15 @@
     { id: 'sell', title: 'Sell in the pool', btn: 'Sell', term: 'sell', fields: [F.tok('a')],
       why: marketOpen,
       quote: (d, m, v) => {
-        const out = poolQuote(false, v.a)
+        const out = poolQuote(false, v.a), b = blockers(d, m, false, v.a)
         if (out === null) return null
-        if (out === undefined) return QUOTING
-        if (out <= 0n) return [['Nothing to sell into', 'the pool holds no mUSDC below the price']]
-        const avg = (out * U6) / v.a
-        return [['You sell', amt(v.a) + ' ' + d.symbol], ['You receive about', amt(out) + ' mUSDC'], ['Average price', usd(avg)], ['Price impact', impact(avg, d)],
-          ['Average vs NAV', vsNav(avg, d.navPerToken)], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included'], ['Minimum received', amt((out * 99n) / 100n) + ' mUSDC']]
+        if (out === undefined) return b.concat(QUOTING)
+        if (out <= 0n) return b.concat([['Nothing to sell into', 'the pool holds no mUSDC below the price']])
+        const used = poolUsed(false, v.a), sold = used || v.a, avg = (out * U6) / sold
+        if (used && used < v.a) b.push(['Pool runs out', 'it buys only ' + amt(used) + ' ' + d.symbol + '; the other ' + amt(v.a - used) + ' come back'])
+        else if (!used && num(avg) < 0.5 * num(d.marketPrice)) b.push(['Check the size', 'the pool may run out of mUSDC before all of it is sold: what it does not take comes back'])
+        return b.concat([['You sell', amt(sold) + ' ' + d.symbol], ['You receive about', amt(out) + ' mUSDC'], ['Average price', usd(avg)], ['Price impact', impact(avg, d)],
+          ['Average vs NAV', vsNav(avg, d.navPerToken)], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included'], ['Minimum received', amt((out * 99n) / 100n) + ' mUSDC']])
       },
       steps: async (c, v) => {
         const q = await c.pool.quote.staticCall(false, v.a)
@@ -1807,10 +1849,10 @@
       why: marketOpen,
       quote: (d, m, v) => {
         if (v.p <= 0n) return null
-        const spend = (v.a * v.p) / U6, w = limitWhy(d, v, true)
-        if (w) return [['Limit price', usd(v.p)], ['Fills', 'nothing: the pool is already above your limit']]
-        return [['Limit price', usd(v.p)], ['Vs NAV', vsNav(v.p, d.navPerToken)], ['mUSDC at most', amt(spend)],
-          ['How it fills', 'now, as far as the pool goes before reaching ' + usd(v.p) + '; unspent mUSDC stays with you. Nothing rests.'], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included']]
+        const spend = (v.a * v.p) / U6, w = limitWhy(d, v, true), b = blockers(d, m, true, spend)
+        if (w) return b.concat([['Limit price', usd(v.p)], ['Fills', 'nothing: the pool is already above your limit']])
+        return b.concat([['Limit price', usd(v.p)], ['Vs NAV', vsNav(v.p, d.navPerToken)], ['mUSDC at most', amt(spend)],
+          ['How it fills', 'now, as far as the pool goes before reaching ' + usd(v.p) + '; unspent mUSDC stays with you. Nothing rests.'], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included']])
       },
       steps: async (c, v) => {
         const spend = (v.a * v.p) / U6, w = limitWhy(c.d, v, true); if (w) throw new Error(w)
@@ -1820,9 +1862,10 @@
       why: marketOpen,
       quote: (d, m, v) => {
         if (v.p <= 0n) return null
-        if (limitWhy(d, v, false)) return [['Limit price', usd(v.p)], ['Fills', 'nothing: the pool is already below your limit']]
-        return [['Limit price', usd(v.p)], ['Vs NAV', vsNav(v.p, d.navPerToken)], ['Tokens at most', amt(v.a) + ' ' + d.symbol],
-          ['How it fills', 'now, as far as the pool goes before falling to ' + usd(v.p) + '; unsold tokens stay with you. Nothing rests.'], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included']]
+        const b = blockers(d, m, false, v.a)
+        if (limitWhy(d, v, false)) return b.concat([['Limit price', usd(v.p)], ['Fills', 'nothing: the pool is already below your limit']])
+        return b.concat([['Limit price', usd(v.p)], ['Vs NAV', vsNav(v.p, d.navPerToken)], ['Tokens at most', amt(v.a) + ' ' + d.symbol],
+          ['How it fills', 'now, as far as the pool goes before falling to ' + usd(v.p) + '; unsold tokens stay with you. Nothing rests.'], ['Pool fee (' + POOL_FEE_TEXT + ')', 'included']])
       },
       steps: async (c, v) => {
         const w = limitWhy(c.d, v, false); if (w) throw new Error(w)
@@ -2052,8 +2095,11 @@
   const ACT = Object.fromEntries(ACTIONS.map((a) => [a.id, a]))
   // With a session key, trades go through the trading account; the key holds no funds.
   const SESSION_STEPS = {
-    swapbuy: async (c, v) => { const q = await c.pool.quote.staticCall(true, v.a); return [['Buying in the pool via the trading account', c.acct, 'buyInPool', [state.selected, v.a, (q * 99n) / 100n, 0n]]] },
-    sell: async (c, v) => { const q = await c.pool.quote.staticCall(false, v.a); return [['Selling in the pool via the trading account', c.acct, 'sellInPool', [state.selected, v.a, (q * 99n) / 100n, 0n]]] },
+    // The account stops a key's trade at NAV plus or minus the session's limits, so a market order can fill only in part.
+    // A minimum taken from the unlimited quote would then refuse the whole trade (Slippage); the session's limit is the
+    // price protection instead, as for a limit order at that price.
+    swapbuy: async (c, v) => [['Buying in the pool via the trading account (up to the session\'s limit ' + usd(sessionStop(c.d, true)) + ')', c.acct, 'buyInPool', [state.selected, v.a, 0n, 0n]]],
+    sell: async (c, v) => [['Selling in the pool via the trading account (down to the session\'s limit ' + usd(sessionStop(c.d, false)) + ')', c.acct, 'sellInPool', [state.selected, v.a, 0n, 0n]]],
     limitbuy: async (c, v) => { const w = limitWhy(c.d, v, true); if (w) throw new Error(w); return [['Buying up to ' + usd(v.p) + ' via the trading account', c.acct, 'buyInPool', [state.selected, (v.a * v.p) / U6, 0n, v.p]]] },
     limitsell: async (c, v) => { const w = limitWhy(c.d, v, false); if (w) throw new Error(w); return [['Selling down to ' + usd(v.p) + ' via the trading account', c.acct, 'sellInPool', [state.selected, v.a, 0n, v.p]]] },
     buy: async (c, v) => [['Buying in the primary sale via the trading account', c.acct, 'buyPrimary', [state.selected, v.a]]],
