@@ -28,13 +28,8 @@
       'function investedValue() view returns (uint256)',
       'function feeTranchesMinted() view returns (uint256)',
       'function lastFeeMint() view returns (uint256)',
-      'function surplus() view returns (uint256)',
-      'function buybackApproved() view returns (uint256)',
-      'function dividendApproved() view returns (uint256)',
-      'function dividendsUnclaimed() view returns (uint256)',
       'function issueKind() view returns (uint8)',
       'function freeCash() view returns (uint256)',
-      'function dividendOf(address) view returns (uint256)',
       'function issuanceApproved() view returns (uint256)',
       'function issueProposalId() view returns (uint256)',
       'function issueProposed() view returns (uint256)',
@@ -67,15 +62,14 @@
       'function markInvestments(uint256 newValue, string memo)',
       'function returnProceeds(uint256 amount, uint256 newInvestedValue)',
       'function mintManagementFee()',
-      'function buyback(uint256 usdcAmount)',
       'function collectFees() returns (uint256 usdcFees, uint256 tokensBurned)',
+      'function addLiquidity(uint256 amount)',
+      'event LiquidityToppedUp(uint256 usdc, uint256 liquidityValue, uint256 target)',
+      'event LiquidityAdded(uint256 usdc, uint256 liquidityValue, uint256 cap)',
       'function offerNewTokens(uint256 tokenAmount) returns (uint256 position)',
       'function harvestNewTokens(uint256 position) returns (uint256 raised, uint256 unsold)',
       'function issuePositionCount() view returns (uint256)',
       'function issuePositions(uint256) view returns (uint256)',
-      'function proposeSurplusUse(uint8 kind, uint256 usdcAmount)',
-      'function payDividend(uint256 usdcAmount)',
-      'function claimDividend(address who) returns (uint256)',
       'function proposeIssuance(uint256 tokenAmount)',
       'function voteIssuance(uint256 tokenAmount)',
       'function executeIssuance()',
@@ -87,9 +81,6 @@
       'event InvestmentsMarked(uint256 oldValue, uint256 newValue, string memo)',
       'event NAVUpdated(uint256 navPerToken, uint256 marketPrice, uint256 timestamp)',
       'event ManagementFeeMinted(uint256 tranche, uint256 tokens)',
-      'event DividendPaid(uint256 usdc, uint256 perTokenE18)',
-      'event DividendClaimed(address indexed holder, uint256 usdc)',
-      'event BuybackExecuted(address indexed caller, uint256 usdcSpent, uint256 tokensBurned, uint256 priceAfter)',
       'event FeesCollected(uint256 usdc, uint256 tokensBurned)',
       'event TokensIssued(uint256 tokens, uint256 stillApproved)',
       'event IssueOffered(uint256 indexed position, uint256 tokens)',
@@ -110,6 +101,7 @@
       'function price() view returns (uint256)',
       'function holdings() view returns (uint256 usdcAmt, uint256 tokenAmt)',
       'function positionCount() view returns (uint256)',
+      'function liquidityValue(uint256 nav) view returns (uint256)',
       'function positionInfo(uint256 pos) view returns (uint256 priceLow, uint256 priceHigh, uint128 liquidity, uint256 usdcAmt, uint256 tokenAmt, address owner, bool isIssue)',
       'function issueSold(uint256 pos) view returns (bool)',
       'function quote(bool buying, uint256 amountIn) returns (uint256 amountOut)',
@@ -167,7 +159,7 @@
     'function sell(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256 limitPrice) returns (uint256, uint256)',
     'function addLiquidity(uint256 fundIndex, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh) returns (uint256 pos)',
     'function removeLiquidity(uint256 rangeIndex, uint128 liquidity)',
-    'function collectDividends()',
+    'function collectFees()',
     'function liquidityRanges() view returns (uint256[] fundIndex, uint256[] pos, uint256[] low, uint256[] high, uint256[] liq, uint256[] usdcAmt, uint256[] tokenAmt)',
     'function close()'
   ].concat(POOL_ERRORS)
@@ -313,7 +305,7 @@
   }
 
   const FUND_KEYS = ['gp', 'saleClosed', 'sold', 'initialSupply', 'investedValue', 'feeTranchesMinted', 'lastFeeMint',
-    'surplus', 'buybackApproved', 'dividendApproved', 'dividendsUnclaimed', 'issueKind', 'freeCash', 'issuanceApproved', 'issueProposalId', 'issueProposed', 'issueDeadline', 'issueYes', 'issuanceVoteActive', 'pendingGP', 'issuable', 'vaultCash', 'netAssets',
+    'issueKind', 'freeCash', 'issuanceApproved', 'issueProposalId', 'issueProposed', 'issueDeadline', 'issueYes', 'issuanceVoteActive', 'pendingGP', 'issuable', 'vaultCash', 'netAssets',
     'outstandingSupply', 'navPerToken', 'marketPrice', 'premiumBps', 'feePerYear',
     'eligibleSupply', 'deployId', 'deployTo', 'deployAmount', 'deployReadyAt', 'deployVeto']
 
@@ -344,6 +336,7 @@
     const count = Math.min(Number(res[n + 3]), 80)
     const infos = await Promise.all(Array.from({ length: count }, (_, i) => pool.positionInfo(i)))
     d.positions = infos.map((x, i) => ({ pos: i, low: x[0], high: x[1], liq: x[2], usdc: x[3], tokens: x[4], owner: x[5], isFund: BigInt(x[5]) === 0n, issue: x[6] })).filter((x) => x.liq > 0n)
+    d.liquidityValue = await pool.liquidityValue(d.navPerToken).catch(() => null) // null on deployments before the liquidity rules
     d.myPositions = state.account ? d.positions.filter((x) => x.owner.toLowerCase() === state.account.toLowerCase()) : []
     d.depth = { bids: [], asks: [] }
     if (d.saleClosed) {
@@ -395,8 +388,8 @@
       ...funds.map((f) => new E.Contract(f.token, ABI.erc20, p).balanceOf(me))])
     const by = funds.map((f, i) => ({ token: res[1 + i], escrowed: 0n, isGP: f.gp.toLowerCase() === me.toLowerCase() }))
     const fc = new E.Contract(funds[idx].fund, ABI.fund, p)
-    const [issueLocked, dividend, vetoLocked] = await Promise.all([d.issueProposalId > 0n ? fc.issueEscrow(d.issueProposalId, me) : 0n, fc.dividendOf(me), d.deployId > 0n ? fc.vetoEscrow(d.deployId, me) : 0n])
-    return { dividend, usdc: res[0], token: by[idx].token, escrowed: by[idx].escrowed, issueLocked, vetoLocked, isGP: d.gp.toLowerCase() === me.toLowerCase(), by }
+    const [issueLocked, vetoLocked] = await Promise.all([d.issueProposalId > 0n ? fc.issueEscrow(d.issueProposalId, me) : 0n, d.deployId > 0n ? fc.vetoEscrow(d.deployId, me) : 0n])
+    return { usdc: res[0], token: by[idx].token, escrowed: by[idx].escrowed, issueLocked, vetoLocked, isGP: d.gp.toLowerCase() === me.toLowerCase(), by }
   }
 
   // Event history of one sub-fund, read in block chunks and kept in memory.
@@ -789,8 +782,7 @@
     } else if (state.ttab === 'treasury') {
       const r = (k, v) => '<tr><td class="l">' + k + '</td><td class="l">' + v + '</td></tr>'
       h = '<table class="tt kv"><tbody>' + r('Vault cash', amt(d.vaultCash) + ' mUSDC') + r('Fund-owned liquidity in the pool', amt(d.polTokens) + ' ' + esc(d.symbol) + ' + ' + amt(d.polCash) + ' mUSDC at today\'s price, cannot be withdrawn') +
-        r('Invested value', amt(d.investedValue) + ' mUSDC <span class="pill warn">GP-reported</span>') + r('Surplus pot', amt(d.surplus) + ' mUSDC from the pool fees the fund\'s liquidity earns, inside vault cash; pays for buybacks and dividends only') +
-        r('Approved for buybacks / dividends', amt(d.buybackApproved) + ' / ' + amt(d.dividendApproved) + ' mUSDC') + r('Dividends not collected yet', amt(d.dividendsUnclaimed) + ' mUSDC, no longer part of NAV') + r('Approved issuance', d.issuanceApproved > 0n ? amt(d.issuanceApproved) + ' ' + esc(d.symbol) + ' approved; the GP offers them in the pool just above the price, only while it is at or above NAV' : d.issuanceVoteActive ? 'vote running on ' + esc(voteWhat(d)) : 'none: holders have approved no new tokens') +
+        r('Invested value', amt(d.investedValue) + ' mUSDC <span class="pill warn">GP-reported</span>') + r('Fund liquidity vs target', d.liquidityValue === null ? '–' : amt(d.liquidityValue) + ' of ' + amt(d.netAssets / 10n) + ' mUSDC (target 10% of net assets; pool fees top it up first, the rest stays as fund cash)') + r('Approved issuance', d.issuanceApproved > 0n ? amt(d.issuanceApproved) + ' ' + esc(d.symbol) + ' approved; the GP offers them in the pool just above the price, only while it is at or above NAV' : d.issuanceVoteActive ? 'vote running on ' + esc(voteWhat(d)) : 'none: holders have approved no new tokens') +
         r('Fee tranches minted', d.feeTranchesMinted + ' of 10') + '</tbody></table><p class="note">The rules and the buttons that anyone can press are under Funds › Rules.</p>'
     } else {
       h = '<table class="tt"><thead><tr><th class="l">Fund</th><th>Price</th><th>Vs NAV</th><th>NAV</th><th>Net assets</th><th class="l">Status</th><th></th></tr></thead><tbody>' +
@@ -841,11 +833,11 @@
   const gapText = (bps) => (bps < 0 ? 'discount ' : 'premium ') + pct(Math.abs(bps))
 
   // One entry per rule: [state of the lamp, status html]. 'off' = needs attention or can be acted on now.
-  const voteWhat = (d) => amt(d.issueProposed) + (Number(d.issueKind) === 1 ? ' mUSDC from the surplus for a buyback' : Number(d.issueKind) === 2 ? ' mUSDC from the surplus as a dividend' : ' new ' + d.symbol)
+  const voteWhat = (d) => amt(d.issueProposed) + ' new ' + d.symbol
   const RULES = [
     { k: 'sale', t: 'Primary sale', p: 'Fixed $1.00 per token, hard cap of 9,500,000 tokens.', act: 'close' },
     { k: 'pol', t: 'The pool: the fund\'s liquidity', p: 'At the close the fund creates a plain Uniswap v4 pool (token/mUSDC, 0.30% fee, no hook) at $1.00 and puts in 5% of the sale cash plus new tokens of equal value: 75% concentrated between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00. The fund has no function to take it out. Anyone can add liquidity next to it, in any range, and earns the same fee. There is no NAV anchor: the price is what buyers and sellers make it, and the fund\'s liquidity trades with them.', act: 'poolfees' },
-    { k: 'buyback', t: 'Surplus pot: buyback and dividend', p: 'The pool fees the fund\'s liquidity earns (collected by anyone) go into a pot apart from the money the GP invests; fees earned in tokens are burned. It pays for buybacks (only while the pool is below NAV, at most NAV per token on average, tokens are burned) and dividends (mUSDC per token in a wallet). Both need a proposal by the GP and a yes from more than 50% of eligible supply.', act: 'poolfees' },
+    { k: 'fees', t: 'Pool fees and fund cash', p: 'The pool fees the fund\'s liquidity earns are collected by anyone. The mUSDC first tops the fund\'s liquidity up to 10% of net assets, as a bid at or below the lower of pool price and NAV; the rest stays in the fund as cash and raises NAV. Fees earned in tokens are burned. There is no pot, no dividend and no buyback: the GP decides what fund cash is for, an investment (announced, holders can veto) or more liquidity in the pool (capped at 20% of net assets, only bids at or below the lower of pool price and NAV). At every revaluation the fund\'s liquidity moves in the same transaction: tokens only from the higher of pool price and NAV, bids only from the lower, so the fund never sells below NAV nor buys above it.', act: 'poolfees' },
     { k: 'followon', t: 'New issuance', p: 'New tokens only in the amount holders approved by vote, at most 10% of eligible supply per vote and 20% per year. The GP offers them in a range of about 6% just above the pool price, and only while the pool is at or above NAV: buyers take them as they lift the price, never below it. The mUSDC raised goes into the vault, unsold tokens are burned. An approval lapses after a quarter year.' },
     { k: 'fee', t: 'Management fee', p: '2% of initial supply per year, paid in new tokens. Ten tranches at most, each locked for one year.', act: 'fee' },
     { k: 'gov', t: 'Manager', p: 'The GP manages the fund for good; holders cannot replace him (decision of 2 Dec 2026). He can move his role to a new wallet in two steps: propose, then accept from the new wallet.' },
@@ -866,10 +858,11 @@
       return ['ok', 'Fund: <span class="num">' + amt(d.polCash) + '</span> mUSDC and <span class="num">' + amt(d.polTokens) + '</span> ' + s + ' in the pool at today\'s price (' + (d.netAssets > 0n ? (Number((d.polCash * 10000n) / d.netAssets) / 100).toFixed(2) : '0') + '% of net assets in mUSDC)' +
         '<br>Other providers: <span class="num">' + amt(oU) + '</span> mUSDC and <span class="num">' + amt(oT) + '</span> ' + s + ' in ' + others.length + ' position(s) · pool price <span class="num">' + usd(d.marketPrice) + '</span>, ' + gapText(Number(d.premiumBps)) + ' vs NAV']
     }
-    if (k === 'buyback') {
+    if (k === 'fees') {
       if (!d.saleClosed) return ['idle', 'Opens with the market']
-      return ['ok', '<span class="num">' + amt(d.surplus) + '</span> mUSDC in the pot · approved: <span class="num">' + amt(d.buybackApproved) + '</span> for buybacks, <span class="num">' + amt(d.dividendApproved) + '</span> for dividends' +
-        (d.dividendsUnclaimed > 0n ? '<br><span class="num">' + amt(d.dividendsUnclaimed) + '</span> mUSDC of dividends not collected yet' : '')]
+      if (d.liquidityValue === null) return ['idle', 'This deployment predates the liquidity rules']
+      const tgt = d.netAssets / 10n
+      return [d.liquidityValue < tgt ? 'off' : 'ok', 'Fund liquidity <span class="num">' + amt(d.liquidityValue) + '</span> of target <span class="num">' + amt(tgt) + '</span> mUSDC' + (d.liquidityValue < tgt ? ': fees top it up first' : ': fees stay as fund cash') + ' · free fund cash <span class="num">' + amt(d.freeCash) + '</span> mUSDC']
     }
     if (k === 'followon') {
       if (!d.saleClosed) return ['idle', 'Possible after the sale closes']
@@ -922,10 +915,9 @@
       case 'ProceedsReturned': return 'Proceeds of ' + amt(a[1]) + ' mUSDC returned to the vault; remaining portfolio value ' + amt(a[2])
       case 'InvestmentsMarked': return 'GP revalued the portfolio ' + amt(a[0]) + ' → ' + amt(a[1]) + ': “' + a[2] + '”'
       case 'ManagementFeeMinted': return 'Management fee tranche ' + a[0] + ': ' + amt(a[1]) + ' ' + s + ' minted into vesting'
-      case 'DividendPaid': return 'Dividend paid: ' + amt(a[0]) + ' mUSDC to the tokens in wallets'
-      case 'DividendClaimed': return 'Dividend collected by ' + short(a[0]) + ': ' + amt(a[1]) + ' mUSDC'
-      case 'BuybackExecuted': return 'Buyback by ' + short(a[0]) + ': ' + amt(a[1]) + ' mUSDC spent, ' + amt(a[2]) + ' ' + s + ' burned, price now ' + usd(a[3])
-      case 'FeesCollected': return 'Pool fees collected: ' + amt(a[0]) + ' mUSDC into the surplus pot' + (a[1] > 0n ? ', ' + amt(a[1]) + ' ' + s + ' of fee tokens burned' : '')
+      case 'FeesCollected': return 'Pool fees collected: ' + amt(a[0]) + ' mUSDC' + (a[1] > 0n ? ', ' + amt(a[1]) + ' ' + s + ' of fee tokens burned' : '')
+      case 'LiquidityToppedUp': return amt(a[0]) + ' mUSDC of fees topped the fund\'s liquidity up (' + amt(a[1]) + ' of target ' + amt(a[2]) + ')'
+      case 'LiquidityAdded': return 'GP put ' + amt(a[0]) + ' mUSDC of fund cash into the pool as a bid (cap ' + amt(a[2]) + ')'
       case 'IssueOffered': return amt(a[1]) + ' new ' + s + ' offered in the pool (range #' + a[0] + ')'
       case 'IssueHarvested': return 'Issuance range #' + a[0] + ' collected: ' + amt(a[1]) + ' mUSDC into the vault' + (a[2] > 0n ? ', ' + amt(a[2]) + ' unsold ' + s + ' burned' : '')
       case 'IssuanceProposed': return 'Vote #' + a[0] + ' on new tokens: GP asks holders to approve ' + amt(a[1]) + ' ' + s
@@ -1003,9 +995,8 @@
     const primary = sum('Purchased', 1)
     const followOn = ev.reduce((a, e) => (e.name === 'IssueHarvested' ? a + e.args[1] : a), 0n)
     const deployed = sum('CapitalDeployed', 1), returned = sum('ProceedsReturned', 1)
-    const bbSpent = sum('BuybackExecuted', 1), bbBurned = sum('BuybackExecuted', 2)
     const feeTok = sum('ManagementFeeMinted', 1), feeClaimed = sum('Claimed', 1)
-    const divPaid = sum('DividendPaid', 0), divClaimed = sum('DividendClaimed', 1), poolFees = sum('FeesCollected', 0), feeTokBurned = sum('FeesCollected', 1)
+    const poolFees = sum('FeesCollected', 0), feeTokBurned = sum('FeesCollected', 1), toppedUp = sum('LiquidityToppedUp', 0), cashAdded = sum('LiquidityAdded', 0)
     const gain = d.investedValue + returned - deployed
     const sg = (x) => (x < 0n ? '−' + amt(-x) : amt(x))
     const neg = (x) => (x === 0n ? '0' : '−' + amt(x))
@@ -1019,7 +1010,7 @@
       tile('Market price', open ? usd(d.marketPrice) : '–', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'market not open') +
       tile('Invested value', amt(d.investedValue), '<span class="pill warn">GP-reported</span>') +
       tile('Vault cash', amt(d.vaultCash), 'mUSDC, on-chain') + tile('Value created', sg(gain), 'reported value + proceeds − cost') +
-      tile('Buybacks', amt(bbSpent), amt(bbBurned) + ' ' + s + ' burned') + tile('Fee tokens minted', amt(feeTok), d.feeTranchesMinted + ' of 10 tranches') + '</div>'
+      tile('Pool fees', amt(poolFees), 'mUSDC earned by the fund\'s liquidity') + tile('Fee tokens minted', amt(feeTok), d.feeTranchesMinted + ' of 10 tranches') + '</div>'
 
     const fr = (k, v, cls, note) => '<tr class="' + (cls || '') + '"><td>' + k + (note ? ' <small>' + note + '</small>' : '') + '</td><td class="num">' + v + '</td></tr>'
     h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Statement of net assets</h2><small>mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
@@ -1035,17 +1026,18 @@
     h += '<div class="rsec"><div class="sechead"><h2>Capital account since launch</h2><small>from events, mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
       '<tr class="hd"><td colspan="2">Money in</td></tr>' +
       fr('Primary sale at $1.00', amt(primary)) + fr('New tokens sold in the pool', amt(followOn)) + fr('Exit proceeds returned', amt(returned)) +
+      fr('Pool fees earned by the fund\'s liquidity', amt(poolFees)) +
       '<tr class="hd"><td colspan="2">Money out</td></tr>' +
-      fr('Capital deployed into investments', neg(deployed)) + fr('Buybacks (tokens burned)', neg(bbSpent), '', amt(bbBurned) + ' ' + s) +
-      fr('Dividends declared (from the surplus pot)', neg(divPaid), '', amt(divClaimed) + ' collected so far') +
+      fr('Capital deployed into investments', neg(deployed)) +
       '<tr class="hd"><td colspan="2">Portfolio (GP-reported)</td></tr>' +
       fr('Cost deployed', amt(deployed)) + fr('Proceeds returned', amt(returned)) + fr('Reported value today', amt(d.investedValue)) + fr('Value created', sg(gain), 't') + '</tbody></table></div></div></div>'
 
-    h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Surplus pot</h2><small>from events, mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
+    h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Pool fees and fund cash</h2><small>from events, mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
       fr('Pool fees collected', amt(poolFees), '', 'earned by the fund\'s liquidity' + (feeTokBurned > 0n ? '; ' + amt(feeTokBurned) + ' ' + s + ' of fee tokens burned' : '')) +
-      fr('Buybacks', neg(bbSpent), '', 'after holder votes') + fr('Dividends declared', neg(divPaid), '', 'after holder votes') +
-      fr('In the pot now', amt(d.surplus), 't', 'read on-chain') +
-      fr('Approved, not yet used', amt(d.buybackApproved + d.dividendApproved), '', amt(d.buybackApproved) + ' buyback / ' + amt(d.dividendApproved) + ' dividend') + '</tbody></table></div></div>' +
+      fr('Of which back into the fund\'s liquidity', neg(toppedUp), '', 'up to 10% of net assets') +
+      fr('Of which kept as fund cash', amt(poolFees - toppedUp), 't', 'part of NAV') +
+      fr('Fund cash added as liquidity by the GP', amt(cashAdded), '', 'bids at or below min(pool, NAV)') +
+      fr('Fund liquidity now', d.liquidityValue === null ? '–' : amt(d.liquidityValue), '', 'target ' + amt(d.netAssets / 10n) + ', cap ' + amt(d.netAssets / 5n)) + '</tbody></table></div></div>' +
       '<div class="rsec"><div class="sechead"><h2>The fund in its pool</h2><small>read on-chain</small></div><div class="rtab"><table class="fin"><tbody>' +
       fr('Pool price', open ? usd(d.marketPrice) : '–', '', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'opens at the close') +
       fr('The fund\'s mUSDC in the pool', amt(d.polCash), '', 'part of net assets') + fr('The fund\'s tokens in the pool', amt(d.polTokens) + ' ' + s, '', 'treasury stock') +
@@ -1138,7 +1130,7 @@
       const mine = v.me && v.me.shares > 0n ? v.me : null
       const left = mine ? Math.max(0, mine.unlock - now()) : 0
       h += '<section class="pfgrid"><div class="pfcol tp">' + stat(esc(v.name), '$' + cmp(num(v.value)), esc(v.desc || 'tokens at the lower of market price and NAV')) +
-        stat('Share price', num(v.price).toFixed(4), 'new shares cost ' + num(v.issue).toFixed(4)) + stat('Cash', '$' + cmp(num(v.cash)), 'mUSDC, incl. dividends to collect') +
+        stat('Share price', num(v.price).toFixed(4), 'new shares cost ' + num(v.issue).toFixed(4)) + stat('Cash', '$' + cmp(num(v.cash)), 'mUSDC, free and in its ranges') +
         stat('Leader owns', share(v), link(v.leader)) + stat('Deposit lock', dur(v.lock), v.closed ? 'closed: no lock' : 'after each deposit') +
         stat('Your shares', mine ? amt(mine.shares) : '–', mine ? 'worth $' + cmp(num(mine.worth)) + ' · paid in $' + cmp(num(mine.paid)) : (state.account ? 'none yet' : 'no wallet connected')) +
         stat('Your result', mine ? pcs(num(mine.paid) ? num(mine.worth) / num(mine.paid) - 1 : null) : '–', mine ? (v.closed || left <= 0 ? 'redeemable now' : 'unlocks in ' + dur(left)) : '') + '</div>' +
@@ -1403,7 +1395,7 @@
       n++
       h += '<div class="card"><div class="sechead"><h3>' + esc(x.symbol) + ': GP key change</h3><span class="pill live">pending</span></div><p class="note">' + link(x.gp) + ' proposed to move the GP role to ' + link(x.pendingGP) + '. It takes effect when that wallet accepts.</p></div>'
     })
-    if (!n) h += '<p class="note">Nothing is waiting. A holder vote appears here when the GP asks for new tokens, a buyback or a dividend.</p>'
+    if (!n) h += '<p class="note">Nothing is waiting. A holder vote appears here when the GP asks for new tokens.</p>'
     h += '</section>'
     PUT('gov').h = h
 
@@ -1413,7 +1405,7 @@
       (marks.length ? '<div class="list">' + marks.slice(-8).reverse().map((e) => '<div class="row"><span class="grow"><span class="t">' + esc(e.args[2] || 'Revaluation') + '</span><br><span class="d num">' + amt(e.args[0]) + ' → ' + amt(e.args[1]) +
         (e.args[0] > 0n ? ' (' + pcs(num(e.args[1]) / num(e.args[0]) - 1) + ')' : '') + '</span><br><span class="d">' + esc(sc.ts[e.block] !== undefined ? clock(sc.ts[e.block], true) : 'block ' + e.block) + ' · reported by the GP</span></span></div>').join('') + '</div>'
         : '<p class="note">The GP has not reported a valuation for this fund yet.</p>') +
-      '<p class="dq">In this version a valuation takes effect at once and cannot be disputed, and holders cannot replace the GP. What protects holders is the code: liquidity the fund cannot take out, new tokens only after a vote and only while the pool is at or above NAV, buybacks only below NAV, and votes on issuance and the surplus. A valuation moves no price: the pool trades where buyers and sellers meet.</p></section>' +
+      '<p class="dq">In this version a valuation takes effect at once and cannot be disputed, and holders cannot replace the GP. What protects holders is the code: liquidity the fund cannot take out, new tokens only after a vote and only while the pool is at or above NAV, and fund liquidity that never sells below NAV nor buys above it: it moves with every valuation. A valuation moves no price: the pool trades where buyers and sellers meet.</p></section>' +
       '<section class="sec"><div class="sechead"><h2>Managers</h2><small>one GP per sub-fund</small></div><div class="list">' +
       state.funds.map((x, i) => '<div class="row">' + badge(i) + '<span class="grow"><span class="t">' + esc(x.name) + '</span><br><span class="d">GP ' + link(x.gp) + '</span></span><span class="r"><span class="d">' +
         (!/^0x0+$/.test(x.pendingGP || '0x0') ? '<span class="pill live">key change</span>' : x.saleClosed ? 'trading' : 'sale open') + '</span></span></div>').join('') + '</div></section>'
@@ -1878,7 +1870,7 @@
     { id: 'poolfees', inline: true, title: 'Collect the pool fees of the fund\'s liquidity', btn: 'Collect pool fees', fields: [],
       show: (d) => d.saleClosed,
       why: (d) => (!d.saleClosed ? 'Starts when the sale closes.' : ''),
-      steps: async (c) => [['Collecting the fund\'s pool fees into the surplus pot', c.fund, 'collectFees', []]] },
+      steps: async (c) => [['Collecting the fund\'s pool fees (first into its liquidity, the rest as fund cash)', c.fund, 'collectFees', []]] },
     { id: 'fee', inline: true, title: 'Mint the yearly management fee', btn: 'Mint fee tranche', fields: [],
       show: (d) => d.saleClosed,
       why: (d) => !d.saleClosed ? 'Starts when the sale closes.' : d.feeTranchesMinted >= 10n ? 'Lifetime cap of 10 tranches reached.' :
@@ -1901,20 +1893,16 @@
     { id: 'mark', tab: 'gp', gp: true, title: 'Revalue the portfolio', lead: 'State what the off-chain investments are worth now. This is the oracle of the model.', btn: 'Report new value',
       fields: [F.usdc('val'), F.text('memo', 'Memo, e.g. Year-end valuation')],
       why: () => '',
-      pre: (d, m, v) => d.outstandingSupply === 0n ? '' : 'NAV per token after: about ' + usd(((d.vaultCash - d.dividendsUnclaimed + d.polCash + v.val) * U6) / d.outstandingSupply) + ' (now ' + usd(d.navPerToken) + '). It moves no price: the pool trades where buyers and sellers meet.',
+      pre: (d, m, v) => d.outstandingSupply === 0n ? '' : 'NAV per token after: about ' + usd(((d.vaultCash + d.polCash + v.val) * U6) / d.outstandingSupply) + ' (now ' + usd(d.navPerToken) + '). It moves no price, but the fund\'s liquidity moves with it in the same transaction: tokens only from max(pool, NAV), bids only from min(pool, NAV).',
       steps: async (c, v) => [['Revaluing the portfolio', c.fund, 'markInvestments', [v.val, v.memo]]] },
     { id: 'followon', tab: 'gp', gp: true, title: 'Propose new tokens', lead: 'Ask holders to approve an amount of new tokens. At most 10% of eligible supply per vote and 20% a year. Approved tokens are offered to everyone in the pool, in a range of about 6% just above the price, and only while the pool is at or above NAV; the GP sets neither price nor buyer. An approval lapses after a quarter year.', btn: 'Start the vote', fields: [F.tok('a')],
       why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A vote on new tokens is already running.' : '',
       pre: (d) => 'Already approved, not offered yet: ' + amt(d.issuanceApproved) + ' (can be offered now ' + amt(d.issuable) + ') · at most ' + amt(d.eligibleSupply / 10n) + ' per vote',
       steps: async (c, v) => [['Proposing the issue of new tokens', c.fund, 'proposeIssuance', [v.a]]] },
-    { id: 'pbuyback', tab: 'gp', gp: true, title: 'Propose a buyback', lead: 'Ask holders to release mUSDC from the surplus pot for buying tokens back and burning them.', btn: 'Start the vote', fields: [F.usdc('a')],
-      why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A holder vote is already running.' : d.surplus === 0n ? 'The surplus pot is empty.' : '',
-      pre: (d) => 'In the pot: ' + amt(d.surplus) + ' mUSDC · already approved: ' + amt(d.buybackApproved + d.dividendApproved),
-      steps: async (c, v) => [['Proposing a buyback of ' + amt(v.a) + ' mUSDC', c.fund, 'proposeSurplusUse', [1, v.a]]] },
-    { id: 'pdividend', tab: 'gp', gp: true, title: 'Propose a dividend', lead: 'Ask holders to release mUSDC from the surplus pot as a dividend.', btn: 'Start the vote', fields: [F.usdc('a')],
-      why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A holder vote is already running.' : d.surplus === 0n ? 'The surplus pot is empty.' : '',
-      pre: (d) => 'In the pot: ' + amt(d.surplus) + ' mUSDC · already approved: ' + amt(d.buybackApproved + d.dividendApproved),
-      steps: async (c, v) => [['Proposing a dividend of ' + amt(v.a) + ' mUSDC', c.fund, 'proposeSurplusUse', [2, v.a]]] },
+    { id: 'addliq', tab: 'gp', gp: true, title: 'Put fund cash into the pool', lead: 'The other use of fund cash besides an investment: more liquidity, as a bid at or below the lower of pool price and NAV, so the fund only buys at or below NAV with it. Capped: the fund\'s liquidity stays at or below 20% of net assets.', btn: 'Add as liquidity', fields: [F.usdc('a')],
+      why: (d) => !d.saleClosed ? 'Opens with the market.' : d.liquidityValue === null ? 'This deployment predates the liquidity rules.' : d.liquidityValue >= d.netAssets / 5n ? 'The fund\'s liquidity is at its cap.' : '',
+      pre: (d) => d.liquidityValue === null ? '' : 'Fund liquidity ' + amt(d.liquidityValue) + ' · cap ' + amt(d.netAssets / 5n) + ' (room ' + amt(d.netAssets / 5n > d.liquidityValue ? d.netAssets / 5n - d.liquidityValue : 0n) + ') · free fund cash ' + amt(d.freeCash) + ' mUSDC',
+      steps: async (c, v) => [['Putting ' + amt(v.a) + ' mUSDC of fund cash into the pool as a bid', c.fund, 'addLiquidity', [v.a]]] },
     { id: 'offer', tab: 'gp', gp: true, title: 'Offer approved new tokens', lead: 'Mints approved tokens into a range of about 6% that starts just above the pool price. Buyers take them only as they lift the price through it. Only while the pool is at or above NAV.', btn: 'Offer in the pool', fields: [F.tok('a')],
       why: (d) => !d.saleClosed ? 'Opens with the market.' : d.issuable === 0n ? 'Nothing can be offered now (nothing approved, the approval lapsed, or the yearly limit is used up).' : d.marketPrice < d.navPerToken ? 'The pool is below NAV: new tokens would sell below what they are worth.' : '',
       pre: (d) => 'Can be offered now: ' + amt(d.issuable) + ' ' + d.symbol + ' · pool ' + usd(d.marketPrice) + ' · NAV ' + usd(d.navPerToken),
@@ -1924,14 +1912,6 @@
       why: (d) => need((d.positions || []).some((p) => p.issue), 'No issuance range is open.'),
       pre: (d) => 'Open issuance ranges: ' + d.positions.filter((p) => p.issue).map((p) => '#' + p.pos + ' ' + num(p.low).toFixed(4) + '–' + num(p.high).toFixed(4) + ': ' + amt(p.tokens) + ' unsold, ' + amt(p.usdc) + ' mUSDC raised').join(' · '),
       steps: async (c, v) => [['Collecting issuance range #' + v.pos, c.fund, 'harvestNewTokens', [BigInt(v.pos)]]] },
-    { id: 'buyback', tab: 'gp', gp: true, title: 'Buy back and burn', lead: 'Spends approved surplus in the pool and burns what it buys. Only while the pool is below NAV, and at most NAV per token on average.', btn: 'Buy back', fields: [F.usdc('a')],
-      why: (d) => !d.saleClosed ? 'Opens with the market.' : d.buybackApproved === 0n ? 'Holders have approved no buyback.' : d.marketPrice >= d.navPerToken ? 'The market is not below NAV.' : '',
-      pre: (d) => 'Approved: ' + amt(d.buybackApproved) + ' mUSDC',
-      steps: async (c, v) => [['Buying back for ' + amt(v.a) + ' mUSDC', c.fund, 'buyback', [v.a]]] },
-    { id: 'paydiv', tab: 'gp', gp: true, title: 'Pay the dividend', lead: 'Pays approved surplus to every token in a wallet at this moment. Tokens in the pool or locked in a vote get nothing.', btn: 'Pay dividend', fields: [F.usdc('a')],
-      why: (d) => !d.saleClosed ? 'Opens with the market.' : d.dividendApproved === 0n ? 'Holders have approved no dividend.' : '',
-      pre: (d) => 'Approved: ' + amt(d.dividendApproved) + ' mUSDC',
-      steps: async (c, v) => [['Paying a dividend of ' + amt(v.a) + ' mUSDC', c.fund, 'payDividend', [v.a]]] },
     { id: 'proceeds', tab: 'gp', gp: true, title: 'Return exit proceeds', lead: 'Cash from an exit goes back into the vault. Nothing is paid out: it compounds.', btn: 'Return proceeds',
       fields: [F.usdc('a'), F.usdc('rest', 'remaining portfolio value')],
       why: () => '',
@@ -1939,12 +1919,7 @@
     { id: 'claim', tab: 'gp', gp: true, title: 'Claim vested fee tokens', lead: 'Fee tokens unlock one year after they were minted.', btn: 'Claim', ghost: true, fields: [],
       why: (d) => need(d.claimable > 0n, 'Nothing has vested yet.'),
       steps: async (c) => [['Claiming vested fee tokens', c.vesting, 'claim', []]] },
-    { id: 'claimdiv', tab: 'govern', title: 'Collect your dividend', lead: 'Dividends stay with whoever held the tokens when they were paid.', btn: 'Collect', fields: [],
-      show: (d, m) => !!m && m.dividend > 0n,
-      why: (d, m) => (m && m.dividend > 0n ? '' : 'Nothing to collect.'),
-      pre: (d, m) => (m ? amt(m.dividend) + ' mUSDC' : ''),
-      steps: async (c) => [['Collecting the dividend', c.fund, 'claimDividend', [c.account]]] },
-    { id: 'ivote', tab: 'govern', title: 'Holder vote: vote yes', lead: 'Approve what the GP asked for: new tokens, a buyback or a dividend. Your tokens are locked in the fund until the vote ends.', btn: 'Lock tokens and vote yes',
+    { id: 'ivote', tab: 'govern', title: 'Holder vote: vote yes', lead: 'Approve what the GP asked for: new tokens. Your tokens are locked in the fund until the vote ends.', btn: 'Lock tokens and vote yes',
       fields: [F.tok('a')], chips: [{ l: '50%', pct: 50, of: 'token' }, { l: 'Max', pct: 100, of: 'token' }],
       show: (d) => d.issuanceVoteActive,
       why: (d, m) => !d.issuanceVoteActive ? 'No holder vote is running.' : m && m.isGP ? 'The GP cannot vote on his own proposal.' : '',
@@ -2085,9 +2060,9 @@
     { id: 'vremovelp', title: 'Remove a vault range', btn: 'Remove', fields: [F.text('ri')],
       why: () => need(isLeader(), 'Only the leader or an agent can remove a range.'),
       steps: async (c, x) => [['Removing range #' + x.ri + ' of ' + curV().name + ' (fees included)', c.vault, 'removeLiquidity', [BigInt(x.ri), (1n << 128n) - 1n]]] },
-    { id: 'vfees', tab: 'vault', title: 'Collect the vault\'s fees and dividends', lead: 'Anyone can move the pool fees the vault\'s ranges have earned and the dividends of its tokens into the vault. Deposits and withdrawals do it first anyway.', btn: 'Collect', ghost: true, fields: [],
+    { id: 'vfees', tab: 'vault', title: 'Collect the vault\'s fees', lead: 'Anyone can move the pool fees the vault\'s ranges have earned into the vault. Deposits and withdrawals do it first anyway.', btn: 'Collect', ghost: true, fields: [],
       show: () => !!curV() && curV().ranges.length > 0, why: vaultOpen,
-      steps: async (c) => [['Collecting fees and dividends of ' + curV().name, c.vault, 'collectDividends', []]] },
+      steps: async (c) => [['Collecting the fees of ' + curV().name, c.vault, 'collectFees', []]] },
     { id: 'vclose', tab: 'vault', title: 'Leader: close the vault', lead: 'Possible once every range is removed and every position is sold. Ends trading and deposits; everyone, you included, then withdraws without a lock. This cannot be undone.', btn: 'Close the vault', ghost: true, fields: [],
       show: () => isLeader() && !curV().closed, why: (d) => vaultOpen(d) || need(isLeader(), 'Only the leader can close it.') || need(curV().ranges.length === 0, 'Remove all liquidity ranges first.') || need(curV().pos.every((p) => p.tokens < U6), 'Sell all positions first.'),
       steps: async (c) => [['Closing ' + curV().name, c.vault, 'close', []]] }

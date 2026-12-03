@@ -13,8 +13,6 @@ interface ISubFundForVault {
     function pool() external view returns (address);
     function navPerToken() external view returns (uint256);
     function marketPrice() external view returns (uint256);
-    function dividendOf(address who) external view returns (uint256);
-    function claimDividend(address who) external returns (uint256);
 }
 
 /// @dev The sub-fund's FundPool: its entry into the Uniswap v4 pool.
@@ -155,24 +153,19 @@ contract Vault is ERC20 {
         return (m > n) == forIssue ? m : n;
     }
 
-    /// @notice mUSDC the vault owns: free, in its liquidity ranges (at today's pool price), and
-    ///         dividends it has not collected yet. Pool fees not collected yet are not counted.
+    /// @notice mUSDC the vault owns: free and in its liquidity ranges (at today's pool price).
+    ///         Pool fees not collected yet are not counted.
     function cashTotal() public view returns (uint256 c) {
         c = usdc.balanceOf(address(this));
-        for (uint256 k = 0; k < funds.length; k++) c += _fund(funds[k]).dividendOf(address(this));
         for (uint256 k = 0; k < ranges.length; k++) {
             (, , , uint256 u, , , ) = _pool(ranges[k].fund).positionInfo(ranges[k].pos);
             c += u;
         }
     }
 
-    /// @notice Collects the dividends of the fund tokens the vault holds and the pool fees its
-    ///         ranges have earned. Anyone can call it; deposits and withdrawals call it first.
-    function collectDividends() public {
-        for (uint256 k = 0; k < funds.length; k++) {
-            ISubFundForVault f = _fund(funds[k]);
-            if (f.dividendOf(address(this)) > 0) f.claimDividend(address(this));
-        }
+    /// @notice Collects the pool fees the vault's ranges have earned. Anyone can call it;
+    ///         deposits and withdrawals call it first.
+    function collectFees() public {
         for (uint256 k = 0; k < ranges.length; k++) {
             (uint256 u, uint256 t) = _pool(ranges[k].fund).collect(ranges[k].pos);
             if (u > 0 || t > 0) emit FeesCollected(ranges[k].fund, ranges[k].pos, u, t);
@@ -242,7 +235,7 @@ contract Vault is ERC20 {
     function deposit(uint256 usdcAmount, uint256 minShares) external nonReentrant returns (uint256 minted) {
         require(!closed, "Vault: closed");
         require(usdcAmount >= ONE, "Vault: below 1 mUSDC");
-        collectDividends();
+        collectFees();
         uint256 v = _value(true);
         require(v > 0 && totalSupply > 0, "Vault: no value");
         minted = (usdcAmount * totalSupply) / v;
@@ -282,7 +275,7 @@ contract Vault is ERC20 {
     {
         require(shareAmount > 0 && shareAmount <= balanceOf[msg.sender], "Vault: not your shares");
         require(closed || block.timestamp >= unlockAt[msg.sender], "Vault: deposit still locked");
-        collectDividends();
+        collectFees();
 
         uint256 supply = totalSupply;
         uint256 burned = shareAmount;

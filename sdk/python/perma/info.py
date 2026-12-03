@@ -87,17 +87,21 @@ class Info:
         return out
 
     def fund_state(self, name: str) -> Dict[str, Any]:
-        """NAV, market, treasury, surplus, approvals and the fund's own liquidity of one fund."""
+        """NAV, market, treasury, approvals and the fund's own liquidity of one fund."""
         f = self.fund(name)
         c = f["fundC"].functions
         nav, mkt = c.navPerToken().call(), c.marketPrice().call()
         tokens, cash = c.ownedLiquidity().call()
+        try:
+            liq = px(f["poolC"].functions.liquidityValue(nav).call())
+        except Exception:  # deployments before the liquidity rules have no liquidityValue
+            liq = None
         return {"coin": name, "saleClosed": c.saleClosed().call(), "nav": px(nav), "mid": px(mkt), "premiumBps": c.premiumBps().call(),
                 "netAssets": px(c.netAssets().call()), "vaultCash": px(c.vaultCash().call()), "freeCash": px(c.freeCash().call()),
-                "surplus": px(c.surplus().call()), "investedValue": px(c.investedValue().call()), "outstanding": px(c.outstandingSupply().call()),
+                "investedValue": px(c.investedValue().call()), "outstanding": px(c.outstandingSupply().call()),
                 "poolTokens": px(tokens), "poolCash": px(cash),
                 "issuanceApproved": px(c.issuanceApproved().call()), "issuable": px(c.issuable().call()),
-                "buybackApproved": px(c.buybackApproved().call()), "dividendApproved": px(c.dividendApproved().call())}
+                "liquidityValue": liq}
 
     def quote(self, name: str, is_buy: bool, amount_in: int) -> int:
         """What a trade would pay out now, pool fee included: tokens for `amount_in` mUSDC (buy), or mUSDC for `amount_in` tokens (sell)."""
@@ -177,18 +181,17 @@ class Info:
 
     # ---- accounts -----------------------------------------------------
     def user_state(self, address: str) -> Dict[str, Any]:
-        """Balances of a wallet, trading account or vault: mUSDC, fund tokens at the market price, dividends to collect."""
+        """Balances of a wallet, trading account or vault: mUSDC and fund tokens at the market price."""
         address = Web3.to_checksum_address(address)
         usdc = self.usdc.functions.balanceOf(address).call()
         positions, value = [], usdc
         for f in self.funds():
             sz = f["tokenC"].functions.balanceOf(address).call()
-            div = f["fundC"].functions.dividendOf(address).call()
-            if sz == 0 and div == 0:
+            if sz == 0:
                 continue
             mid = f["fundC"].functions.marketPrice().call() or f["fundC"].functions.navPerToken().call()
-            value += sz * mid // ONE + div
-            positions.append({"coin": f["name"], "szi": px(sz), "positionValue": px(sz * mid // ONE), "markPx": px(mid), "dividend": px(div)})
+            value += sz * mid // ONE
+            positions.append({"coin": f["name"], "szi": px(sz), "positionValue": px(sz * mid // ONE), "markPx": px(mid)})
         return {"address": address, "withdrawable": px(usdc), "accountValue": px(value), "assetPositions": positions,
                 "ethForGas": str(self.w3.from_wei(self.w3.eth.get_balance(address), "ether"))}
 

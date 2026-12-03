@@ -12,7 +12,7 @@ Prototype for the Remix VM and testnets. mUSDC is play money.
 | File | Role |
 |---|---|
 | UmbrellaFactory.sol | The umbrella. Launches sub-funds and lists them. One call, overview(i), returns addresses, NAV, market price and premium/discount. |
-| SubFund.sol | One sub-fund: primary sale, vault, NAV, fee, surplus pot with buyback and dividend, holder votes on issuance and the surplus, new tokens offered in the pool, two-step GP key change. |
+| SubFund.sol | One sub-fund: primary sale, vault, NAV, fee, pool fees into the fund's liquidity and fund cash, liquidity that follows NAV, holder votes on issuance, new tokens offered in the pool, two-step GP key change. |
 | ../pool/FundPool.sol | The fund's liquidity in a plain Uniswap v4 pool (fund token / mUSDC, 0.30% fee, no hook), controlled by the sub-fund. Also a small router (swap with minimum output and limit price), a quoter, and provide/collect/remove so anyone can add liquidity next to the fund's. |
 | ../pool/LocalPoolManager.sol | Uniswap's PoolManager, unchanged, so the Remix VM demo has one; on a testnet Uniswap's own deployment is used. |
 | FundToken.sol | The sub-fund's share token. Freely transferable ERC-20; only the sub-fund can mint. |
@@ -36,21 +36,19 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 | Fund liquidity | 5% of the sale cash plus new tokens of equal value: 75% between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00. The fund has no function to take it out. Its tokens there are treasury stock (not outstanding) until buyers take them | closeSale, SEED_LOW/HIGH, WIDE_LOW/HIGH, SEED_CORE_BPS |
 | Liquidity from anyone | anyone adds liquidity to the same pool in any range, earns the same fee, collects and removes at any time; through FundPool (provide, collect, remove) or any Uniswap v4 tool | FundPool.provide, collect, remove |
 | New issuance | only the amount holders approved by vote (GP proposes, more than 50% of eligible supply says yes), at most 10% of eligible supply per vote and 20% of outstanding supply per year; an approval lapses after a quarter year. The GP offers approved tokens in a range of about 6% that starts just above the pool price, and only while the pool is at or above NAV; buyers take them as they lift the price. The mUSDC raised goes into the vault (GP any time, anyone once sold out); unsold tokens are burned | proposeIssuance, voteIssuance, executeIssuance, issuable, offerNewTokens, harvestNewTokens |
-| Pool fee | 0.30% of every trade, to whoever provides the liquidity it went through; the fund's share first tops its own liquidity up to 10% of net assets (5% mUSDC + 5% tokens, the shape at launch) as a bid at or below min(market, NAV); only the rest goes into the surplus pot | POOL_FEE, LIQUIDITY_TARGET_BPS, collectFees, FundPool.support, FundPool.liquidityValue |
+| Pool fee | 0.30% of every trade, to whoever provides the liquidity it went through; the fund's share first tops its own liquidity up to 10% of net assets (5% mUSDC + 5% tokens, the shape at launch) as a bid at or below min(market, NAV); the rest stays in the fund as cash and raises NAV | POOL_FEE, LIQUIDITY_TARGET_BPS, collectFees, FundPool.support, FundPool.liquidityValue |
 | Recentering | at every revaluation (markInvestments, returnProceeds) the fund's core range and its top-ups are taken out and put back in the same transaction: tokens only from max(market, NAV) up, mUSDC only from min(market, NAV) down, edges rounded inward. The fund never sells below NAV nor buys above it, so a known NAV jump cannot be arbitraged against its own liquidity. Nothing leaves the pool; the wide backstop and issuance ranges are not moved | FundPool.recenter, FundPool.movable |
 | Total supply at launch | 9,500,000 sold plus the fund's 5% in the pool | initialSupply |
 | Management fee | 2% of initial supply per year, paid in new tokens (190,000) | mintManagementFee |
 | Fee lifetime cap | 10 tranches (1,900,000 tokens), then never again | FEE_YEARS_CAP |
 | Fee lock-up | each tranche unlocks one year after minting | GPVesting |
-| Surplus pot | the pool fees above the liquidity target, collected by anyone (mUSDC into the pot, fee tokens burned); part of vault cash and of NAV, but the GP cannot invest it | surplus, collectFees, freeCash |
-| Buyback | only from the surplus pot, only the amount holders approved, carried out by the GP in the pool, only while the pool is below NAV, at most NAV per token on average; tokens are burned | proposeSurplusUse, buyback |
-| Dividend | only from the surplus pot, same vote; the GP pays it as mUSDC per token to every token in a wallet at that moment (tokens in the pool get nothing); holders collect it; a declared dividend leaves NAV | proposeSurplusUse, payDividend, claimDividend |
+| Fund cash | vault cash, fee cash included. There is no pot, no dividend and no buyback (decision of 3 Dec 2026). The GP decides what it is for: an investment (deployCapital: announced, at most 25% of net assets, holders can veto) or more liquidity in the pool (addLiquidity: a bid at or below min(market, NAV), capped so the fund's liquidity stays at or below 20% of net assets) | freeCash, deployCapital, addLiquidity, LIQUIDITY_CAP_BPS |
 | Manager | holders cannot replace the GP (decision of 2 Dec 2026); he can move his role to a new wallet in two steps | proposeGPKey, acceptGPKey |
 | Eligible supply | total supply minus unvested fee tokens, the fund's own tokens in the pool and the GP's wallet | eligibleSupply |
 
 ## NAV
 
-    NAV per token = (vault cash - declared dividends + the fund's mUSDC in the pool + investedValue) / outstanding supply
+    NAV per token = (vault cash + the fund's mUSDC in the pool + investedValue) / outstanding supply
 
 - Vault cash and the fund's pool holdings (at today's pool price) are read on-chain.
 - investedValue is reported by the GP (deployCapital books at cost,
@@ -59,7 +57,8 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 
 Market price and NAV are two separate numbers, and nothing ties them together.
 The code only uses NAV as a boundary: new tokens are offered only while the pool is at or
-above NAV, and a buyback runs only while it is below NAV, at most at NAV on average.
+above NAV, and the fund's own liquidity never sells below NAV nor buys above it (it is
+recentered at every valuation).
 
 ## The pool
 
@@ -93,7 +92,7 @@ strategy the leader likes, in the same pools as everyone else.
 | Withdrawal | in mUSDC: the depositor's fraction of the cash, the same fraction of every liquidity range taken out of the pool, plus what the sale of the same fraction of every token position brings in the pool, down to NAV -55% (the depositor's slippage). What the pool does not take is paid out as tokens | redeem |
 | Shares | an ERC-20 token per vault, with the ERC-4626 views asset, totalAssets, convertToShares, convertToAssets; what was paid for shares and their lock travel with them; the leader's shares are not transferable | Vault is ERC20 |
 | Agents | the leader can let other addresses trade for the vault; they can do nothing else | setAgent |
-| Dividends | a vault collects the dividends of the fund tokens it holds; anyone can trigger it | collectDividends |
+| Fees | a vault collects the pool fees of its ranges; anyone can trigger it | collectFees |
 | Profit share | 10% of a depositor's profit, moved to the leader in shares at redemption; no management fee | PROFIT_SHARE_BPS |
 | Closing | once every range is removed and every position sold: no trading, no deposits, withdrawal without lock | close |
 
@@ -183,9 +182,9 @@ ComponentDeployer 4,191 · UmbrellaFactory 3,142 bytes; all below 24,576.
 - Above $5.00 and below $0.20 the fund provides no liquidity. A buyer can lift
   the price there for little money if nobody else provides liquidity; NAV is
   unaffected (the fund holds no tokens there), the shown market price is not.
-- A valuation that is too high blocks new tokens and enables buybacks (bounded by
-  the approved amount and the surplus pot, at most NAV on average); one that is
-  too low allows new tokens to be offered at a price below their worth, bounded
+- A valuation that is too high blocks new tokens and moves the fund's bids up to
+  the market (it then buys at the market, never above NAV); one that is too low
+  moves its offer down to the market, and allows new tokens to be offered at a price below their worth, bounded
   by 10% per vote, 20% per year and the lapse of an approval after a quarter year.
 - Holders cannot replace the GP, so the two GP powers over money are limited in
   code (security audit, issue #1). deployCapital only queues a deployment: at most
@@ -196,15 +195,12 @@ ComponentDeployer 4,191 · UmbrellaFactory 3,142 bytes; all below 24,576.
   portfolio value by at most 20% of net assets per voting period (returnProceeds
   lowering the value by exactly the cash returned is not a mark). GPVesting.forfeit
   was removed: without GP removal nothing called it.
-- The issuance vote needs more than 50% of eligible supply, as the surplus votes
-  do. With widely spread holders that is a high bar for a routine decision.
-- Buybacks and the offering of new tokens are visible transactions; a trader
-  can front-run them (MEV). The approved amounts and the NAV bounds limit the damage.
-- Dividends go to tokens in wallets only. Tokens in the pool or locked in a vote
-  at the moment of payment get nothing, the yes-voters' tokens included unless
-  they are withdrawn first.
-- Every token transfer also updates the dividend account of sender and receiver
-  in the fund, which costs gas on each trade.
+- The issuance vote needs more than 50% of eligible supply. With widely spread holders that is a high bar for a routine decision.
+- The offering of new tokens and a valuation are visible transactions; a trader
+  can see them coming (MEV). The approved amounts and the NAV bounds limit the damage;
+  the recentering happens in the same transaction as the valuation.
+- Holders receive no payouts: fees and exit proceeds stay in the fund and raise NAV.
+  A holder realises value only by selling in the pool.
 - The GP cannot vote from his own wallet, but nothing stops him from moving
   vested tokens to another wallet first.
 - No whitelist and no identity checks. That is deliberate for a prototype that

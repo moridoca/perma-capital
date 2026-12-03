@@ -34,7 +34,6 @@ interface IERC20P {
 ///                   above the market price, never below
 ///         - harvest: take an issuance range out; the mUSDC it raised goes to the vault, unsold
 ///                   tokens back to the controller
-///         - buyback: spend approved surplus mUSDC in the pool; the tokens go to the controller to burn
 ///         - collect: anyone sends the fees the fund's positions earned to the vault
 ///         - withdraw: take fund liquidity out, only by the controller (that is, only after a vote)
 ///         - recenter: at every revaluation, the fund's movable liquidity (the core range and its
@@ -88,7 +87,6 @@ contract FundPool is IUnlockCallback {
     event Harvested(uint256 indexed pos, uint256 usdcToVault, uint256 tokensBack);
     event Withdrawn(uint256 indexed pos, uint128 liquidity, uint256 usdcOut, uint256 tokensOut);
     event FeesCollected(uint256 usdc, uint256 tokens);
-    event BoughtBack(uint256 usdcIn, uint256 tokensOut);
     event Provided(uint256 indexed pos, address indexed owner, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 usdcIn, uint256 tokensIn);
     event Removed(uint256 indexed pos, address indexed owner, uint128 liquidity, uint256 usdcOut, uint256 tokensOut);
     event Collected(uint256 indexed pos, address indexed owner, uint256 usdcOut, uint256 tokensOut);
@@ -322,25 +320,13 @@ contract FundPool is IUnlockCallback {
         used = isUsdc ? uIn : tIn;
     }
 
-    /// @notice Buy tokens in the pool with mUSDC from the controller (an approved buyback); the tokens
-    ///         go to the controller, which burns them.
-    function buyback(uint256 usdcIn, uint256 minTokensOut) external onlyController returns (uint256 tokensOut) {
-        _pull(usdcIn, 0);
-        bytes memory r = manager.unlock(abi.encode(uint8(2), uint256(0), int256(usdcIn), address(0)));
-        uint256 used;
-        (tokensOut, used) = abi.decode(r, (uint256, uint256));
-        if (tokensOut < minTokensOut) revert Slippage();
-        _send(usdc, controller, usdcIn - used); // the pool ran out of tokens before the end
-        emit BoughtBack(used, tokensOut);
-    }
-
     // ------------------------------------------------------------------
     // Anyone: send the fees of the fund's positions to the vault
     // ------------------------------------------------------------------
 
     /// @notice A zero change of each open position pays out its fees (Uniswap v4 behaviour).
     ///         mUSDC fees go to the vault; fees earned in tokens go to the controller. The
-    ///         controller calls this (the sub-fund books the mUSDC as surplus and burns the tokens).
+    ///         controller calls this (the sub-fund tops its liquidity up with the mUSDC and burns the tokens).
     function collectFees() external onlyController returns (uint256 usdcFees, uint256 tokenFees) {
         for (uint256 i; i < positions.length; i++) {
             if (positions[i].liquidity == 0 || positions[i].owner != address(0)) continue;
@@ -483,7 +469,7 @@ contract FundPool is IUnlockCallback {
     // Uniswap v4 plumbing
     // ------------------------------------------------------------------
 
-    /// @dev kind 0: modify liquidity of position `pos` by `amount`; kind 2: buy tokens with `amount` mUSDC.
+    /// @dev kind 0: modify liquidity of position `pos` by `amount`; kind 3/4: swap (buy/sell) with limit `pos`; kind 5: quote.
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         if (msg.sender != address(manager)) revert OnlyManager();
         (uint8 kind, uint256 pos, int256 amount,) = abi.decode(data, (uint8, uint256, int256, address));
@@ -501,12 +487,12 @@ contract FundPool is IUnlockCallback {
             int128 outQ = (pos == 1) == tokenIs0 ? q0 : q1; // buying: out = token
             revert QuoteResult(uint256(uint128(outQ)));
         }
-        bool buying = kind == 2 || kind == 3;
-        BalanceDelta d = _swapExact(buying, amount, kind == 2 ? 0 : uint160(pos));
+        bool buying = kind == 3;
+        BalanceDelta d = _swapExact(buying, amount, uint160(pos));
         (uint256 uIn, uint256 tIn, uint256 uOut, uint256 tOut) = _clear(d);
         if (buying) {
             require(uOut == 0 && tIn == 0, "Pool: wrong direction");
-            _send(token, kind == 2 ? controller : to, tOut);
+            _send(token, to, tOut);
             return abi.encode(tOut, uIn);
         }
         require(tOut == 0 && uIn == 0, "Pool: wrong direction");

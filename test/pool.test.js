@@ -97,14 +97,6 @@ const reverts = async (p, text) => {
   assert(avg >= before, 'issued at or above the market of the moment: ' + f6(avg) + ' vs ' + f6(before))
   ok('holders approve 10,000 new tokens: offered just above the market ($' + f6(before) + '); buyers lift the price to $' + f6(after) + '; ' + f6(sold) + ' sold at $' + f6(avg) + ' on average (with fees), ' + f6(raised) + ' mUSDC to the vault, ' + f6(back) + ' unsold back')
 
-  // ---------- buyback from approved surplus ----------
-  const tb2 = await bal(token, gp.address), pbb = await px()
-  await reverts(pool.connect(alice).buyback(U(1000), 0), 'OnlyController')
-  await send(pool.buyback(U(5000), 1))
-  const got = (await bal(token, gp.address)) - tb2
-  assert(got > 0n)
-  ok('approved buyback: 5,000 mUSDC buy ' + f6(got) + ' tokens in the pool (price $' + f6(pbb) + ' -> $' + f6(await px()) + '); they go to the fund to be burned')
-
   // ---------- only a vote moves the fund's liquidity ----------
   const seedPos = await pool.positions(0)
   await reverts(pool.connect(alice).withdraw(0, 1n), 'OnlyController')
