@@ -12,7 +12,7 @@
   "umbrella": "0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912",
   "reports": "0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1",
   "tradingAccounts": "0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA",
-  "vaults": "0x6299c44FC473720012e3281FfDC8C5B6B5642793",
+  "vaults": "0x5998Ffb5A45e167DadcA052f2523362677a57ec5",
   "vaultLockSeconds": 120,
   "subFunds": [
     {
@@ -38,14 +38,22 @@
     }
   ],
   "vaultsFixedTerms": "0x97aA64650467703aF2b906F2267a298c15Ecc499",
-  "vaultImplementation": "0x2C497b1be86Bab78b8Dd4a6BB55A2E0cEefB94d4",
-  "vaultsDeployBlock": 334776913,
-  "vaultsNote": "Vaults on Uniswap periphery: VaultUniswap library, Vault implementation (linked), VaultFactory(umbrella, implementation, 120, [PositionManager, UniversalRouter, Permit2]). Earlier factories: vaultsConfigurableFundPool, vaultsFixedTerms.",
+  "vaultImplementation": "0x20e4b5fd71546d7Fb562d38C1DAc5d38ebc0F5c0",
+  "vaultsDeployBlock": 334785060,
+  "vaultsNote": "Free ranges (no band by default, NAV as reference), full range, any v4 pool of the pair by poolPolicy; VaultUniswap library, Vault implementation (linked), VaultFactory(umbrella, implementation, 120, [PositionManager, UniversalRouter, Permit2]). Earlier: vaultsUniswapBanded, vaultsConfigurableFundPool, vaultsFixedTerms.",
   "vaultsConfigurableFundPool": "0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181",
-  "vaultUniswapLibrary": "0x0bb19b25046977B7c1DFDE170f4058d16696eB44",
+  "vaultUniswapLibrary": "0x87327be1c95dFA61EbF41D53C369867E403f94B2",
   "vaultsUniswap": {
     "positionManager": "0xAc631556d3d4019C95769033B5E719dD77124BAc",
     "universalRouter": "0xefd1d4bd4cf1e86da286bb4cb1b8bced9c10ba47",
     "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+  },
+  "vaultsUniswapBanded": "0x6299c44FC473720012e3281FfDC8C5B6B5642793",
+  "vaultImplementationBanded": "0x2C497b1be86Bab78b8Dd4a6BB55A2E0cEefB94d4",
+  "vaultUniswapLibraryBanded": "0x0bb19b25046977B7c1DFDE170f4058d16696eB44",
+  "vaultsDeployTxs": {
+    "library": "0x8ad2e2ee14158e85a2c66d1aaf8d2ff827c879b4c896d0a62165be0a13ff5df6",
+    "implementation": "0x29ef90f1d5bf8fbfb0c00ca2ddae337a622afd336e208dcfa7e3fbb79782e81b",
+    "factory": "0x85dabbc828ef5f0adcd6a3b4ff43dd8263af69c25af9ce50900dbc7d6cd4ba3d"
   }
 }
