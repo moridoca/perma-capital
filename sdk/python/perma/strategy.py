@@ -95,7 +95,9 @@ class Runner:
         """The vault's price band from its terms (vaults from before configurable vaults: NAV -55% .. +5%)."""
         try:
             c = self.ex.vault.functions.config().call()
-            return {"hiB": 10000 + c[3], "loB": 10000 - c[4]}
+            hi = 10**9 if c[3] == 65535 else 10000 + c[3]  # 65535: no band, NAV only a reference
+            lo = 0 if c[4] == 65535 else 10000 - c[4]
+            return {"hiB": hi, "loB": lo}
         except Exception:
             return {"hiB": 10500, "loB": 4500}
 

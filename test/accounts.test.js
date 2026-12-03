@@ -50,7 +50,9 @@ const reverts = async (p, text) => {
   const vimpl = await new E.ContractFactory(ART.Vault.abi, linkLib(ART.Vault.bytecode, await vlib.getAddress()), gp).deploy(); await vimpl.waitForDeployment()
   const vf = await deploy('VaultFactory', [uAddr, await vimpl.getAddress(), LOCK, [uni.positionManager, uni.universalRouter, uni.permit2]])
   await send(usdc.connect(eve).approve(await vf.getAddress(), E.MaxUint256))
-  await send(vf.connect(eve).create('Pool Value', 'buys below NAV, sells above', U(10000)))
+  // a vault that keeps an optional band of NAV -55% .. +5% (by default a vault is free, NAV only a reference)
+  const dc = await vf.defaultConfig()
+  await send(vf.connect(eve).createWithConfig('Pool Value', 'buys below NAV, sells above', U(10000), [dc[0], dc[1], dc[2], 500, 5500, dc[5], dc[6], dc[7], dc[8], dc[9], dc[10], dc[11]], G))
   const vault = at('Vault', await vf.vaults(0), eve), vAddr = await vault.getAddress()
   await send(usdc.connect(carol).approve(vAddr, E.MaxUint256))
   await send(vault.connect(carol).deposit(U(50000), 0))
@@ -77,10 +79,10 @@ const reverts = async (p, text) => {
 
   // the vault as an LP manager: a mUSDC range below the price that buys as the price falls
   const navL = await fund.navPerToken()
-  await reverts(vault.addLiquidity(0, U(10000), 0, navL * 90n / 100n, navL * 120n / 100n, G), 'range outside NAV')
-  await reverts(vault.connect(carol).addLiquidity(0, U(10000), 0, navL * 90n / 100n, navL * 99n / 100n, G), 'only the leader')
+  await reverts(vault.addLiquidity(0, 0, U(10000), 0, navL * 90n / 100n, navL * 120n / 100n, G), 'outside band')
+  await reverts(vault.connect(carol).addLiquidity(0, 0, U(10000), 0, navL * 90n / 100n, navL * 99n / 100n, G), 'only the leader')
   const v0 = await vault.value(), cV0 = await usdc.balanceOf(vAddr)
-  await send(vault.addLiquidity(0, U(15000), 0, navL * 90n / 100n, navL * 99n / 100n, G))
+  await send(vault.addLiquidity(0, 0, U(15000), 0, navL * 90n / 100n, navL * 99n / 100n, G))
   const lr = await vault.liquidityRanges()
   assert.strictEqual(lr[0].length, 1); assert(lr[5][0] > U(14000) && lr[6][0] === 0n, 'mUSDC only: ' + f6(lr[5][0]))
   assert(cV0 - (await usdc.balanceOf(vAddr)) <= U(15000))
@@ -115,10 +117,10 @@ const reverts = async (p, text) => {
   else assert(pR >= floor - 1000n, 'redemption sales stop at NAV -55%: ' + f6(pR))
   ok('after Bob\'s sale (price $' + f6(pLow) + ') Carol redeems half her shares: the same fraction of the range comes out of the pool; ' + f6(gotU) + ' mUSDC' + (gotT > 0n ? ' and ' + f6(gotT) + ' tokens the pool did not take above NAV -55%' : '') + '; vault tokens ' + f6(tV0) + ' -> ' + f6(await vault.tokensTotal(0)))
 
-  await reverts(vault.close(G), 'remove all liquidity first')
+  await reverts(vault.close(G), 'liquidity open')
   await send(vault.removeLiquidity(0, (1n << 128n) - 1n, G))
   assert.strictEqual((await vault.liquidityRanges())[0].length, 0)
-  await reverts(vault.close(G), 'sell all positions first')
+  await reverts(vault.close(G), 'tokens held')
   // buyers return so the leader can sell out above the floor
   await send(pool.connect(dave).swap(true, U(150000), 0, nav0, dave.address, G))
   await send(vault.sell(0, await vault.tokensTotal(0), 0, 0, G))

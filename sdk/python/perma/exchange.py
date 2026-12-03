@@ -208,15 +208,22 @@ class Exchange:
         return self._send(self._swap_call(f, False, amount, floor, 0), self._fill_parser([f]))
 
     # ---- liquidity: anyone, next to the fund's ---------------------------
-    def provide_liquidity(self, name: str, usd: float, tokens: float, px_low: float, px_high: float) -> Dict[str, Any]:
+    def provide_liquidity(self, name: str, usd: float, tokens: float, px_low: float = 0, px_high: float = 0,
+                          full_range: bool = False, fee: int = 0, tick_spacing: int = 0, hooks: str = "0x" + "0" * 40) -> Dict[str, Any]:
         """Add up to `usd` mUSDC and `tokens` tokens between two prices (wallet mode). What the range does not need
         comes back: a range entirely below the market takes only mUSDC (it buys as the price falls through it),
-        one above takes only tokens (it sells as the price rises). You earn the pool fee on trades through it."""
+        one above takes only tokens (it sells as the price rises). You earn the pool fee on trades through it.
+
+        Vault mode, like Uniswap: `full_range=True` covers every price; `fee` (in hundredths of a bip, e.g. 500 =
+        0.05%) with `tick_spacing` (and `hooks`) picks another v4 pool of the same pair, which must exist
+        (create_pool). NAV is only a reference unless the vault was opened with a band."""
         f = self.info.fund(name)
         if self.mode == "vault":
-            # the vault as an LP manager: the range must lie between NAV -55% and NAV +5%
+            # the vault as an LP manager, in any allowed v4 pool of the pair (pool policy), full range or between two prices
             v = self.vault
-            return self._send(v.functions.addLiquidity(f["index"], to_units(usd), to_units(tokens), to_units(px_low), to_units(px_high)),
+            spec = 0 if not fee else fee | (tick_spacing << 24) | (int(hooks, 16) << 48)
+            lo, hi = (0, 2**256 - 1) if full_range else (to_units(px_low), to_units(px_high))
+            return self._send(v.functions.addLiquidity(f["index"], spec, to_units(usd), to_units(tokens), lo, hi),
                               lambda rc: {"type": "provide", **{k: (px(a) if k in ("usdc", "tokens", "priceLow", "priceHigh") else a) for k, a in
                                                                v.events.RangeAdded().process_receipt(rc, errors=DISCARD)[0]["args"].items()}}, force_wait=True)
         if self.mode != "wallet":
@@ -230,6 +237,21 @@ class Exchange:
             return {"type": "provide", "pos": e["pos"], "usdc": px(e["usdcIn"]), "tokens": px(e["tokensIn"])}
 
         return self._send(c.functions.provide(to_units(usd), to_units(tokens), to_units(px_low), to_units(px_high)), parse, force_wait=True)
+
+    def create_pool(self, name: str, fee: int, tick_spacing: int, start_price: float, hooks: str = "0x" + "0" * 40) -> Dict[str, Any]:
+        """Create another Uniswap v4 pool of the fund token / mUSDC pair with a starting price (mUSDC per token),
+        through Uniswap's PositionManager.initializePool, like "Create position" > new fee tier on app.uniswap.org."""
+        f = self.info.fund(name)
+        c0, c1, _, _, _ = f["poolC"].functions.key().call()
+        token_is0 = f["poolC"].functions.tokenIs0().call()
+        ratio = start_price if token_is0 else 1 / start_price  # currency1 per currency0, both 6 decimals
+        sqrt = int((ratio ** 0.5) * 2**96)
+        posm = self.w3.eth.contract(address=Web3.to_checksum_address(self.network["uniswap"]["positionManager"]), abi=[{
+            "name": "initializePool", "type": "function", "stateMutability": "payable", "outputs": [{"type": "int24", "name": ""}],
+            "inputs": [{"name": "key", "type": "tuple", "components": [{"name": "currency0", "type": "address"}, {"name": "currency1", "type": "address"},
+                       {"name": "fee", "type": "uint24"}, {"name": "tickSpacing", "type": "int24"}, {"name": "hooks", "type": "address"}]},
+                       {"name": "sqrtPriceX96", "type": "uint160"}]}])
+        return self._send(posm.functions.initializePool((c0, c1, fee, tick_spacing, Web3.to_checksum_address(hooks)), sqrt), force_wait=True)
 
     def collect_fees(self, name: str, pos: int) -> Dict[str, Any]:
         """Collect the fees one of your positions has earned (vault mode: all of the vault's ranges and its dividends)."""
@@ -260,12 +282,14 @@ class Exchange:
 
     def create_vault_with_config(self, name: str, description: str, usd: int, **config: Any) -> Dict[str, Any]:
         """Open a vault with your own terms, fixed for its life (like a Uniswap v4 pool's key). Any of:
-        profitShareBps (<= 5000), leaderMinBps (100..5000), lockSeconds (<= 30 days), maxPremiumBps (<= 500),
-        maxDiscountBps (<= 5500), maxRanges (1..8), fundMask (bit i = sub-fund i, 0 = all), depositCap (0 = none),
-        minDeposit (>= 1_000000), allowlist (bool), hooks (address of an IVaultHooks contract). The rest stays at
+        profitShareBps (<= 5000), leaderMinBps (100..5000), lockSeconds (<= 30 days), maxPremiumBps and
+        maxDiscountBps (an optional band around NAV, discount <= 10000; 65535 = no band, the default: NAV is only a
+        reference), maxRanges (1..8), fundMask (bit i = sub-fund i, 0 = all), depositCap (0 = none),
+        minDeposit (>= 1_000000), allowlist (bool), hooks (address of an IVaultHooks contract), poolPolicy (0 = only
+        the fund's pool, 1 = any hookless v4 pool of the pair (default), 2 = hooked pools too). The rest stays at
         the factory's defaultConfig()."""
         fac = self.info.contract("VaultFactory", self.network["vaults"])
-        keys = ["profitShareBps", "leaderMinBps", "lockSeconds", "maxPremiumBps", "maxDiscountBps", "maxRanges", "fundMask", "depositCap", "minDeposit", "allowlist", "hooks"]
+        keys = ["profitShareBps", "leaderMinBps", "lockSeconds", "maxPremiumBps", "maxDiscountBps", "maxRanges", "fundMask", "depositCap", "minDeposit", "allowlist", "hooks", "poolPolicy"]
         unknown = set(config) - set(keys)
         if unknown:
             raise ValueError("unknown setting(s): " + ", ".join(sorted(unknown)))
