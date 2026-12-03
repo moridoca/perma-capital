@@ -285,6 +285,13 @@ class Info:
                "accountValue": px(value), "sharePrice": px(price), "issuePrice": px(issue), "cash": px(cash),
                "leaderFraction": (leader_shares / shares) if shares else 0.0, "lockSeconds": lock,
                "positions": [{"coin": sym.get(idx[k], str(idx[k])), "szi": px(sizes[k]), "markPx": px(prices[k])} for k in range(len(idx)) if sizes[k] > 0]}
+        try:  # vaults opened before configurable vaults have no config()
+            c = v.functions.config().call()
+            out["config"] = {"profitShareBps": c[0], "leaderMinBps": c[1], "lockSeconds": c[2], "maxPremiumBps": c[3], "maxDiscountBps": c[4],
+                             "maxPositions": c[5], "fundMask": c[6], "depositCap": px(c[7]), "minDeposit": px(c[8]), "allowlist": c[9], "hooks": c[10],
+                             "hookFlags": v.functions.hookFlags().call()}
+        except Exception:
+            out["config"] = None
         fi, pos, lo, hi, liq, u, t = v.functions.liquidityRanges().call()
         out["liquidity"] = [{"range": k, "coin": sym.get(fi[k], str(fi[k])), "pos": pos[k], "pxLow": px(lo[k]), "pxHigh": px(hi[k]), "liquidity": liq[k],
                              "usdc": px(u[k]), "tokens": px(t[k])} for k in range(len(fi))]

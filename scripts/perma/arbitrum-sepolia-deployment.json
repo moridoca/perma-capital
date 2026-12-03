@@ -12,7 +12,7 @@
   "umbrella": "0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912",
   "reports": "0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1",
   "tradingAccounts": "0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA",
-  "vaults": "0x97aA64650467703aF2b906F2267a298c15Ecc499",
+  "vaults": "0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181",
   "vaultLockSeconds": 120,
   "subFunds": [
     {
@@ -36,5 +36,9 @@
       "pool": "0x3e4b947d113AaF8536386771F120A324D1D1A101",
       "vesting": "0xB489001433BF5F630400fD7345Ff08de01beD2Cc"
     }
-  ]
+  ],
+  "vaultsFixedTerms": "0x97aA64650467703aF2b906F2267a298c15Ecc499",
+  "vaultImplementation": "0xE3D2ac420F7dE64657162933fD38dBCFf754027C",
+  "vaultsDeployBlock": 334764545,
+  "vaultsNote": "Configurable vaults: Vault implementation (tx 0x7a2e1960854048a9465fc06e1edb8c9ff27ce80b78695adeb225e0c6ff89d8fe) + VaultFactory(umbrella, implementation, 120). The fixed-terms factory is kept as vaultsFixedTerms."
 }

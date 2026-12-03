@@ -31,6 +31,43 @@ interface IPoolForVault {
         returns (uint256 priceLow, uint256 priceHigh, uint128 liquidity, uint256 usdcAmt, uint256 tokenAmt, address owner, bool isIssue);
 }
 
+/// @notice What a vault's creator chooses at creation, like a Uniswap v4 pool's PoolKey (fee, tick
+///         spacing, hooks): fixed for the vault's life. Every field is bounded by the protocol's limits
+///         (see Vault.LIMIT_*); a creator can be stricter than the defaults, never looser where the
+///         limit protects the funds (the NAV band).
+struct VaultConfig {
+    uint16 profitShareBps; // leader's share of a depositor's profit, up to 50% (default 10%)
+    uint16 leaderMinBps;   // share of the vault the leader must keep, 1% to 50% (default 5%)
+    uint32 lockSeconds;    // a deposit can be withdrawn after this, up to 30 days
+    uint16 maxPremiumBps;  // buys and ranges reach at most NAV + this, up to 5%
+    uint16 maxDiscountBps; // sells and ranges reach at least NAV - this, up to 55%
+    uint8 maxRanges;       // liquidity positions at a time, 1 to 8
+    uint64 fundMask;       // sub-funds the vault may trade: bit i = sub-fund i; 0 = all
+    uint256 depositCap;    // vault value after a deposit at most this (mUSDC); 0 = no cap
+    uint256 minDeposit;    // smallest deposit, at least 1 mUSDC
+    bool allowlist;        // only addresses the leader allows can deposit or receive shares
+    address hooks;         // a contract called around the vault's actions; 0 = none
+}
+
+/// @notice Hooks for a vault, after Uniswap v4's hooks: an external contract the vault calls before
+///         and after its actions. getHookPermissions() says which calls it wants (the HOOK_* bits);
+///         it is read once, at creation. A before-hook reverts to refuse the action. Exception, to
+///         protect depositors: redeem hooks are only told, with limited gas, and cannot stop a
+///         withdrawal.
+interface IVaultHooks {
+    function getHookPermissions() external view returns (uint16);
+    function beforeDeposit(address sender, uint256 usdcAmount) external;
+    function afterDeposit(address sender, uint256 usdcAmount, uint256 shares) external;
+    function beforeRedeem(address sender, uint256 shares) external;
+    function afterRedeem(address sender, uint256 shares, uint256 usdcOut) external;
+    function beforeTrade(address sender, uint256 fundIndex, bool buying, uint256 amountIn, uint256 limitPrice) external;
+    function afterTrade(address sender, uint256 fundIndex, bool buying, uint256 amountOut, uint256 amountUsed) external;
+    function beforeAddLiquidity(address sender, uint256 fundIndex, uint256 usdcMax, uint256 tokensMax, uint256 priceLow, uint256 priceHigh) external;
+    function afterAddLiquidity(address sender, uint256 fundIndex, uint256 pos, uint256 usdcIn, uint256 tokensIn) external;
+    function beforeRemoveLiquidity(address sender, uint256 rangeIndex, uint128 liquidity) external;
+    function afterRemoveLiquidity(address sender, uint256 rangeIndex, uint256 usdcOut, uint256 tokensOut) external;
+}
+
 interface IERC20ForVault {
     function balanceOf(address) external view returns (uint256);
     function approve(address spender, uint256 value) external returns (bool);
@@ -44,13 +81,19 @@ interface IERC20ForVault {
 ///         in the sub-funds' Uniswap v4 pools by any strategy; anyone can
 ///         deposit and share in the result.
 ///
+///         Configurable like a Uniswap v4 pool: the creator fixes a VaultConfig at
+///         creation (profit share, leader's minimum share, lock, a NAV band no wider
+///         than -55% .. +5%, positions, sub-funds, deposit cap and minimum, an
+///         allowlist, and a hook contract called around its actions). create() uses
+///         Hyperliquid's terms; the defaults are shown in brackets below.
+///
 ///         As on Hyperliquid:
-///           - opened by anyone with at least 100 mUSDC of their own; name and
-///             description are fixed at creation
-///           - the leader must own at least 5% of the vault at all times
-///           - the leader gets 10% of a depositor's profit, taken when the
-///             depositor withdraws; no management fee
-///           - a deposit can be withdrawn after LOCK (one day in production)
+///           - opened by anyone with at least 100 mUSDC of their own; name,
+///             description and configuration are fixed at creation
+///           - the leader must own at least leaderMinBps of the vault (5%)
+///           - the leader gets profitShareBps of a depositor's profit (10%),
+///             taken when the depositor withdraws; no management fee
+///           - a deposit can be withdrawn after lockSeconds (one day in production)
 ///           - deposits and withdrawals are in mUSDC. A withdrawal takes the
 ///             depositor's fraction of the cash, and the same fraction of
 ///             every position is sold in the pool. The slippage of that sale
@@ -64,25 +107,45 @@ interface IERC20ForVault {
 ///           - new shares are priced with fund tokens at the higher of market
 ///             price and NAV; value and profit use the lower of the two
 ///           - what the pool does not take in a withdrawal is paid out as tokens
-///           - trades stop at NAV +5% (buys) and NAV -55% (sells): the leader
-///             can set a tighter limit, never a looser one. There are no
+///           - trades stop at NAV + maxPremiumBps (buys) and NAV - maxDiscountBps
+///             (sells), at most +5% and -55%: the leader can set a tighter limit,
+///             never a looser one. There are no
 ///             resting orders: a limit trade fills what it can now and returns
 ///             the rest
 contract Vault is ERC20 {
     uint256 private constant ONE = 1e6;
-    uint256 public constant PROFIT_SHARE_BPS = 1000; // 10% of a depositor's profit
-    uint256 public constant LEADER_MIN_BPS = 500;    // leader owns at least 5%
-    uint256 public constant MAX_PREMIUM_BPS = 500;   // a buy never fills above NAV +5%
-    uint256 public constant MAX_DISCOUNT_BPS = 5500; // a sell never fills below NAV -55%
-    uint256 public constant MAX_FUNDS = 6;           // sub-funds one vault can hold
-    uint256 public constant MAX_RANGES = 8;          // liquidity ranges one vault can hold at a time
+    // The protocol's limits on a vault's configuration.
+    uint256 public constant LIMIT_PROFIT_SHARE_BPS = 5000; // at most 50% of a depositor's profit
+    uint256 public constant LIMIT_PREMIUM_BPS = 500;       // a buy never fills above NAV +5%
+    uint256 public constant LIMIT_DISCOUNT_BPS = 5500;     // a sell never fills below NAV -55%
+    uint256 public constant LIMIT_LOCK = 30 days;
+    uint256 public constant MAX_FUNDS = 6;                 // sub-funds one vault can hold
+    uint256 public constant MAX_RANGES = 8;                // liquidity ranges one vault can hold at a time
 
-    address public immutable factory;
-    IUmbrellaForVault public immutable umbrella;
-    IERC20ForVault public immutable usdc;
-    address public immutable leader;
-    uint256 public immutable LOCK;
+    // Hook permissions, as bits of IVaultHooks.getHookPermissions().
+    uint16 public constant HOOK_BEFORE_DEPOSIT = 1;
+    uint16 public constant HOOK_AFTER_DEPOSIT = 2;
+    uint16 public constant HOOK_BEFORE_REDEEM = 4;
+    uint16 public constant HOOK_AFTER_REDEEM = 8;
+    uint16 public constant HOOK_BEFORE_TRADE = 16;
+    uint16 public constant HOOK_AFTER_TRADE = 32;
+    uint16 public constant HOOK_BEFORE_ADD_LIQUIDITY = 64;
+    uint16 public constant HOOK_AFTER_ADD_LIQUIDITY = 128;
+    uint16 public constant HOOK_BEFORE_REMOVE_LIQUIDITY = 256;
+    uint16 public constant HOOK_AFTER_REMOVE_LIQUIDITY = 512;
+
+    // Every vault is a minimal proxy (EIP-1167) of one implementation, so these live in storage.
+    address public factory;
+    IUmbrellaForVault public umbrella;
+    IERC20ForVault public usdc;
+    address public leader;
+    uint256 public LOCK;
     string public description;
+    VaultConfig private cfg;
+    /// @notice The calls the hook contract asked for (HOOK_* bits), read once at creation.
+    uint16 public hookFlags;
+    /// @notice With an allowlist: who may deposit or receive shares (the leader always may).
+    mapping(address => bool) public allowed;
 
     bool public closed;
     /// @notice Addresses the leader lets trade for the vault. They cannot do anything else.
@@ -111,6 +174,7 @@ contract Vault is ERC20 {
     event RangeRemoved(uint256 indexed fundIndex, uint256 pos, uint256 usdc, uint256 tokens);
     event FeesCollected(uint256 indexed fundIndex, uint256 pos, uint256 usdc, uint256 tokens);
     event AgentSet(address indexed agent, bool allowed);
+    event AllowedSet(address indexed who, bool allowed);
 
     modifier nonReentrant() {
         require(!locked, "Vault: reentrant");
@@ -131,15 +195,41 @@ contract Vault is ERC20 {
         _;
     }
 
-    constructor(address umbrella_, address leader_, string memory name_, string memory description_, uint256 lockSeconds)
-        ERC20(name_, "VLT")
-    {
+    /// @dev The implementation itself can never be initialized.
+    constructor() ERC20("", "") {
+        factory = address(1);
+    }
+
+    /// @notice Called once by the factory on a new clone.
+    function initialize(address umbrella_, address leader_, string calldata name_, string calldata description_, VaultConfig calldata c) external {
+        // The factory checks the configuration against the LIMIT_* bounds before this call.
+        require(factory == address(0), "Vault: already initialized");
         factory = msg.sender;
+        name = name_;
+        symbol = "VLT";
         description = description_;
         umbrella = IUmbrellaForVault(umbrella_);
         usdc = IERC20ForVault(IUmbrellaForVault(umbrella_).usdc());
         leader = leader_;
-        LOCK = lockSeconds;
+        LOCK = c.lockSeconds;
+        cfg = c;
+        if (c.hooks != address(0)) {
+            hookFlags = IVaultHooks(c.hooks).getHookPermissions();
+            require(hookFlags != 0 && hookFlags < 1024, "Vault: bad hook permissions");
+        }
+    }
+
+    /// @notice The vault's configuration, fixed at creation.
+    function config() external view returns (VaultConfig memory) {
+        return cfg;
+    }
+
+    function _leaderShare() private view {
+        require(balanceOf[leader] * 10_000 >= totalSupply * cfg.leaderMinBps, "Vault: leader below min share");
+    }
+
+    function _hook(uint16 flag) private view returns (bool) {
+        return hookFlags & flag != 0;
     }
 
     // ------------------------------------------------------------------
@@ -235,21 +325,26 @@ contract Vault is ERC20 {
     /// @dev The factory moves the leader's first deposit in before calling this.
     function init(uint256 usdcAmount) external {
         require(msg.sender == factory && totalSupply == 0, "Vault: only the factory, once");
+        require(cfg.depositCap == 0 || usdcAmount <= cfg.depositCap, "Vault: above the deposit cap");
         _issue(leader, usdcAmount, usdcAmount);
     }
 
     /// @notice Pay mUSDC in and get shares at issuePrice().
     function deposit(uint256 usdcAmount, uint256 minShares) external nonReentrant returns (uint256 minted) {
         require(!closed, "Vault: closed");
-        require(usdcAmount >= ONE, "Vault: below 1 mUSDC");
+        require(usdcAmount >= cfg.minDeposit, "Vault: below the minimum deposit");
+        require(!cfg.allowlist || msg.sender == leader || allowed[msg.sender], "Vault: not on the allowlist");
+        if (_hook(HOOK_BEFORE_DEPOSIT)) IVaultHooks(cfg.hooks).beforeDeposit(msg.sender, usdcAmount);
         collectDividends();
         uint256 v = _value(true);
         require(v > 0 && totalSupply > 0, "Vault: no value");
+        require(cfg.depositCap == 0 || _value(false) + usdcAmount <= cfg.depositCap, "Vault: above the deposit cap");
         minted = (usdcAmount * totalSupply) / v;
         require(minted > 0 && minted >= minShares, "Vault: too few shares");
         require(usdc.transferFrom(msg.sender, address(this), usdcAmount), "Vault: usdc transfer failed");
         _issue(msg.sender, minted, usdcAmount);
-        require(balanceOf[leader] * 10_000 >= totalSupply * LEADER_MIN_BPS, "Vault: leader below 5%");
+        _leaderShare();
+        if (_hook(HOOK_AFTER_DEPOSIT)) IVaultHooks(cfg.hooks).afterDeposit(msg.sender, usdcAmount, minted);
     }
 
     function _issue(address to, uint256 amount, uint256 paid) private {
@@ -263,7 +358,8 @@ contract Vault is ERC20 {
     ///      them; the leader's shares stay with the leader while the vault is open.
     function _beforeMove(address from, address to, uint256 amount) internal override {
         if (from == address(0) || to == address(0) || from == to) return;
-        require(from != leader || closed, "Vault: the leader's shares are not transferable");
+        require(from != leader || closed, "Vault: leader shares locked");
+        require(!cfg.allowlist || to == leader || allowed[to], "Vault: receiver not allowed");
         uint256 part = (basis[from] * amount) / balanceOf[from];
         basis[from] -= part;
         basis[to] += part;
@@ -282,6 +378,8 @@ contract Vault is ERC20 {
     {
         require(shareAmount > 0 && shareAmount <= balanceOf[msg.sender], "Vault: not your shares");
         require(closed || block.timestamp >= unlockAt[msg.sender], "Vault: deposit still locked");
+        // Redeem hooks are told, never asked: a hook cannot keep depositors' money in the vault.
+        if (_hook(HOOK_BEFORE_REDEEM)) try IVaultHooks(cfg.hooks).beforeRedeem{gas: 200_000}(msg.sender, shareAmount) {} catch {}
         collectDividends();
 
         uint256 supply = totalSupply;
@@ -292,7 +390,7 @@ contract Vault is ERC20 {
             if (msg.sender != leader) {
                 uint256 worth = (_value(false) * shareAmount) / supply;
                 if (worth > part) {
-                    uint256 fee = ((worth - part) * PROFIT_SHARE_BPS) / 10_000;
+                    uint256 fee = ((worth - part) * cfg.profitShareBps) / 10_000;
                     feeShares = (shareAmount * fee) / worth;
                     basis[leader] += fee;
                 }
@@ -325,7 +423,7 @@ contract Vault is ERC20 {
         }
         _burn(msg.sender, burned);
         if (msg.sender == leader && !closed) {
-            require(balanceOf[leader] * 10_000 >= totalSupply * LEADER_MIN_BPS, "Vault: leader below 5%");
+            _leaderShare();
         }
 
         // Sell the positions' part in the pool; what is not taken goes out as tokens.
@@ -344,6 +442,16 @@ contract Vault is ERC20 {
         }
         require(usdcOut >= minUsdcOut, "Vault: less mUSDC than asked for");
         if (usdcOut > 0) require(usdc.transfer(msg.sender, usdcOut), "Vault: usdc transfer failed");
+        if (_hook(HOOK_AFTER_REDEEM)) try IVaultHooks(cfg.hooks).afterRedeem{gas: 200_000}(msg.sender, shareAmount, usdcOut) {} catch {}
+    }
+
+    /// @notice With an allowlist: the leader allows addresses to deposit and hold shares, or takes that back.
+    ///         Shares already held stay withdrawable.
+    function setAllowed(address[] calldata who, bool ok) external onlyLeader {
+        for (uint256 k = 0; k < who.length; k++) {
+            allowed[who[k]] = ok;
+            emit AllowedSet(who[k], ok);
+        }
     }
 
     /// @notice The leader lets another address trade for the vault, or ends that.
@@ -365,15 +473,16 @@ contract Vault is ERC20 {
     }
 
     function _cap(uint256 fundIndex) private view returns (uint256) {
-        return (_fund(fundIndex).navPerToken() * (10_000 + MAX_PREMIUM_BPS)) / 10_000;
+        return (_fund(fundIndex).navPerToken() * (10_000 + cfg.maxPremiumBps)) / 10_000;
     }
 
     function _floor(uint256 fundIndex) private view returns (uint256) {
-        return (_fund(fundIndex).navPerToken() * (10_000 - MAX_DISCOUNT_BPS)) / 10_000;
+        return (_fund(fundIndex).navPerToken() * (10_000 - cfg.maxDiscountBps)) / 10_000;
     }
 
     function _track(uint256 fundIndex) private {
         if (hasFund[fundIndex]) return;
+        require(cfg.fundMask == 0 || (fundIndex < 64 && (cfg.fundMask >> fundIndex) & 1 == 1), "Vault: sub-fund not allowed");
         require(funds.length < MAX_FUNDS, "Vault: too many sub-funds");
         hasFund[fundIndex] = true;
         funds.push(fundIndex);
@@ -388,6 +497,7 @@ contract Vault is ERC20 {
         returns (uint256 tokenOut, uint256 spent)
     {
         _track(fundIndex);
+        if (_hook(HOOK_BEFORE_TRADE)) IVaultHooks(cfg.hooks).beforeTrade(msg.sender, fundIndex, true, usdcIn, limitPrice);
         address p = _fund(fundIndex).pool();
         uint256 cap = _cap(fundIndex);
         uint256 lim = limitPrice == 0 || limitPrice > cap ? cap : limitPrice;
@@ -395,6 +505,7 @@ contract Vault is ERC20 {
         (tokenOut, spent) = IPoolForVault(p).swap(true, usdcIn, minTokenOut, lim, address(this));
         usdc.approve(p, 0);
         emit Traded(fundIndex, true, tokenOut, spent);
+        if (_hook(HOOK_AFTER_TRADE)) IVaultHooks(cfg.hooks).afterTrade(msg.sender, fundIndex, true, tokenOut, spent);
     }
 
     /// @notice Sell tokens of one sub-fund in its pool. The trade stops at `limitPrice`
@@ -406,6 +517,7 @@ contract Vault is ERC20 {
         returns (uint256 usdcOut, uint256 sold)
     {
         _track(fundIndex);
+        if (_hook(HOOK_BEFORE_TRADE)) IVaultHooks(cfg.hooks).beforeTrade(msg.sender, fundIndex, false, tokenIn, limitPrice);
         address p = _fund(fundIndex).pool();
         IERC20ForVault t = _token(fundIndex);
         uint256 floor = _floor(fundIndex);
@@ -414,6 +526,7 @@ contract Vault is ERC20 {
         (usdcOut, sold) = IPoolForVault(p).swap(false, tokenIn, minUSDCOut, lim, address(this));
         t.approve(p, 0);
         emit Traded(fundIndex, false, sold, usdcOut);
+        if (_hook(HOOK_AFTER_TRADE)) IVaultHooks(cfg.hooks).afterTrade(msg.sender, fundIndex, false, usdcOut, sold);
     }
 
     // ------------------------------------------------------------------
@@ -436,9 +549,10 @@ contract Vault is ERC20 {
         nonReentrant
         returns (uint256 pos)
     {
-        require(priceLow >= _floor(fundIndex) && priceHigh <= _cap(fundIndex), "Vault: range outside NAV -55% .. +5%");
-        require(ranges.length < MAX_RANGES, "Vault: too many ranges");
+        require(priceLow >= _floor(fundIndex) && priceHigh <= _cap(fundIndex), "Vault: range outside NAV band");
+        require(ranges.length < cfg.maxRanges, "Vault: too many ranges");
         _track(fundIndex);
+        if (_hook(HOOK_BEFORE_ADD_LIQUIDITY)) IVaultHooks(cfg.hooks).beforeAddLiquidity(msg.sender, fundIndex, usdcMax, tokensMax, priceLow, priceHigh);
         IPoolForVault p = _pool(fundIndex);
         IERC20ForVault t = _token(fundIndex);
         uint256 u0 = usdc.balanceOf(address(this));
@@ -449,13 +563,17 @@ contract Vault is ERC20 {
         usdc.approve(address(p), 0);
         t.approve(address(p), 0);
         ranges.push(Range(uint64(fundIndex), uint192(pos)));
-        emit RangeAdded(fundIndex, pos, priceLow, priceHigh, u0 - usdc.balanceOf(address(this)), t0 - t.balanceOf(address(this)));
+        uint256 uIn = u0 - usdc.balanceOf(address(this));
+        uint256 tIn = t0 - t.balanceOf(address(this));
+        emit RangeAdded(fundIndex, pos, priceLow, priceHigh, uIn, tIn);
+        if (_hook(HOOK_AFTER_ADD_LIQUIDITY)) IVaultHooks(cfg.hooks).afterAddLiquidity(msg.sender, fundIndex, pos, uIn, tIn);
     }
 
     /// @notice Take liquidity out of one of the vault's ranges (fees included): `liquidity` of
     ///         it, or all of it with type(uint128).max. A range emptied completely is dropped.
     function removeLiquidity(uint256 rangeIndex, uint128 liquidity) external onlyTrader nonReentrant {
         Range memory r = ranges[rangeIndex];
+        if (_hook(HOOK_BEFORE_REMOVE_LIQUIDITY)) IVaultHooks(cfg.hooks).beforeRemoveLiquidity(msg.sender, rangeIndex, liquidity);
         IPoolForVault p = _pool(r.fund);
         (, , uint128 liq, , , , ) = p.positionInfo(r.pos);
         if (liquidity > liq) liquidity = liq;
@@ -465,6 +583,7 @@ contract Vault is ERC20 {
             ranges[rangeIndex] = ranges[ranges.length - 1];
             ranges.pop();
         }
+        if (_hook(HOOK_AFTER_REMOVE_LIQUIDITY)) IVaultHooks(cfg.hooks).afterRemoveLiquidity(msg.sender, rangeIndex, u, t);
     }
 
     /// @notice The leader ends the vault once every position is sold and every range is out:
@@ -545,27 +664,57 @@ contract Vault is ERC20 {
     }
 }
 
-/// @title VaultFactory: anyone opens a vault for this umbrella
+/// @title VaultFactory: anyone opens a vault for this umbrella, with its own configuration
 contract VaultFactory {
     uint256 public constant MIN_FIRST_DEPOSIT = 100e6; // the leader's own money, 100 mUSDC
 
     address public immutable umbrella;
-    uint256 public immutable LOCK; // 86_400 (one day) in production, short in the demo
+    /// @notice The Vault every new vault is a clone of.
+    address public immutable implementation;
+    uint256 public immutable LOCK; // default lock: 86_400 (one day) in production, short in the demo
     Vault[] public vaults;
 
     event VaultCreated(address indexed vault, address indexed leader, string name);
 
-    constructor(address umbrella_, uint256 lockSeconds) {
+    constructor(address umbrella_, address implementation_, uint256 lockSeconds) {
         umbrella = umbrella_;
+        implementation = implementation_;
         LOCK = lockSeconds;
     }
 
-    /// @notice Open a vault and become its leader, with a first deposit of your own.
-    function create(string calldata name, string calldata description, uint256 usdcAmount) external returns (Vault vault) {
+    /// @notice The configuration of a vault opened with create(): Hyperliquid's terms.
+    function defaultConfig() public view returns (VaultConfig memory) {
+        return VaultConfig(1000, 500, uint32(LOCK), 500, 5500, 8, 0, 0, 1e6, false, address(0));
+    }
+
+    /// @notice Open a vault with the default configuration and become its leader.
+    function create(string calldata name, string calldata description, uint256 usdcAmount) external returns (Vault) {
+        return _create(name, description, usdcAmount, defaultConfig());
+    }
+
+    /// @notice Open a vault with your own configuration (see VaultConfig) and become its leader.
+    function createWithConfig(string calldata name, string calldata description, uint256 usdcAmount, VaultConfig calldata c)
+        external
+        returns (Vault)
+    {
+        return _create(name, description, usdcAmount, c);
+    }
+
+    function _create(string calldata name, string calldata description, uint256 usdcAmount, VaultConfig memory c)
+        private
+        returns (Vault vault)
+    {
         require(bytes(name).length > 0 && bytes(name).length <= 32, "Vaults: name 1 to 32 characters");
         require(bytes(description).length <= 140, "Vaults: description up to 140 characters");
         require(usdcAmount >= MIN_FIRST_DEPOSIT, "Vaults: first deposit below 100 mUSDC");
-        vault = new Vault(umbrella, msg.sender, name, description, LOCK);
+        require(c.profitShareBps <= 5000, "Vaults: profit share above 50%");
+        require(c.leaderMinBps >= 100 && c.leaderMinBps <= 5000, "Vaults: leader share 1% to 50%");
+        require(c.lockSeconds <= 30 days, "Vaults: lock above 30 days");
+        require(c.maxPremiumBps <= 500 && c.maxDiscountBps <= 5500, "Vaults: band beyond NAV -55%..+5%");
+        require(c.maxRanges >= 1 && c.maxRanges <= 8, "Vaults: 1 to 8 positions");
+        require(c.minDeposit >= 1e6, "Vaults: minimum deposit below 1");
+        vault = Vault(_clone(implementation));
+        vault.initialize(umbrella, msg.sender, name, description, c);
         require(
             IERC20ForVault(IUmbrellaForVault(umbrella).usdc()).transferFrom(msg.sender, address(vault), usdcAmount),
             "Vaults: usdc transfer failed"
@@ -577,5 +726,17 @@ contract VaultFactory {
 
     function count() external view returns (uint256) {
         return vaults.length;
+    }
+
+    /// @dev EIP-1167 minimal proxy: a 45-byte contract that delegates every call to `impl`.
+    function _clone(address impl) private returns (address inst) {
+        assembly {
+            let ptr := mload(0x40)
+            mstore(ptr, 0x3d602d80600a3d3981f3363d3d373d3d3d363d73000000000000000000000000)
+            mstore(add(ptr, 0x14), shl(0x60, impl))
+            mstore(add(ptr, 0x28), 0x5af43d82803e903d91602b57fd5bf30000000000000000000000000000000000)
+            inst := create(0, ptr, 0x37)
+        }
+        require(inst != address(0), "Vaults: clone failed");
     }
 }

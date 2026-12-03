@@ -19,9 +19,9 @@ window.PERMA_NETWORKS = {
     receiptMs: 200,
     fees: { priorityGwei: '0', maxGwei: '3' },
     tradingAccounts: '0xa513E6E4b8f2a923D98304ec87F64353C4D5C853',
-    vaults: '0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6',
+    vaults: '0x8A791620dd6260079BF849Dc5567aDC3F2FdC318',
     // ReportRegistry: off-chain financials anchored by hash (contracts/perma/ReportRegistry.sol)
-    reports: '0x3Aa5ebB10DC797CAC828524e59A333d0A371443c',
+    reports: '0x322813Fd9A801c5507c9de605d63CEA4f2CE6c44',
     tkGas: '0.05',
     addChain: null
   },
@@ -83,7 +83,9 @@ window.PERMA_NETWORKS = {
     fees: { priorityGwei: '0', maxGwei: '0.2' },
     tradingAccounts: '0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA',
     // VaultFactory; deposits lock for 120 seconds here.
-    vaults: '0x97aA64650467703aF2b906F2267a298c15Ecc499',
+    // Configurable vaults (VaultConfig + hooks, EIP-1167 clones), deployed 3 Dec 2026 with docs/deploy-vaults.html.
+    // The earlier factory 0x97aA64650467703aF2b906F2267a298c15Ecc499 (fixed terms) stays on chain with its vaults.
+    vaults: '0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181',
     // ReportRegistry: off-chain financials anchored by hash
     reports: '0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1',
     tkGas: '0.002',

@@ -42,7 +42,7 @@ def plan(st: Dict[str, Any], v: Dict[str, Any]) -> Dict[str, List[Any]]:
         if r["when"] == "marketAbove" and not mid * PPM > nav * (PPM + w):
             continue
         px = nav * (PPM + ppm(r["offsetPct"])) // PPM
-        hi, lo = nav * 105 // 100, nav * 45 // 100  # the vault stops its trades at NAV +5% / -55%
+        hi, lo = nav * v.get("hiB", 10500) // 10000, nav * v.get("loB", 4500) // 10000  # the vault stops its trades at its band (default NAV +5% / -55%)
         if buy and px > hi:
             px = hi
         if not buy and px < lo:
@@ -89,7 +89,15 @@ class Runner:
     def state(self) -> Dict[str, Any]:
         f, v = self.fund, self.ex.vault.functions
         return {"nav": f["fundC"].functions.navPerToken().call(), "mid": f["fundC"].functions.marketPrice().call(),
-                "cash": v.cashTotal().call(), "tokens": v.tokensTotal(f["index"]).call()}
+                "cash": v.cashTotal().call(), "tokens": v.tokensTotal(f["index"]).call(), **self._band()}
+
+    def _band(self) -> Dict[str, int]:
+        """The vault's price band from its terms (vaults from before configurable vaults: NAV -55% .. +5%)."""
+        try:
+            c = self.ex.vault.functions.config().call()
+            return {"hiB": 10000 + c[3], "loB": 10000 - c[4]}
+        except Exception:
+            return {"hiB": 10500, "loB": 4500}
 
     def step(self) -> Dict[str, Any]:
         """One check: read, plan, trade. Returns the plan with the results."""
