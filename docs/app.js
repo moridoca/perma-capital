@@ -1653,6 +1653,9 @@
 
     const sub = ['overview', 'portfolio', 'risk', 'returns'].includes(state.rsub) ? state.rsub : 'overview'
     if (state.rco && state.rcoFund !== f.fund) state.rco = null
+    // one tab per sub-fund: switching keeps the open sub-tab
+    if (state.funds.length > 1) h = '<div class="seg rfunds">' + state.funds.map((ff, i) => { const rl = (state.reports || {})[ff.fund]
+      return '<button data-rfund="' + i + '" aria-pressed="' + (i === state.selected) + '"><b>' + esc(ff.symbol) + '</b><small>' + esc(ff.name) + (rl && rl.length ? ' · ' + esc(rl[rl.length - 1].period) : '') + '</small></button>' }).join('') + '</div>' + h
     h += '<div class="seg rsecs" id="rsub">' + [['overview', 'Overview'], ['portfolio', 'Portfolio companies'], ['risk', 'Risk and concentration'], ['returns', 'Returns']].map(([k, l]) => '<button data-rsub="' + k + '" aria-pressed="' + (sub === k) + '">' + l + '</button>').join('') + '</div>'
     if (sub !== 'overview') { h += sub === 'portfolio' ? pfView(f, d) + (state.rco ? '' : renderCompanies(f, d, s, true)) : sub === 'risk' ? riskView(f, d) : retView(f, d); PUT('reports').h = h; return }
     const fr = (k, v, cls, note) => '<tr class="' + (cls || '') + '"><td>' + k + (note ? ' <small>' + note + '</small>' : '') + '</td><td class="num">' + v + '</td></tr>'
@@ -3906,6 +3909,7 @@
     renderReports(); if (t.dataset.rco !== undefined) { const el = $('rsub'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90) }
   })
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-rco]')) e.target.click() })
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-rfund]'); if (!b) return; const i = Number(b.dataset.rfund); if (i !== state.selected) { state.rco = null; selectFund(i) } })
   // Chart hover: a floating box with every value at the hovered quarter or year.
   const ctip = document.createElement('div'); ctip.className = 'ctip'; ctip.hidden = true; document.body.appendChild(ctip)
   let ctipOn = null
