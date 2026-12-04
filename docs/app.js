@@ -1465,11 +1465,17 @@
         for (let i = 0; i <= 4; i++) { const v = lmn + (lmx - lmn) * i / 4; b += '<text class="lb" x="' + (W - R + 6) + '" y="' + (ly(v) + 4).toFixed(1) + '">' + lf(v) + '</text>' }
       }
     }
+    // one hover area per category: the tooltip lists every series at that category
+    cats.forEach((c, i) => {
+      const rows = bars.map((s) => [s.c, s.n, isNum(s.v[i]) ? (o.tip || f0)(s.v[i]) : '–']).concat(line ? [[line.c, line.n, isNum(line.v[i]) ? (line.f || ((v) => v.toFixed(1)))(line.v[i]) : '–']] : [])
+      const tip = esc(JSON.stringify({ t: c, r: rows }))
+      b += '<rect class="hit" x="' + (L + gw * i).toFixed(1) + '" y="' + T + '" width="' + gw.toFixed(1) + '" height="' + ih + '" data-ctip="' + tip + '"/>'
+    })
     const leg = '<div class="rleg">' + bars.map((s) => '<span><i style="background:' + s.c + '"></i>' + esc(s.n) + '</span>').join('') + (line ? '<span><i class="ln" style="--c:' + line.c + '"></i>' + esc(line.n) + '</span>' : '') + '</div>'
     return '<figure class="rchart"><figcaption>' + esc(title) + '</figcaption>' + leg + '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(title) + '">' + g + b + '</svg></figure>'
   }
   const C_ND = '#FF7A45', C_E = '#C5F442', C_LN = '#ECEEE8', C_V = '#9DBEFF'
-  const rTiles = (arr) => '<div class="rtiles">' + arr.map((t) => '<div><span class="k">' + t[0] + '</span><span class="v">' + t[1] + '</span><span class="s">' + (t[2] || '&nbsp;') + '</span></div>').join('') + '</div>'
+  const rTiles = (arr) => '<div class="rtiles">' + arr.map((t) => '<div' + (t[3] ? ' class="tiph" data-ctip="' + esc(JSON.stringify(t[3])) + '"' : '') + '><span class="k">' + t[0] + '</span><span class="v">' + t[1] + '</span><span class="s">' + (t[2] || '&nbsp;') + '</span></div>').join('') + '</div>'
   const rSec = (title, small, body) => '<div class="rsec"><div class="sechead"><h2>' + title + '</h2>' + (small ? '<small>' + small + '</small>' : '') + '</div>' + body + '</div>'
   const navF = (d) => Number(d.netAssets) / 1e6
   function pfEmpty(f) {
@@ -1493,7 +1499,10 @@
     const { last, prev, cs } = pfHold(P), j = last.j, nav = navF(d)
     const pv = j.portfolioValue || 0, cost = cs.reduce((a, x) => a + (nz(x.c.cost) || 0), 0), n = { g: 0, a: 0, r: 0 }
     cs.forEach((x) => { n[x.m.st]++ })
-    let h = rTiles([['NAV', amt(d.netAssets), 'NAV per token ' + usd(d.navPerToken) + ' · on-chain'], ['Portfolio', f0(pv), cs.length + ' holdings · cost ' + fM(cost)], ['Look-through leverage', fX(ltLev(cs)), 'net debt / EBITDA, profitable companies'],
+    const pal = ['#C5F442', '#9DBEFF', '#FF7A45', '#86DC8E', '#F2C94C', '#C9A0FF', '#ECEEE8', '#777D72']
+    const pvTip = { t: 'Portfolio value ' + j.period + ' (GP-reported)', r: cs.slice().sort((a, b) => (b.c.fairValue || 0) - (a.c.fairValue || 0)).map((x, i) => [pal[i % pal.length], x.c.name, f0(x.c.fairValue) + ' · ' + fP((x.c.fairValue || 0) / (pv || 1))]).concat([['transparent', 'Total', f0(pv)], ['transparent', 'Cost', f0(cost)]]) }
+    const navTip = { t: 'Net assets (on-chain, live)', r: [[C_V, 'Vault cash', f0(Number(d.vaultCash) / 1e6)], ['#86DC8E', 'Cash in the fund\'s pool positions', f0(Number(d.polCash || 0n) / 1e6)], [C_E, 'Investments (GP valuation)', f0(Number(d.investedValue) / 1e6)], ['transparent', 'Net assets', f0(nav)]] }
+    let h = rTiles([['NAV', amt(d.netAssets), 'NAV per token ' + usd(d.navPerToken) + ' · on-chain', navTip], ['Portfolio', f0(pv), cs.length + ' holdings · cost ' + fM(cost), pvTip], ['Look-through leverage', fX(ltLev(cs)), 'net debt / EBITDA, profitable companies'],
       ['Status', stDots(n), 'green · amber · red'], ['Latest quarter', esc(j.period), 'recorded ' + esc(clock(last.r.at, true)) + (j.example ? ' · example data' : '')]])
     // look-through debt across quarters
     const qn = P.ok.map((q) => q.p), ndQ = P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz((c.balanceSheet || {}).netDebt) || 0), 0)), eQ = P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz((c.pnl || {}).ebitda) || 0), 0))
@@ -1589,7 +1598,8 @@
     const sc = state.scan[state.selected], ev = sc ? sc.events : [], sum = (name, i) => ev.reduce((a, e) => (e.name === name ? a + e.args[i] : a), 0n)
     const deployed = sum('CapitalDeployed', 1), returned = sum('ProceedsReturned', 1), gain = d.investedValue + returned - deployed
     const cost = cs.reduce((a, x) => a + (nz(x.c.cost) || 0), 0), pv = j.portfolioValue || 0
-    let h = rTiles([['Portfolio value', f0(pv), esc(j.period) + ' · report'], ['Cost of current holdings', f0(cost), cs.length + ' holdings'], ['Multiple on cost', fX(cost ? pv / cost : null), 'unrealised ' + (pv - cost >= 0 ? '+' : '−') + fM(Math.abs(pv - cost))],
+    const pvT = { t: 'Portfolio value ' + j.period + ' (GP-reported)', r: cs.slice().sort((a, b) => (b.c.fairValue || 0) - (a.c.fairValue || 0)).map((x) => [C_E, x.c.name, f0(x.c.fairValue) + ' (cost ' + f0(x.c.cost) + ')']).concat([['transparent', 'Total', f0(pv)]]) }
+    let h = rTiles([['Portfolio value', f0(pv), esc(j.period) + ' · report', pvT], ['Cost of current holdings', f0(cost), cs.length + ' holdings'], ['Multiple on cost', fX(cost ? pv / cost : null), 'unrealised ' + (pv - cost >= 0 ? '+' : '−') + fM(Math.abs(pv - cost))],
       ['Value created since launch', (gain < 0n ? '−' + amt(-gain) : amt(gain)), 'on-chain: value + proceeds − deployed'], ['Proceeds returned', amt(returned), 'from exits, on-chain'], ['Capital deployed', amt(deployed), 'on-chain']])
     const cats = P.ok.map((q) => q.p)
     h += '<div class="rcols">' + rbar('Portfolio value and cost by quarter', cats, [{ n: 'Cost of holdings', c: '#777D72', v: P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz(c.cost) || 0), 0)) }, { n: 'Portfolio value', c: C_E, v: P.ok.map((q) => q.j.portfolioValue) }], { n: 'Multiple on cost', c: C_LN, v: P.ok.map((q) => { const c0 = q.j.companies.reduce((a, c) => a + (nz(c.cost) || 0), 0); return c0 ? q.j.portfolioValue / c0 : null }), f: (v) => v.toFixed(2) + '×' })
@@ -3896,6 +3906,24 @@
     renderReports(); if (t.dataset.rco !== undefined) { const el = $('rsub'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90) }
   })
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-rco]')) e.target.click() })
+  // Chart hover: a floating box with every value at the hovered quarter or year.
+  const ctip = document.createElement('div'); ctip.className = 'ctip'; ctip.hidden = true; document.body.appendChild(ctip)
+  let ctipOn = null
+  const ctipShow = (el, x, y) => {
+    let d; try { d = JSON.parse(el.getAttribute('data-ctip')) } catch (e) { return }
+    if (ctipOn !== el) {
+      if (ctipOn) ctipOn.classList.remove('on'); ctipOn = el; el.classList.add('on')
+      ctip.innerHTML = '<b>' + esc(d.t) + '</b>' + d.r.map((r) => '<div><i style="background:' + r[0] + '"></i><span>' + esc(r[1]) + '</span><em>' + esc(r[2]) + '</em></div>').join('')
+    }
+    ctip.hidden = false
+    const w = ctip.offsetWidth, h = ctip.offsetHeight
+    ctip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, x + 14)) + 'px'
+    ctip.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, y - h - 12 < 8 ? y + 16 : y - h - 12)) + 'px'
+  }
+  const ctipHide = () => { ctip.hidden = true; if (ctipOn) ctipOn.classList.remove('on'); ctipOn = null }
+  document.addEventListener('pointermove', (e) => { const el = e.target.closest && e.target.closest('[data-ctip]'); if (el) ctipShow(el, e.clientX, e.clientY); else if (ctipOn) ctipHide() })
+  document.addEventListener('pointerdown', (e) => { const el = e.target.closest && e.target.closest('[data-ctip]'); if (el) ctipShow(el, e.clientX, e.clientY); else if (ctipOn) ctipHide() })
+  window.addEventListener('scroll', () => { if (ctipOn) ctipHide() }, { passive: true })
   document.addEventListener('change', (e) => { if (e.target.id === 'deckper') { state.deckIx = Number(e.target.value); renderReports() } })
   document.addEventListener('input', (e) => {
     if (e.target.closest && e.target.closest('#rbuild') && !e.target.closest('#rbcsv')) { rbRefresh(true); return }
