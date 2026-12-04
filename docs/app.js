@@ -1234,8 +1234,8 @@
 
   // ---------- Reports ----------
   // Portfolio companies: the latest report file the GP recorded for this sub-fund, checked against its hash.
-  function renderCompanies(f, d, s) {
-    const head = '<div class="rsec"><div class="sechead"><h2>Portfolio companies</h2><small>off-chain, GP-reported, anchored on-chain</small></div>' + (CFG.reports ? repStatus() : '')
+  function renderCompanies(f, d, s, brief) {
+    const head = '<div class="rsec"><div class="sechead"><h2>' + (brief ? 'Latest report file' : 'Portfolio companies') + '</h2><small>off-chain, GP-reported, anchored on-chain</small></div>' + (CFG.reports ? repStatus() : '')
     if (!CFG.reports) return head + '<p class="note">No report registry on this network yet: the companies\' financials are not on-chain, and no report has been anchored. Deploy ReportRegistry and enter its address as <code>reports</code> in docs/config.js.</p></div>'
     const list = (state.reports || {})[f.fund] || []
     if (!list.length) return head + '<p class="note">The GP has not published a report for this fund yet (Funds › Manager › Publish a report).</p></div>'
@@ -1257,6 +1257,7 @@
     if (!data || !Array.isArray(data.companies)) return h + '<p class="note">The file is not a PERMA report (JSON with a list of companies); open it with the link above.</p></div>'
     const flags = [data.example ? '<span class="pill warn">example data</span>' : '', data.audited ? '<span class="pill">audited</span>' : '<span class="pill warn">unaudited</span>', '<span class="pill warn">GP-reported</span>'].join(' ')
     h += '<p class="note">' + flags + (data.asOf ? ' · as of ' + esc(data.asOf) : '') + (data.preparedBy ? ' · prepared by ' + esc(data.preparedBy) : '') + (data.note ? ' · ' + esc(data.note) : '') + '</p>'
+    if (brief) return h + (list.length > 1 ? '<p class="note">All records: ' + list.map((x) => esc(x.period) + ' (' + esc(clock(x.at, true)) + ', <a target="_blank" rel="noopener" href="' + esc(repUrl(x.uri)) + '">file</a>)').join(' · ') + '</p>' : '') + '</div>'
     const sumFv = data.companies.reduce((a, c) => a + Number(c.fairValue || 0), 0)
     if (Math.abs(sumFv - Number(data.portfolioValue || 0)) > 0.5) h += '<p class="dq">The companies\' fair values add up to ' + money(sumFv) + ', the report states a portfolio value of ' + money(data.portfolioValue) + '.</p>'
     if (BigInt(Math.round(Number(data.portfolioValue || 0))) * U6n !== r.reportedValue) h += '<p class="dq">The file states ' + money(data.portfolioValue) + ', the on-chain record ' + amt(r.reportedValue) + '.</p>'
@@ -1396,6 +1397,222 @@
     }).join('')
     return '<div class="rtab rbstatus"><table class="rt"><thead><tr><th class="l">Sub-fund</th><th class="l">Latest period</th><th class="l">Published</th><th class="l">File</th><th class="l">Reports</th><th class="l">Status (due: ' + esc(due) + ')</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
   }
+  // ---------- Portfolio, risk and returns views: built from every recorded report of the selected sub-fund ----------
+  // Company figures are GP-reported (off-chain, hash-anchored); NAV and cash are read live on-chain. Labels keep them apart.
+  const REGION = { DE: 'DACH', AT: 'DACH', CH: 'DACH', NL: 'Benelux', BE: 'Benelux', LU: 'Benelux', ES: 'Iberia', PT: 'Iberia', FR: 'France', IT: 'Italy', GB: 'UK', IE: 'UK and Ireland',
+    SE: 'Nordics', NO: 'Nordics', DK: 'Nordics', FI: 'Nordics', PL: 'CEE', CZ: 'CEE', NA: 'Southern Africa', ZA: 'Southern Africa', US: 'North America', CA: 'North America', IL: 'Middle East' }
+  const LIM = { single: 0.25, top3: 0.60, sector: 0.40, region: 0.70, amber: 0.20, refi: 0.25, lev: 4.5, cash: 0.05 }
+  const nz = (x) => (isNum(x) ? x : null)
+  const fM = (x) => (!isNum(x) ? '–' : (x < 0 ? '−' : '') + (Math.abs(x) >= 1e6 ? (Math.abs(x) / 1e6).toFixed(2) + 'm' : Math.abs(x) >= 1e4 ? Math.round(Math.abs(x) / 1e3) + 'k' : Math.round(Math.abs(x)).toLocaleString('en-US')))
+  const f0 = (x) => (!isNum(x) ? '–' : (x < 0 ? '−' : '') + Math.round(Math.abs(x)).toLocaleString('en-US'))
+  const fP = (x, dp) => (!isNum(x) ? '–' : (x * 100).toFixed(dp == null ? 1 : dp) + ' %')
+  const fX = (x) => (!isNum(x) ? '–' : x.toFixed(2) + '×')
+  const fD = (x) => (!isNum(x) ? '–' : (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1) + ' %')
+  const SP = { g: ['okp', 'green'], a: ['amb', 'amber'], r: ['red', 'red'] }
+  const stPill = (s, why) => '<span class="pill ' + SP[s][0] + '"' + (why ? ' title="' + esc(why) + '"' : '') + '>● ' + SP[s][1] + '</span>'
+  const stDots = (n) => '<span class="stdots"><b class="g">' + n.g + '</b>·<b class="a">' + n.a + '</b>·<b class="r">' + n.r + '</b></span>'
+  // All recorded reports of a fund, the latest record per period (a later record for the same period is a correction).
+  function pfData(f) {
+    const list = (state.reports || {})[f.fund] || [], byP = {}
+    list.forEach((r) => { byP[r.period] = r })
+    const qs = Object.keys(byP).sort().map((p) => { const r = byP[p], fl = repFile(r); return { p, r, fl, j: fl && fl.data && Array.isArray(fl.data.companies) ? fl.data : null } })
+    return { list, qs, ok: qs.filter((q) => q.j), loading: qs.some((q) => q.fl.state === 'loading'), corr: list.length - qs.length }
+  }
+  // What can be said about one company from its report entry; status follows covenant headroom, leverage or cash runway.
+  function coM(c) {
+    const pl = c.pnl || {}, bs = c.balanceSheet || {}, dt = c.debt || {}
+    const rev = nz(pl.revenue), e = nz(pl.ebitda), nd = nz(bs.netDebt), cash = nz(bs.cash)
+    const gross = isNum(dt.gross) ? dt.gross : nd != null && cash != null ? Math.max(0, nd + cash) : null
+    const lev = nd != null && e != null && e > 0 ? nd / e : null, cov = nz(dt.covenantNetDebtToEbitda)
+    const head = lev != null && cov ? 1 - lev / cov : null
+    const interest = isNum(dt.interest) ? dt.interest : gross != null && isNum(dt.rate) ? gross * dt.rate / 100 : null
+    const icov = interest > 0 && e != null ? e / interest : null
+    const runway = e != null && e < 0 && cash != null ? cash / (-e / 12) : null
+    let st = null, why = c.statusNote || ''
+    if (c.status) st = String(c.status).toLowerCase()[0] === 'r' ? 'r' : String(c.status).toLowerCase()[0] === 'a' ? 'a' : 'g'
+    else if (e != null && e <= 0) { st = runway == null ? 'a' : runway >= 18 ? 'g' : runway >= 12 ? 'a' : 'r'; why = runway != null ? 'Loss-making: cash runway ' + Math.round(runway) + ' months (green from 18, amber from 12)' : 'Loss-making, no cash figure' }
+    else if (head != null) { st = head >= 0.2 ? 'g' : head >= 0.1 ? 'a' : 'r'; why = 'Covenant headroom ' + fP(head) + ' (green from 20 %, amber from 10 %)' }
+    else if (lev != null) { st = lev <= 3.5 ? 'g' : lev <= 5 ? 'a' : 'r'; why = 'Net debt / EBITDA ' + fX(lev) + ' (green up to 3.5×, amber up to 5×)' }
+    else { st = 'g'; why = 'No debt reported' }
+    if (head != null && head < 0) { st = 'r'; why = 'Covenant breached: net debt / EBITDA ' + fX(lev) + ' above ' + fX(cov) + (c.statusNote ? '. GP: ' + c.statusNote : '') }
+    return { rev, e, nd, cash, gross, lev, cov, head, interest, icov, runway, st, why, margin: rev > 0 && e != null ? e / rev : null,
+      region: c.region || REGION[c.country] || c.country || '–', sector: c.sector || 'Other', mats: dt.maturities || null, lender: dt.lender, rate: nz(dt.rate) }
+  }
+  // Bar chart with an optional line on its own right-hand axis (SVG, no library).
+  function rbar(title, cats, bars, line, o) {
+    o = o || {}
+    const W = 640, H = o.h || 230, L = 52, R = line ? 48 : 12, T = 12, B = 26, iw = W - L - R, ih = H - T - B
+    const vals = bars.flatMap((s) => s.v).filter(isNum)
+    let mx = Math.max(0, ...vals), mn = Math.min(0, ...vals); if (mx === mn) mx = mn + 1; mx *= 1.08
+    const y = (v) => T + ih * (mx - v) / (mx - mn), fm = o.fmt || fM
+    let g = ''
+    for (let i = 0; i <= 4; i++) { const v = mn + (mx - mn) * i / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (L - 6) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end">' + fm(v) + '</text>' }
+    const n = Math.max(1, cats.length), gw = iw / n, bw = Math.min(40, (gw * 0.72) / Math.max(1, bars.length))
+    let b = ''
+    cats.forEach((c, i) => {
+      const x0 = L + gw * i + (gw - bw * bars.length) / 2
+      bars.forEach((s, k) => { const v = s.v[i]; if (!isNum(v)) return; const y1 = y(Math.max(0, v)), y2 = y(Math.min(0, v))
+        b += '<rect x="' + (x0 + k * bw).toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + (bw - 3).toFixed(1) + '" height="' + Math.max(1, y2 - y1).toFixed(1) + '" rx="2" fill="' + s.c + '"><title>' + esc(s.n + ' · ' + c + ': ' + fm(v)) + '</title></rect>' })
+      b += '<text class="lb" x="' + (L + gw * i + gw / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(c) + '</text>'
+    })
+    if (line) {
+      const lv = line.v.filter(isNum)
+      if (lv.length) {
+        const lmx = Math.max(...lv, 0) * 1.2 || 1, lmn = Math.min(0, ...lv), ly = (v) => T + ih * (lmx - v) / (lmx - lmn), lf = line.f || ((v) => v.toFixed(1))
+        const pts = line.v.map((v, i) => (isNum(v) ? [L + gw * i + gw / 2, ly(v), v] : null)).filter(Boolean)
+        if (pts.length > 1) b += '<polyline fill="none" stroke="' + line.c + '" stroke-width="2" points="' + pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ') + '"/>'
+        b += pts.map((p) => '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="4" fill="' + line.c + '"><title>' + esc(line.n + ': ' + lf(p[2])) + '</title></circle>').join('')
+        for (let i = 0; i <= 4; i++) { const v = lmn + (lmx - lmn) * i / 4; b += '<text class="lb" x="' + (W - R + 6) + '" y="' + (ly(v) + 4).toFixed(1) + '">' + lf(v) + '</text>' }
+      }
+    }
+    const leg = '<div class="rleg">' + bars.map((s) => '<span><i style="background:' + s.c + '"></i>' + esc(s.n) + '</span>').join('') + (line ? '<span><i class="ln" style="--c:' + line.c + '"></i>' + esc(line.n) + '</span>' : '') + '</div>'
+    return '<figure class="rchart"><figcaption>' + esc(title) + '</figcaption>' + leg + '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(title) + '">' + g + b + '</svg></figure>'
+  }
+  const C_ND = '#FF7A45', C_E = '#C5F442', C_LN = '#ECEEE8', C_V = '#9DBEFF'
+  const rTiles = (arr) => '<div class="rtiles">' + arr.map((t) => '<div><span class="k">' + t[0] + '</span><span class="v">' + t[1] + '</span><span class="s">' + (t[2] || '&nbsp;') + '</span></div>').join('') + '</div>'
+  const rSec = (title, small, body) => '<div class="rsec"><div class="sechead"><h2>' + title + '</h2>' + (small ? '<small>' + small + '</small>' : '') + '</div>' + body + '</div>'
+  const navF = (d) => Number(d.netAssets) / 1e6
+  function pfEmpty(f) {
+    if (!CFG.reports) return '<p class="note">No report registry on this network.</p>'
+    const P = pfData(f)
+    if (!P.list.length) return '<p class="note">No report has been recorded for this sub-fund yet. The GP builds one in Funds › Manager › Report builder and records it with Publish a report; this view is built from those reports.</p>'
+    if (!P.ok.length) return '<p class="note">' + (P.loading ? 'Loading the report files…' : 'The recorded report files could not be read as perma-report/1.') + '</p>'
+    return ''
+  }
+  // Holdings of the latest report with their metrics and the previous report's entry.
+  function pfHold(P) {
+    const last = P.ok[P.ok.length - 1], prev = P.ok.length > 1 ? P.ok[P.ok.length - 2] : null
+    return { last, prev, cs: last.j.companies.map((c) => ({ c, m: coM(c), p: prev ? prev.j.companies.find((x) => x.name === c.name) || null : null })) }
+  }
+  const ltLev = (cs) => { const ops = cs.filter((x) => x.m.e > 0 && x.m.nd != null); const e = ops.reduce((a, x) => a + x.m.e, 0); return e > 0 ? ops.reduce((a, x) => a + x.m.nd, 0) / e : null }
+
+  function pfView(f, d) {
+    const empty = pfEmpty(f); if (empty) return empty
+    const P = pfData(f)
+    if (state.rco) return coView(f, d, P, state.rco)
+    const { last, prev, cs } = pfHold(P), j = last.j, nav = navF(d)
+    const pv = j.portfolioValue || 0, cost = cs.reduce((a, x) => a + (nz(x.c.cost) || 0), 0), n = { g: 0, a: 0, r: 0 }
+    cs.forEach((x) => { n[x.m.st]++ })
+    let h = rTiles([['NAV', amt(d.netAssets), 'NAV per token ' + usd(d.navPerToken) + ' · on-chain'], ['Portfolio', f0(pv), cs.length + ' holdings · cost ' + fM(cost)], ['Look-through leverage', fX(ltLev(cs)), 'net debt / EBITDA, profitable companies'],
+      ['Status', stDots(n), 'green · amber · red'], ['Latest quarter', esc(j.period), 'recorded ' + esc(clock(last.r.at, true)) + (j.example ? ' · example data' : '')]])
+    // look-through debt across quarters
+    const qn = P.ok.map((q) => q.p), ndQ = P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz((c.balanceSheet || {}).netDebt) || 0), 0)), eQ = P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz((c.pnl || {}).ebitda) || 0), 0))
+    const levQ = P.ok.map((q) => ltLev(q.j.companies.map((c) => ({ m: coM(c) }))))
+    h += '<div class="rcols">' + rSec('Look-through debt', 'all companies at 100 %, each quarter', rbar('Net debt and EBITDA (LTM) of the portfolio companies', qn, [{ n: 'Net debt', c: C_ND, v: ndQ }, { n: 'EBITDA LTM', c: C_E, v: eQ }], { n: 'Net debt / EBITDA (profitable)', c: C_LN, v: levQ, f: (v) => v.toFixed(1) + '×' }))
+    // maturity wall
+    const Y = new Date(state.chainTime * 1000).getUTCFullYear(), yrs = [], mat = {}
+    cs.forEach((x) => { if (x.m.mats) Object.entries(x.m.mats).forEach(([y, v]) => { if (!isNum(v)) return; const k = +y > Y + 5 ? (Y + 6) + '+' : String(y); mat[k] = mat[k] || {}; mat[k][x.c.name] = (mat[k][x.c.name] || 0) + v; if (!yrs.includes(k)) yrs.push(k) }) })
+    yrs.sort()
+    if (yrs.length) h += rSec('Maturity wall', 'debt repayments of all companies by year, mUSDC', rbar('Repayments due by year (all companies, 100 %)', yrs, [{ n: 'Repayments', c: C_ND, v: yrs.map((y) => Object.values(mat[y]).reduce((a, v) => a + v, 0)) }]))
+    else h += rSec('Maturity wall', '', '<p class="note">The report gives no debt maturities (field <code>debt.maturities</code> per company).</p>')
+    h += '</div>'
+    if (yrs.length) h += '<div class="rtab"><table class="rt"><thead><tr><th class="l">Company</th>' + yrs.map((y) => '<th>' + y + '</th>').join('') + '<th>Total</th></tr></thead><tbody>' +
+      cs.filter((x) => x.m.mats).map((x) => '<tr><td class="l"><b>' + esc(x.c.name) + '</b>' + (x.m.lender ? '<small> · ' + esc(x.m.lender) + (x.m.rate != null ? ', ' + x.m.rate + ' %' : '') + '</small>' : '') + '</td>' + yrs.map((y) => '<td>' + (mat[y][x.c.name] ? fM(mat[y][x.c.name]) : '–') + '</td>').join('') + '<td>' + fM(Object.values(x.m.mats).reduce((a, v) => a + (nz(v) || 0), 0)) + '</td></tr>').join('') +
+      '<tr class="tot"><td class="l">All companies</td>' + yrs.map((y) => '<td>' + fM(Object.values(mat[y]).reduce((a, v) => a + v, 0)) + '</td>').join('') + '<td>' + fM(yrs.reduce((a, y) => a + Object.values(mat[y]).reduce((b, v) => b + v, 0), 0)) + '</td></tr></tbody></table></div>'
+    // by sector / region
+    const grp = state.rgrp === 'region' ? 'region' : 'sector', G = {}
+    cs.forEach((x) => { const k = x.m[grp]; G[k] = G[k] || { v: 0, n: 0, nd: 0, e: 0, s: { g: 0, a: 0, r: 0 } }; const o = G[k]; o.v += nz(x.c.fairValue) || 0; o.n++; o.s[x.m.st]++; if (x.m.e > 0 && x.m.nd != null) { o.nd += x.m.nd; o.e += x.m.e } })
+    const gs = Object.entries(G).sort((a, b) => b[1].v - a[1].v), gmax = Math.max(...gs.map((x) => x[1].v), 1)
+    h += '<div class="rsec"><div class="sechead"><h2>Portfolio by ' + grp + '</h2><div class="seg rgrp"><button data-rgrp="sector" aria-pressed="' + (grp === 'sector') + '">Sector</button><button data-rgrp="region" aria-pressed="' + (grp === 'region') + '">Region</button></div></div><div class="gcards">' +
+      gs.map(([k, o]) => '<div class="gcard"><b>' + esc(k) + '</b><span class="num">' + fM(o.v) + ' <small>' + fP(o.v / nav) + ' of NAV</small></span><small>' + o.n + ' holding' + (o.n === 1 ? '' : 's') + (o.e > 0 ? ' · leverage ' + fX(o.nd / o.e) : '') + '</small><span class="gbar"><i style="width:' + (o.v / gmax * 100).toFixed(1) + '%"></i></span>' + stDots(o.s) + '</div>').join('') + '</div></div>'
+    // all holdings
+    const yo = (a, b) => (isNum(a) && isNum(b) && b !== 0 ? fD(a / Math.abs(b) - (b < 0 ? -1 : 1)) : '–')
+    h += rSec('All holdings', 'select one for its report · change against ' + (prev ? esc(prev.p) : 'the previous report'), '<div class="rtab"><table class="rt"><thead><tr><th class="l">Holding</th><th class="l">Sector · region</th><th class="l">Status</th><th>Value</th><th>% NAV</th><th>Revenue</th><th>vs prior</th><th>EBITDA margin</th><th>Net debt / EBITDA</th><th>Covenant</th><th>Headroom</th><th>Interest cover</th><th>Runway</th></tr></thead><tbody>' +
+      cs.slice().sort((a, b) => (b.c.fairValue || 0) - (a.c.fairValue || 0)).map((x) => '<tr class="click" tabindex="0" data-rco="' + esc(x.c.name) + '"><td class="l"><b>' + esc(x.c.name) + '</b><br><small>' + (x.c.ownershipPct != null ? x.c.ownershipPct + ' % stake' : '') + (x.c.acquired ? ' · since ' + esc(x.c.acquired) : '') + '</small></td><td class="l">' + esc(x.m.sector) + '<br><small>' + esc(x.m.region) + (x.c.country ? ' · ' + esc(x.c.country) : '') + '</small></td><td class="l">' + stPill(x.m.st, x.m.why) + '</td><td>' + fM(x.c.fairValue) + '</td><td>' + fP((x.c.fairValue || 0) / nav) + '</td><td>' + fM(x.m.rev) + '</td><td>' + (x.p ? yo(x.m.rev, ((x.p.pnl || {}).revenue)) : '<small>new</small>') + '</td><td>' + fP(x.m.margin) + '</td><td>' + (x.m.lev != null ? fX(x.m.lev) : x.m.nd != null && x.m.nd <= 0 ? '<small>net cash</small>' : '–') + '</td><td>' + fX(x.m.cov) + '</td><td>' + fP(x.m.head) + '</td><td>' + fX(x.m.icov) + '</td><td>' + (x.m.runway != null ? Math.round(x.m.runway) + ' mo' : '–') + '</td></tr>').join('') + '</tbody></table></div>' +
+      '<p class="note">Company figures are GP-reported in the recorded report file (hash-anchored, not checked on-chain); % of NAV uses the live on-chain NAV. Status: covenant headroom (green from 20 %), otherwise net debt / EBITDA (green up to 3.5×), for loss-making companies the cash runway (green from 18 months); the GP can set it in the file with a note.</p>')
+    return h
+  }
+
+  function coView(f, d, P, name) {
+    const qs = P.ok.filter((q) => q.j.companies.some((c) => c.name === name))
+    const back = '<div class="deckbar"><button class="btn ghost sm" data-rco="">← All holdings</button></div>'
+    if (!qs.length) return back + '<p class="note">' + esc(name) + ' is not in any recorded report.</p>'
+    const L = qs[qs.length - 1], c = L.j.companies.find((x) => x.name === name), m = coM(c), P0 = qs.length > 1 ? qs[qs.length - 2].j.companies.find((x) => x.name === name) : null
+    const all = qs.map((q) => { const cc = q.j.companies.find((x) => x.name === name); return { q, c: cc, m: coM(cc) } })
+    const nav = navF(d), moic = nz(c.cost) ? c.fairValue / c.cost : null, inLast = P.ok[P.ok.length - 1] === L
+    let h = back + '<div class="op"><div class="op-h"><div><span class="op-k">' + esc(f.symbol) + ' · ' + esc(m.sector) + ' · ' + esc(m.region) + (c.country ? ' · ' + esc(c.country) : '') + '</span><h2>' + esc(name) + '</h2><p>' +
+      (c.ownershipPct != null ? c.ownershipPct + ' % stake' : 'stake not stated') + (c.acquired ? ' · acquired ' + esc(c.acquired) : '') + ' · ' + stPill(m.st, m.why) + ' <small class="fa">' + esc(m.why) + '</small>' + (inLast ? '' : ' · <span class="pill warn">no longer in the latest report</span>') + '</p></div>' +
+      '<div class="op-v"><span>Fair value ' + esc(L.p) + '</span><b>' + f0(c.fairValue) + '</b><small>' + fP(c.fairValue / nav) + ' of NAV · cost ' + f0(c.cost) + '</small></div></div>'
+    h += rTiles([['Multiple on cost', fX(moic), P0 ? 'fair value ' + fD(c.fairValue / P0.fairValue - 1) + ' vs ' + esc(qs[qs.length - 2].p) : 'first report'], ['Revenue LTM', fM(m.rev), P0 && isNum((P0.pnl || {}).revenue) && m.rev != null ? fD(m.rev / P0.pnl.revenue - 1) + ' vs prior' : ''], ['EBITDA margin', fP(m.margin), 'EBITDA ' + fM(m.e)],
+      ['Net debt / EBITDA', m.lev != null ? fX(m.lev) : m.nd != null && m.nd <= 0 ? 'net cash' : '–', m.cov ? 'covenant ' + fX(m.cov) + ' · headroom ' + fP(m.head) : 'no covenant reported'], ['Interest cover', fX(m.icov), m.rate != null ? 'rate ' + m.rate + ' %' : ''], ['Cash runway', m.runway != null ? Math.round(m.runway) + ' months' : '–', m.runway != null ? 'cash / monthly burn' : 'profitable or no cash figure']])
+    const cats = all.map((x) => x.q.p)
+    h += '<div class="rcols">' + rbar('Revenue and EBITDA (LTM)', cats, [{ n: 'Revenue', c: C_V, v: all.map((x) => x.m.rev) }, { n: 'EBITDA', c: C_E, v: all.map((x) => x.m.e) }], { n: 'EBITDA margin', c: C_LN, v: all.map((x) => (x.m.margin != null ? x.m.margin * 100 : null)), f: (v) => v.toFixed(0) + '%' }) +
+      rbar('Fair value and cost', cats, [{ n: 'Cost', c: '#777D72', v: all.map((x) => nz(x.c.cost)) }, { n: 'Fair value', c: C_E, v: all.map((x) => nz(x.c.fairValue)) }], { n: 'Net debt / EBITDA', c: C_ND, v: all.map((x) => x.m.lev), f: (v) => v.toFixed(1) + '×' }) + '</div>'
+    const row = (k, fn, cls) => '<tr class="' + (cls || '') + '"><td>' + k + '</td>' + all.map((x) => '<td class="num">' + fn(x) + '</td>').join('') + '</tr>'
+    const kpiKeys = [...new Set(all.flatMap((x) => Object.keys(x.c.kpis || {})))].filter((k) => !['ebitdaMarginPct', 'netDebtToEbitda'].includes(k))
+    const lab = (k) => k.replace(/([A-Z])/g, ' $1').replace(/Pct$/, ' %').replace(/^./, (s) => s.toUpperCase())
+    h += rSec('Financials by quarter', 'GP-reported, mUSDC', '<div class="rtab"><table class="fin"><thead><tr><th></th>' + cats.map((p) => '<th>' + esc(p) + '</th>').join('') + '</tr></thead><tbody>' +
+      '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Profit and loss (LTM)</td></tr>' + row('Revenue', (x) => f0(x.m.rev)) + row('EBITDA', (x) => f0(x.m.e), 's') + row('EBITDA margin', (x) => fP(x.m.margin), 'm') + row('EBIT', (x) => f0(nz((x.c.pnl || {}).ebit))) + row('Net income', (x) => f0(nz((x.c.pnl || {}).netIncome))) +
+      '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Balance sheet</td></tr>' + row('Total assets', (x) => f0(nz((x.c.balanceSheet || {}).totalAssets))) + row('Cash', (x) => f0(x.m.cash)) + row('Net debt', (x) => f0(x.m.nd), 's') + row('Equity', (x) => f0(nz((x.c.balanceSheet || {}).equity))) + row('Net debt / EBITDA', (x) => fX(x.m.lev), 'm') +
+      '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Valuation</td></tr>' + row('Cost', (x) => f0(nz(x.c.cost))) + row('Fair value', (x) => f0(nz(x.c.fairValue)), 't') + row('Multiple on cost', (x) => fX(nz(x.c.cost) ? x.c.fairValue / x.c.cost : null), 'm') + row('Status', (x) => stPill(x.m.st, x.m.why)) +
+      (kpiKeys.length ? '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Operating figures</td></tr>' + kpiKeys.map((k) => row(esc(lab(k)), (x) => { const v = (x.c.kpis || {})[k]; return isNum(v) ? v.toLocaleString('en-US') : v == null ? '–' : esc(String(v)) })).join('') : '') + '</tbody></table></div>')
+    h += '<div class="op-g"><section><h3>Valuation</h3><p>' + esc(c.valuationMethod || 'not stated') + '</p><h3>Source of the figures</h3><p>' + esc(c.source || 'not stated') + '</p></section><section><h3>Debt</h3>' +
+      (c.debt ? '<dl class="op-dl"><div><dt>Lender</dt><dd>' + esc(m.lender || '–') + '</dd></div><div><dt>Gross debt</dt><dd>' + f0(m.gross) + '</dd></div><div><dt>Interest rate</dt><dd>' + (m.rate != null ? m.rate + ' %' : '–') + '</dd></div><div><dt>Covenant</dt><dd>' + (m.cov ? 'net debt / EBITDA ≤ ' + fX(m.cov) : '–') + '</dd></div><div><dt>Repayments</dt><dd>' + (m.mats ? Object.entries(m.mats).map(([y, v]) => esc(y) + ': ' + fM(v)).join(' · ') : '–') + '</dd></div></dl>'
+        : '<p class="fa">' + (m.nd != null && m.nd <= 0 ? 'No debt: net cash of ' + f0(-m.nd) + '.' : 'The report gives no debt details for this company.') + '</p>') + '</section></div>'
+    h += '<p class="op-f">From the recorded report' + (qs.length > 1 ? 's ' + cats.join(', ') : ' ' + esc(L.p)) + ' (file ' + esc(L.r.uri) + ', hash ' + esc(L.r.hash.slice(0, 10)) + '…' + (L.fl.state === 'ok' ? ', verified' : ', NOT verified') + '). Margins, leverage, cover, runway and status are computed here from the figures in the file.' + (L.j.example ? ' Example data.' : '') + '</p></div>'
+    return h
+  }
+
+  function riskView(f, d) {
+    const empty = pfEmpty(f); if (empty) return empty
+    const P = pfData(f), { last, cs } = pfHold(P), nav = navF(d), pv = cs.reduce((a, x) => a + (x.c.fairValue || 0), 0) || 1
+    const w = cs.map((x) => (x.c.fairValue || 0) / pv).sort((a, b) => b - a), hhi = w.reduce((a, x) => a + x * x, 0)
+    const by = (fn) => { const o = {}; cs.forEach((x) => { const k = fn(x); o[k] = (o[k] || 0) + (x.c.fairValue || 0) }); return Object.entries(o).sort((a, b) => b[1] - a[1]) }
+    const sect = by((x) => x.m.sector), reg = by((x) => x.m.region), stat = by((x) => SP[x.m.st][1]), holdV = cs.map((x) => [x.c.name, x.c.fairValue || 0]).sort((a, b) => b[1] - a[1])
+    const Y = new Date(state.chainTime * 1000).getUTCFullYear()
+    const gross = cs.reduce((a, x) => a + (x.m.gross || 0), 0), due = cs.reduce((a, x) => a + (x.m.mats ? Object.entries(x.m.mats).filter(([y]) => +y <= Y + 2).reduce((b, [, v]) => b + (nz(v) || 0), 0) : 0), 0)
+    const amber = cs.filter((x) => x.m.st !== 'g').reduce((a, x) => a + (x.c.fairValue || 0), 0), lev = ltLev(cs), cashR = Number(d.vaultCash) / 1e6 / nav
+    const rules = [['Largest holding', (w[0] || 0) * pv / nav, LIM.single, holdV[0] ? holdV[0][0] : ''], ['Top 3 holdings', (w.slice(0, 3).reduce((a, x) => a + x, 0)) * pv / nav, LIM.top3, 'of NAV'],
+      ['Largest sector', sect[0] ? sect[0][1] / nav : 0, LIM.sector, sect[0] ? sect[0][0] : ''], ['Largest region', reg[0] ? reg[0][1] / nav : 0, LIM.region, reg[0] ? reg[0][0] : ''],
+      ['Holdings on amber or red', amber / nav, LIM.amber, 'of NAV'], ['Debt due within two years', gross ? due / gross : 0, LIM.refi, 'of look-through gross debt, by ' + (Y + 2)],
+      ['Look-through leverage', lev, LIM.lev, 'net debt / EBITDA, profitable companies', 'x'], ['Cash in the vault', cashR, LIM.cash, 'minimum, of NAV · on-chain', 'min']]
+    const light = (r) => (r[4] === 'min' ? (r[1] >= r[2] ? 'g' : r[1] >= r[2] * 0.75 ? 'a' : 'r') : r[1] == null ? 'g' : r[1] <= r[2] * 0.85 ? 'g' : r[1] <= r[2] ? 'a' : 'r')
+    const fr = (r, v) => (r[4] === 'x' ? fX(v) : fP(v))
+    const nOk = rules.filter((r) => light(r) === 'g').length, nBad = rules.filter((r) => light(r) === 'r').length
+    let h = rTiles([['Holdings', String(cs.length), 'effective number ' + (hhi ? (1 / hhi).toFixed(1) : '–')], ['Concentration (HHI)', Math.round(hhi * 1e4).toLocaleString('en-US'), hhi < 0.15 ? 'diversified' : hhi < 0.25 ? 'moderate' : 'concentrated'],
+      ['Limits within range', nOk + ' of ' + rules.length, nBad + ' above the limit'], ['Look-through leverage', fX(lev), 'profitable companies'], ['Debt due within 2 years', fM(due), gross ? fP(due / gross) + ' of gross debt' : 'no debt reported']])
+    h += rSec('Investment limits', 'green below 85 % of the limit, amber up to the limit, red above', '<div class="rtab"><table class="rt"><thead><tr><th class="l">Rule</th><th>Value</th><th>Limit</th><th class="l">Detail</th><th class="l">Status</th></tr></thead><tbody>' +
+      rules.map((r) => '<tr><td class="l">' + esc(r[0]) + '</td><td>' + fr(r, r[1]) + '</td><td>' + (r[4] === 'min' ? '≥ ' : '≤ ') + fr(r, r[2]) + '</td><td class="l">' + esc(r[3]) + '</td><td class="l">' + stPill(light(r)) + '</td></tr>').join('') + '</tbody></table></div>' +
+      '<p class="note">Monitoring limits, computed each time from the latest report (' + esc(last.p) + ') and the live NAV. The contract itself enforces at most 25 % of net assets per deployment and 20 % per revaluation period; these limits are guidance for the GP and holders.</p>')
+    const bars = (title, arr, lim) => '<div class="rconc"><h3>' + esc(title) + '</h3>' + arr.map(([k, v]) => '<div><span>' + esc(k) + '</span><span class="gbar"><i style="width:' + Math.min(100, v / nav * 100 / (lim ? lim * 1.25 : 1)).toFixed(1) + '%;' + (lim && v / nav > lim ? 'background:var(--bad)' : '') + '"></i>' + (lim ? '<b style="left:' + (100 / 1.25).toFixed(1) + '%"></b>' : '') + '</span><span class="num">' + fP(v / nav) + '</span></div>').join('') + '</div>'
+    h += rSec('Where the money is', 'in % of NAV · the line marks the limit', '<div class="rconcs">' + bars('By holding', holdV, LIM.single) + bars('By sector', sect, LIM.sector) + bars('By region', reg, LIM.region) + bars('By status', stat) + '</div>')
+    h += rSec('Risk by holding', esc(last.p), '<div class="rtab"><table class="rt"><thead><tr><th class="l">Holding</th><th>% NAV</th><th class="l">Status</th><th>Net debt / EBITDA</th><th>Covenant headroom</th><th>Interest cover</th><th>Runway</th><th>Gross debt</th><th>Due by ' + (Y + 2) + '</th></tr></thead><tbody>' +
+      cs.map((x) => '<tr class="click" tabindex="0" data-rco="' + esc(x.c.name) + '"><td class="l"><b>' + esc(x.c.name) + '</b></td><td>' + fP((x.c.fairValue || 0) / nav) + '</td><td class="l">' + stPill(x.m.st, x.m.why) + '</td><td>' + fX(x.m.lev) + '</td><td>' + fP(x.m.head) + '</td><td>' + fX(x.m.icov) + '</td><td>' + (x.m.runway != null ? Math.round(x.m.runway) + ' mo' : '–') + '</td><td>' + fM(x.m.gross) + '</td><td>' + fM(x.m.mats ? Object.entries(x.m.mats).filter(([y]) => +y <= Y + 2).reduce((b, [, v]) => b + (nz(v) || 0), 0) : null) + '</td></tr>').join('') + '</tbody></table></div>')
+    const risks = (last.j.fundLevel || {}).risks
+    if (Array.isArray(risks) && risks.length) h += rSec('Risks named by the GP', esc(last.p), '<ul class="rnotes">' + risks.map((x) => '<li><span class="q">' + esc(last.p) + '</span><span>' + esc(x) + '</span></li>').join('') + '</ul>')
+    return h
+  }
+
+  function retView(f, d) {
+    const empty = pfEmpty(f); if (empty) return empty
+    const P = pfData(f), { last, cs } = pfHold(P), j = last.j
+    const sc = state.scan[state.selected], ev = sc ? sc.events : [], sum = (name, i) => ev.reduce((a, e) => (e.name === name ? a + e.args[i] : a), 0n)
+    const deployed = sum('CapitalDeployed', 1), returned = sum('ProceedsReturned', 1), gain = d.investedValue + returned - deployed
+    const cost = cs.reduce((a, x) => a + (nz(x.c.cost) || 0), 0), pv = j.portfolioValue || 0
+    let h = rTiles([['Portfolio value', f0(pv), esc(j.period) + ' · report'], ['Cost of current holdings', f0(cost), cs.length + ' holdings'], ['Multiple on cost', fX(cost ? pv / cost : null), 'unrealised ' + (pv - cost >= 0 ? '+' : '−') + fM(Math.abs(pv - cost))],
+      ['Value created since launch', (gain < 0n ? '−' + amt(-gain) : amt(gain)), 'on-chain: value + proceeds − deployed'], ['Proceeds returned', amt(returned), 'from exits, on-chain'], ['Capital deployed', amt(deployed), 'on-chain']])
+    const cats = P.ok.map((q) => q.p)
+    h += '<div class="rcols">' + rbar('Portfolio value and cost by quarter', cats, [{ n: 'Cost of holdings', c: '#777D72', v: P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz(c.cost) || 0), 0)) }, { n: 'Portfolio value', c: C_E, v: P.ok.map((q) => q.j.portfolioValue) }], { n: 'Multiple on cost', c: C_LN, v: P.ok.map((q) => { const c0 = q.j.companies.reduce((a, c) => a + (nz(c.cost) || 0), 0); return c0 ? q.j.portfolioValue / c0 : null }), f: (v) => v.toFixed(2) + '×' })
+    // value bridge between the last two reports
+    if (P.ok.length > 1) {
+      const a = P.ok[P.ok.length - 2].j, pm = {}; a.companies.forEach((c) => { pm[c.name] = c })
+      const added = j.companies.filter((c) => !pm[c.name]), kept = j.companies.filter((c) => pm[c.name]), gone = a.companies.filter((c) => !j.companies.some((x) => x.name === c.name))
+      const rv = kept.reduce((s, c) => s + c.fairValue - pm[c.name].fairValue, 0), nw = added.reduce((s, c) => s + c.fairValue, 0), ex = gone.reduce((s, c) => s + (c.fairValue || 0), 0)
+      const li = (k, v, cls) => '<div><span>' + k + '</span><span class="num ' + (cls || '') + '">' + v + '</span></div>'
+      h += rSec('Value bridge', esc(a.period) + ' → ' + esc(j.period), '<div class="rbridge">' + li('Portfolio value ' + esc(a.period), f0(a.portfolioValue)) + li('New investments' + (added.length ? ' <small>' + esc(added.map((c) => c.name).join(', ')) + '</small>' : ''), '+' + f0(nw), 'up') +
+        kept.map((c) => li('Revaluation ' + esc(c.name), (c.fairValue - pm[c.name].fairValue >= 0 ? '+' : '−') + f0(Math.abs(c.fairValue - pm[c.name].fairValue)), c.fairValue >= pm[c.name].fairValue ? 'up' : 'dn')).join('') +
+        li('Exits and write-offs' + (gone.length ? ' <small>' + esc(gone.map((c) => c.name).join(', ')) + ', prior value</small>' : ''), (ex ? '−' : '') + f0(ex), 'dn') + li('Portfolio value ' + esc(j.period), f0(j.portfolioValue)) + '</div>' +
+        '<p class="note">Revaluations total ' + (rv >= 0 ? '+' : '−') + f0(Math.abs(rv)) + '. Exit proceeds are booked on-chain when returned to the vault (see Overview › Investments and valuations).</p>')
+    } else h += rSec('Value bridge', '', '<p class="note">One report so far: the bridge appears with the second quarter.</p>')
+    h += '</div>'
+    const mon = (s) => { const m = /^(\d{4})-(\d{2})/.exec(s || ''); if (!m) return null; const t = new Date(state.chainTime * 1000); return (t.getUTCFullYear() - +m[1]) * 12 + t.getUTCMonth() + 1 - +m[2] }
+    h += rSec('Returns by holding', esc(j.period), '<div class="rtab"><table class="rt"><thead><tr><th class="l">Holding</th><th>Since</th><th>Months held</th><th>Cost</th><th>Fair value</th><th>Gain</th><th>Multiple on cost</th><th>vs prior quarter</th><th class="l">Valuation</th></tr></thead><tbody>' +
+      cs.slice().sort((a, b) => (b.c.fairValue || 0) - (a.c.fairValue || 0)).map((x) => '<tr class="click" tabindex="0" data-rco="' + esc(x.c.name) + '"><td class="l"><b>' + esc(x.c.name) + '</b></td><td>' + esc(x.c.acquired || '–') + '</td><td>' + (mon(x.c.acquired) != null ? mon(x.c.acquired) : '–') + '</td><td>' + f0(x.c.cost) + '</td><td>' + f0(x.c.fairValue) + '</td><td class="' + ((x.c.fairValue || 0) >= (x.c.cost || 0) ? 'up' : 'dn') + '">' + ((x.c.fairValue || 0) - (x.c.cost || 0) >= 0 ? '+' : '−') + f0(Math.abs((x.c.fairValue || 0) - (x.c.cost || 0))) + '</td><td>' + fX(nz(x.c.cost) ? x.c.fairValue / x.c.cost : null) + '</td><td>' + (x.p ? fD(x.c.fairValue / x.p.fairValue - 1) : '<small>new</small>') + '</td><td class="l wrap"><small>' + esc(x.c.valuationMethod || '–') + '</small></td></tr>').join('') + '</tbody></table></div>')
+    const pl = (j.fundLevel || {}).pipeline
+    if (Array.isArray(pl) && pl.length) h += rSec('Pipeline and deal ideas', 'from the GP, not committed', '<ul class="rnotes">' + pl.map((x) => '<li><span class="q">idea</span><span>' + esc(x) + '</span></li>').join('') + '</ul>')
+    return h
+  }
+
   function renderReports() {
     if (state.deck) { PUT('reports').h = deckHtml(); return }
     const d = state.detail, f = cur(), sc = state.scan[state.selected], s = esc(d.symbol), m = state.me
@@ -1424,6 +1641,10 @@
       tile('Vault cash', amt(d.vaultCash), 'mUSDC, on-chain') + tile('Value created', sg(gain), 'reported value + proceeds − cost') +
       tile('Buybacks', amt(bbSpent), amt(bbBurned) + ' ' + s + ' burned') + tile('Fee tokens minted', amt(feeTok), d.feeTranchesMinted + ' of 10 tranches') + '</div>'
 
+    const sub = ['overview', 'portfolio', 'risk', 'returns'].includes(state.rsub) ? state.rsub : 'overview'
+    if (state.rco && state.rcoFund !== f.fund) state.rco = null
+    h += '<div class="seg rsecs" id="rsub">' + [['overview', 'Overview'], ['portfolio', 'Portfolio companies'], ['risk', 'Risk and concentration'], ['returns', 'Returns']].map(([k, l]) => '<button data-rsub="' + k + '" aria-pressed="' + (sub === k) + '">' + l + '</button>').join('') + '</div>'
+    if (sub !== 'overview') { h += sub === 'portfolio' ? pfView(f, d) + (state.rco ? '' : renderCompanies(f, d, s, true)) : sub === 'risk' ? riskView(f, d) : retView(f, d); PUT('reports').h = h; return }
     const fr = (k, v, cls, note) => '<tr class="' + (cls || '') + '"><td>' + k + (note ? ' <small>' + note + '</small>' : '') + '</td><td class="num">' + v + '</td></tr>'
     h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Statement of net assets</h2><small>mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
       '<tr class="hd"><td colspan="2">Assets</td></tr>' +
@@ -1456,7 +1677,7 @@
       fr('Other providers', amt((d.positions || []).filter((x) => !x.isFund).reduce((a, x) => a + x.usdc, 0n)) + ' mUSDC', '', (d.positions || []).filter((x) => !x.isFund).length + ' position(s) through FundPool') +
       fr('New tokens sold in the pool', amt(followOn), 't', 'mUSDC raised by issuance ranges') + '</tbody></table></div></div></div>'
 
-    h += renderCompanies(f, d, s)
+    if (CFG.reports) h += rSec('Portfolio companies', 'off-chain, GP-reported, anchored on-chain', repStatus() + '<p class="note">Holdings, company reports, risk and returns are in the tabs above.</p>')
 
     const deals = ev.filter((e) => e.name === 'CapitalDeployed' || e.name === 'ProceedsReturned' || e.name === 'InvestmentsMarked')
     h += '<div class="rsec"><div class="sechead"><h2>Investments and valuations</h2><small>what the contract records</small></div>' +
@@ -3668,6 +3889,13 @@
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#rbuild [data-rb]'); if (b) { e.preventDefault(); rbClick(b) } })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-deck]'); if (!b) return
     const k = b.dataset.deck; if (k === 'print') { printDeck(); return } state.deck = k === 'open'; if (state.deck) state.deckIx = undefined; renderReports(); window.scrollTo(0, 0) })
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-rsub],[data-rgrp],[data-rco]'); if (!t) return
+    if (t.dataset.rsub) { state.rsub = t.dataset.rsub; state.rco = null } else if (t.dataset.rgrp) state.rgrp = t.dataset.rgrp
+    else { state.rco = t.dataset.rco || null; state.rcoFund = cur() ? cur().fund : null; if (state.rco) state.rsub = 'portfolio' }
+    renderReports(); if (t.dataset.rco !== undefined) { const el = $('rsub'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90) }
+  })
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-rco]')) e.target.click() })
   document.addEventListener('change', (e) => { if (e.target.id === 'deckper') { state.deckIx = Number(e.target.value); renderReports() } })
   document.addEventListener('input', (e) => {
     if (e.target.closest && e.target.closest('#rbuild') && !e.target.closest('#rbcsv')) { rbRefresh(true); return }
