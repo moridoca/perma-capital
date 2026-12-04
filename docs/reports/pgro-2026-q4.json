@@ -8,11 +8,12 @@
   "currency": "mUSDC",
   "preparedBy": "GP",
   "audited": false,
-  "portfolioValue": 394400,
+  "portfolioValue": 614400,
   "companies": [
     {
       "name": "Lumen Ledger",
-      "sector": "Hospitality back-office SaaS",
+      "sector": "Software",
+      "subsector": "Hospitality back-office SaaS",
       "country": "DE",
       "acquired": "2026-07",
       "ownershipPct": 3,
@@ -42,7 +43,8 @@
     },
     {
       "name": "VoltaGrid Storage",
-      "sector": "Commercial battery storage",
+      "sector": "Climate tech",
+      "subsector": "Commercial battery storage",
       "country": "NL",
       "acquired": "2026-09",
       "ownershipPct": 8,
@@ -85,7 +87,8 @@
     },
     {
       "name": "Kelpwise Bio",
-      "sector": "Seaweed-based packaging",
+      "sector": "Climate tech",
+      "subsector": "Seaweed-based packaging",
       "country": "ES",
       "acquired": "2026-11",
       "ownershipPct": 10,
@@ -112,14 +115,75 @@
         "ebitdaMarginPct": -144.4
       },
       "statusNote": "Loss-making seed company; funded for about 21 months"
+    },
+    {
+      "name": "ChargeFleet",
+      "sector": "Software",
+      "subsector": "Fleet charging software",
+      "country": "DE",
+      "acquired": "2026-12",
+      "ownershipPct": 6,
+      "cost": 130000,
+      "fairValue": 130000,
+      "valuationMethod": "Price of the Series A round, December 2026 (post-money 2.17m)",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 420000,
+        "ebitda": -210000,
+        "ebit": -230000,
+        "netIncome": -235000
+      },
+      "balanceSheet": {
+        "totalAssets": 1200000,
+        "netDebt": -900000,
+        "equity": 1050000,
+        "cash": 900000
+      },
+      "kpis": {
+        "employees": 22,
+        "arr": 480000,
+        "chargePointsManaged": 1850,
+        "ebitdaMarginPct": -50.0
+      }
+    },
+    {
+      "name": "Aqualoop Sensors",
+      "sector": "Climate tech",
+      "subsector": "Precision irrigation sensors",
+      "country": "IL",
+      "acquired": "2026-12",
+      "ownershipPct": 5,
+      "cost": 90000,
+      "fairValue": 90000,
+      "valuationMethod": "Price of the seed+ round, December 2026 (post-money 1.8m); co-investment with pAGR planned",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 260000,
+        "ebitda": -140000,
+        "ebit": -150000,
+        "netIncome": -155000
+      },
+      "balanceSheet": {
+        "totalAssets": 640000,
+        "netDebt": -380000,
+        "equity": 520000,
+        "cash": 380000
+      },
+      "kpis": {
+        "employees": 12,
+        "devicesInstalled": 3400,
+        "ebitdaMarginPct": -53.8
+      }
     }
   ],
   "fundLevel": {
-    "commentary": "Lumen Ledger grew ARR 19% in the quarter; VoltaGrid is written down for permit delays; new position in Kelpwise Bio.",
+    "commentary": "Lumen Ledger grew ARR 19%; VoltaGrid is written down for permit delays and in breach of its covenant; three new positions: Kelpwise Bio, ChargeFleet and Aqualoop Sensors.",
     "highlights": [
       "Lumen Ledger ARR +19% to 760k, net revenue retention 121%",
-      "New: 10% of Kelpwise Bio, seaweed packaging with four pilot customers",
-      "VoltaGrid marked down 8% on delays at two sites"
+      "New: Kelpwise Bio (10%), ChargeFleet (6%, Series A) and Aqualoop Sensors (5%)",
+      "VoltaGrid marked down 8%; covenant waiver under negotiation"
     ],
     "outlook": "Q1 2027: Lumen Ledger starts its Series B process; Kelpwise to convert at least two pilots into contracts.",
     "risks": [
@@ -128,8 +192,8 @@
       "Valuations are unaudited GP estimates"
     ],
     "pipeline": [
-      "Fleet charging software, Berlin (term sheet expected in January)",
-      "Precision irrigation sensors (shared with pAGR as a possible co-investment)"
+      "B2B payments software for craft businesses, Munich (Series A, lead wanted)",
+      "Heat-pump installer platform, Vienna (early talks)"
     ]
   }
 }

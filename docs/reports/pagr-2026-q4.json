@@ -8,11 +8,12 @@
   "currency": "mUSDC",
   "preparedBy": "GP",
   "audited": false,
-  "portfolioValue": 424500,
+  "portfolioValue": 634500,
   "companies": [
     {
       "name": "Finca Las Encinas",
-      "sector": "Regenerative olive and almond orchard",
+      "sector": "Farmland & orchards",
+      "subsector": "Regenerative olive and almond orchard",
       "country": "ES",
       "acquired": "2026-07",
       "ownershipPct": 100,
@@ -43,7 +44,8 @@
     },
     {
       "name": "Hochland Weiderind",
-      "sector": "Pasture-raised beef, holistic grazing",
+      "sector": "Livestock & food",
+      "subsector": "Pasture-raised beef, holistic grazing",
       "country": "DE",
       "acquired": "2026-09",
       "ownershipPct": 49,
@@ -86,7 +88,8 @@
     },
     {
       "name": "Omaruru Rangeland Restoration",
-      "sector": "Savanna restoration and carbon credits",
+      "sector": "Land restoration",
+      "subsector": "Savanna restoration and carbon credits",
       "country": "NA",
       "acquired": "2026-11",
       "ownershipPct": 51,
@@ -114,13 +117,99 @@
       },
       "status": "amber",
       "statusNote": "Carbon-credit verification pending; revenue depends on the first credit sale in 2027"
+    },
+    {
+      "name": "Montado Alentejo",
+      "sector": "Farmland & orchards",
+      "subsector": "Agroforestry: cork oak, olives, grazing",
+      "country": "PT",
+      "acquired": "2026-12",
+      "ownershipPct": 60,
+      "cost": 150000,
+      "fairValue": 150000,
+      "valuationMethod": "At cost: land and trees per independent appraisal, December 2026",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 120000,
+        "ebitda": 30000,
+        "ebit": 18000,
+        "netIncome": 12000
+      },
+      "balanceSheet": {
+        "totalAssets": 280000,
+        "netDebt": 40000,
+        "equity": 210000,
+        "cash": 15000
+      },
+      "kpis": {
+        "employees": 5,
+        "hectares": 310,
+        "ebitdaMarginPct": 25.0,
+        "netDebtToEbitda": 1.33
+      },
+      "debt": {
+        "lender": "Agricultural credit cooperative",
+        "rate": 4.6,
+        "maturities": {
+          "2027": 5000,
+          "2028": 5000,
+          "2029": 5000,
+          "2030": 5000,
+          "2031": 35000
+        },
+        "covenantNetDebtToEbitda": 4.0
+      }
+    },
+    {
+      "name": "Vogelsberg Hofkäserei",
+      "sector": "Livestock & food",
+      "subsector": "Farm dairy and cheese-making",
+      "country": "DE",
+      "acquired": "2026-12",
+      "ownershipPct": 40,
+      "cost": 60000,
+      "fairValue": 60000,
+      "valuationMethod": "At cost (acquired December 2026); 3.9x EBITDA at entry",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 480000,
+        "ebitda": 52000,
+        "ebit": 34000,
+        "netIncome": 22000
+      },
+      "balanceSheet": {
+        "totalAssets": 260000,
+        "netDebt": 55000,
+        "equity": 95000,
+        "cash": 20000
+      },
+      "kpis": {
+        "employees": 9,
+        "cows": 85,
+        "ebitdaMarginPct": 10.8,
+        "netDebtToEbitda": 1.06
+      },
+      "debt": {
+        "lender": "Agricultural development bank",
+        "rate": 4.8,
+        "maturities": {
+          "2027": 15000,
+          "2028": 15000,
+          "2029": 15000,
+          "2030": 15000,
+          "2031": 15000
+        },
+        "covenantNetDebtToEbitda": 3.5
+      }
     }
   ],
   "fundLevel": {
-    "commentary": "First harvest at Finca Las Encinas, Hochland's second farm shop opened, and a majority stake in a savanna restoration project in Namibia.",
+    "commentary": "First harvest at Finca Las Encinas; Hochland's second farm shop opened; three new holdings: Omaruru (Namibia), Montado Alentejo (Portugal) and the Vogelsberg Hofkäserei.",
     "highlights": [
       "Finca Las Encinas: 61 t of olives in the first harvest, revenue +18% LTM",
-      "Hochland Weiderind revalued to 6.0x EBITDA after the second farm shop",
+      "New: Montado Alentejo (60%, 310 ha agroforestry) and Vogelsberg Hofkäserei (40%)",
       "New: 51% of Omaruru Rangeland Restoration, 6,500 ha, carbon credits in verification"
     ],
     "outlook": "Q1 2027: first verification of Omaruru's soil-carbon baseline; cover crops and hedgerows at the finca; Hochland targets 200 head of cattle.",
@@ -130,9 +219,8 @@
       "Valuations are unaudited GP estimates"
     ],
     "pipeline": [
-      "Agroforestry farm in the Alentejo (price talks resumed)",
-      "Precision irrigation sensors (co-investment with pGRO)",
-      "Small dairy with its own cheese-making in the Vogelsberg"
+      "Precision irrigation sensors (co-investment with pGRO in Aqualoop)",
+      "Organic vegetable farm with CSA scheme near Kassel (site visit planned)"
     ]
   }
 }
