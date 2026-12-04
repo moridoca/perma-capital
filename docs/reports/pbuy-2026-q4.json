@@ -38,6 +38,18 @@
         "warehouseM2": 6200,
         "ebitdaMarginPct": 8.7,
         "netDebtToEbitda": 2.42
+      },
+      "debt": {
+        "lender": "Regional savings bank (senior term loan)",
+        "rate": 5.4,
+        "maturities": {
+          "2027": 60000,
+          "2028": 60000,
+          "2029": 60000,
+          "2030": 60000,
+          "2031": 152000
+        },
+        "covenantNetDebtToEbitda": 3.5
       }
     },
     {
@@ -67,6 +79,17 @@
         "employees": 16,
         "ebitdaMarginPct": 5.6,
         "netDebtToEbitda": 0.97
+      },
+      "debt": {
+        "lender": "Cooperative bank (acquisition loan)",
+        "rate": 6.1,
+        "maturities": {
+          "2027": 25000,
+          "2028": 25000,
+          "2029": 25000,
+          "2030": 25000
+        },
+        "covenantNetDebtToEbitda": 3.0
       }
     }
   ],

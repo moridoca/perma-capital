@@ -68,7 +68,20 @@
         "mwhInstalled": 15,
         "ebitdaMarginPct": 0.8,
         "netDebtToEbitda": 33.0
-      }
+      },
+      "debt": {
+        "lender": "Green project-finance fund",
+        "rate": 6.8,
+        "maturities": {
+          "2027": 50000,
+          "2028": 100000,
+          "2029": 100000,
+          "2030": 100000,
+          "2031": 200000
+        },
+        "covenantNetDebtToEbitda": 6.0
+      },
+      "statusNote": "Covenant breached on LTM EBITDA of 10k after the site delays; lender waiver under negotiation"
     },
     {
       "name": "Kelpwise Bio",
@@ -97,7 +110,8 @@
         "employees": 9,
         "pilotCustomers": 4,
         "ebitdaMarginPct": -144.4
-      }
+      },
+      "statusNote": "Loss-making seed company; funded for about 21 months"
     }
   ],
   "fundLevel": {

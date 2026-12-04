@@ -783,3 +783,13 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
   #deckprint .slide:last-child { break-after: auto; page-break-after: auto; }
   #deckprint .slide { width: 338.7mm; height: 190.2mm; margin: 0; overflow: hidden; aspect-ratio: auto; border-radius: 0; break-after: page; page-break-after: always; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Portfolio views: status pills, sector cards */
+.pill.amb { color: #F2C94C; border-color: #5A4B1A; background: #221D0D; }
+.pill.red { color: var(--bad); border-color: #4A2620; background: #24130F; }
+.stdots { font-family: var(--mono); font-size: 13px; color: var(--faint); } .stdots b { font-weight: 600; } .stdots .g { color: var(--ok); } .stdots .a { color: #F2C94C; } .stdots .r { color: var(--bad); }
+.gcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.gcard b { font-family: var(--display); font-size: 16px; } .gcard .num { font-family: var(--mono); font-size: 15px; font-weight: 600; } .gcard .num small, .gcard > small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.rgrp { width: auto; } .rgrp button { flex: none; padding: 4px 12px; min-height: 30px; font-size: 12.5px; }
+.rsecs { margin: 4px 0 2px; }
+.rt td .pill { font-size: 9.5px; } .op .fa { font-size: 12px; }

@@ -70,6 +70,18 @@
         "cattle": 185,
         "ebitdaMarginPct": 13.1,
         "netDebtToEbitda": 1.48
+      },
+      "debt": {
+        "lender": "Agricultural development bank",
+        "rate": 4.9,
+        "maturities": {
+          "2027": 10000,
+          "2028": 10000,
+          "2029": 10000,
+          "2030": 10000,
+          "2031": 43000
+        },
+        "covenantNetDebtToEbitda": 3.5
       }
     },
     {
@@ -99,7 +111,9 @@
         "employees": 6,
         "hectares": 6500,
         "ebitdaMarginPct": -175.0
-      }
+      },
+      "status": "amber",
+      "statusNote": "Carbon-credit verification pending; revenue depends on the first credit sale in 2027"
     }
   ],
   "fundLevel": {

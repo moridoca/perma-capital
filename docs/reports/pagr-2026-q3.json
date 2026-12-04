@@ -69,6 +69,18 @@
         "cattle": 180,
         "ebitdaMarginPct": 13.2,
         "netDebtToEbitda": 1.71
+      },
+      "debt": {
+        "lender": "Agricultural development bank",
+        "rate": 4.9,
+        "maturities": {
+          "2027": 10000,
+          "2028": 10000,
+          "2029": 10000,
+          "2030": 10000,
+          "2031": 45000
+        },
+        "covenantNetDebtToEbitda": 3.5
       }
     }
   ],
