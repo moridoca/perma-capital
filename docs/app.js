@@ -740,7 +740,8 @@
 
   async function refresh(force) {
     if (!CFG.umbrella) return
-    if (state.refreshing && Date.now() - state.startedAt < 45000) { state.pending = state.pending || force; return }
+    // a switch of sub-fund does not wait for a refresh of the previous one: the newer run wins (gen)
+    if (state.refreshing && Date.now() - state.startedAt < 45000 && !(force && state.shown !== state.selected)) { state.pending = state.pending || force; return }
     state.refreshing = true; state.startedAt = Date.now()
     const gen = ++state.gen
     try {
@@ -753,6 +754,13 @@
       const f = funds[idx]
       const [d, blk] = await Promise.all([read((p) => loadDetail(p, f)), read((p) => p.getBlock('latest'))])
       const me = await read((p) => loadMe(p, funds, d, idx))
+      ;(state.fcache || (state.fcache = {}))[idx] = { detail: d, me, at: Date.now() }
+      // show the key figures at once; vaults, reports and history follow
+      if (idx === state.selected && gen === state.gen && (state.shown !== idx || !state.detail)) {
+        state.funds = funds; state.detail = d; state.me = me; state.shown = idx
+        state.block = bn; state.chainTime = Number(blk.timestamp); state.fetchedAt = Date.now()
+        setNet(true); $('fatal').hidden = true; render()
+      }
       let vaults = state.vaults
       try { vaults = await read((p) => loadVaults(p, funds)) } catch (e) { console.warn('PERMA: vaults not read:', e) }
       await Promise.all(funds.map((ff) => read((p) => loadReports(p, ff)).then((r) => { if (r) (state.reports || (state.reports = {}))[ff.fund] = r }, (e) => { console.warn('PERMA: reports not read:', e) })))
@@ -785,8 +793,22 @@
       if (gen === state.gen) {
         state.refreshing = false
         if (state.pending || (state.netOk && state.shown !== state.selected)) { state.pending = false; setTimeout(() => refresh(true), 0) }
+        else if (state.netOk && state.funds.length) setTimeout(prefetchFunds, 800)
       }
     }
+  }
+  // Reads the other sub-funds in the background, so switching to them shows figures at once.
+  async function prefetchFunds() {
+    if (state.prefetching) return
+    state.prefetching = true
+    try {
+      const funds = state.funds, c = state.fcache || (state.fcache = {})
+      for (let i = 0; i < funds.length; i++) {
+        if (i === state.selected || (c[i] && Date.now() - c[i].at < 60000)) continue
+        const d = await read((p) => loadDetail(p, funds[i])), me = await read((p) => loadMe(p, funds, d, i))
+        c[i] = { detail: d, me, at: Date.now() }
+      }
+    } catch (e) { console.warn('PERMA: prefetch failed:', e) } finally { state.prefetching = false }
   }
 
   function setNet(ok) {
@@ -3805,7 +3827,11 @@
     state.fsel = false
     if (i === state.selected || !state.funds[i]) { renderTop(); return }
     state.selected = i; state.detail = null; state.me = null; state.vpool = null; state.vfull = false
+    // last known figures of this sub-fund at once, fresh ones follow
+    const c = state.fcache && state.fcache[i]
+    if (c) { state.detail = c.detail; state.me = c.me; state.shown = i }
     renderTop(); renderFunds(); buildActions(true)
+    if (c) render()
     refresh(true)
   }
   function setTab(t) { state.tab = t; state.fsel = false; renderTop(); window.scrollTo(0, 0) }
