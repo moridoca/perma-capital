@@ -800,3 +800,5 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .ctip b { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 4px; letter-spacing: .04em; }
 .ctip div { display: flex; align-items: center; gap: 8px; padding: 1px 0; } .ctip i { width: 9px; height: 9px; border-radius: 2px; flex: none; } .ctip span { color: var(--muted); flex: 1; } .ctip em { font-style: normal; font-family: var(--mono); font-weight: 600; color: var(--ink); }
 .rtiles .tiph { cursor: help; } .rtiles .tiph:hover { background: var(--panel2); } .rtiles .tiph .k::after { content: ' ⓘ'; color: var(--faint); }
+.rfunds { margin-bottom: 4px; overflow-x: auto; } .rfunds button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 46px; flex: 1 0 auto; } .rfunds button b { font-family: var(--display); font-size: 14px; } .rfunds button small { font-size: 11px; font-weight: 500; color: var(--faint); }
+.rfunds button[aria-pressed="true"] b { color: var(--accent); }
