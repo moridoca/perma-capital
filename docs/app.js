@@ -1594,11 +1594,55 @@
       '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Balance sheet</td></tr>' + row('Total assets', (x) => f0(nz((x.c.balanceSheet || {}).totalAssets))) + row('Cash', (x) => f0(x.m.cash)) + row('Net debt', (x) => f0(x.m.nd), 's') + row('Equity', (x) => f0(nz((x.c.balanceSheet || {}).equity))) + row('Net debt / EBITDA', (x) => fX(x.m.lev), 'm') +
       '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Valuation</td></tr>' + row('Cost', (x) => f0(nz(x.c.cost))) + row('Fair value', (x) => f0(nz(x.c.fairValue)), 't') + row('Multiple on cost', (x) => fX(nz(x.c.cost) ? x.c.fairValue / x.c.cost : null), 'm') + row('Status', (x) => (x.pre ? '–' : stPill(x.m.st, x.m.why))) +
       (kpiKeys.length ? '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Operating figures</td></tr>' + kpiKeys.map((k) => row(esc(lab(k)), (x) => { const v = (x.c.kpis || {})[k]; return isNum(v) ? v.toLocaleString('en-US') : v == null ? '–' : esc(String(v)) })).join('') : '') + '</tbody></table></div>')
+    h += coReports(c, L)
     h += '<div class="op-g"><section><h3>Valuation</h3><p>' + esc(c.valuationMethod || 'not stated') + '</p><h3>Source of the figures</h3><p>' + esc(c.source || 'not stated') + '</p></section><section><h3>Debt</h3>' +
       (c.debt ? '<dl class="op-dl"><div><dt>Lender</dt><dd>' + esc(m.lender || '–') + '</dd></div><div><dt>Gross debt</dt><dd>' + f0(m.gross) + '</dd></div><div><dt>Interest rate</dt><dd>' + (m.rate != null ? m.rate + ' %' : '–') + '</dd></div><div><dt>Covenant</dt><dd>' + (m.cov ? 'net debt / EBITDA ≤ ' + fX(m.cov) : '–') + '</dd></div><div><dt>Repayments</dt><dd>' + (m.mats ? Object.entries(m.mats).map(([y, v]) => esc(y) + ': ' + fM(v)).join(' · ') : '–') + '</dd></div></dl>'
         : '<p class="fa">' + (m.nd != null && m.nd <= 0 ? 'No debt: net cash of ' + f0(-m.nd) + '.' : 'The report gives no debt details for this company.') + '</p>') + '</section></div>'
     h += '<p class="op-f">From the recorded report' + (qs.length > 1 ? 's ' + qs.map((q) => esc(q.p)).join(', ') : ' ' + esc(L.p)) + (hist.length ? '; the ' + hist.length + ' grey quarters before that come from the company history inside the latest file, not from recorded reports' : '') + ' (file ' + esc(L.r.uri) + ', hash ' + esc(L.r.hash.slice(0, 10)) + '…' + (L.fl.state === 'ok' ? ', verified' : ', NOT verified') + '). Margins, leverage, cover, runway and status are computed here from the figures in the file.' + (L.j.example ? ' Example data.' : '') + '</p></div>'
     return h
+  }
+
+  // Company reports: the quarterly statements, management note and board decisions the GP files for each holding.
+  const CO_TABS = [['report', 'Quarterly report'], ['income', 'Income statement'], ['balance', 'Balance sheet'], ['cash', 'Cash flow'], ['decisions', 'Decisions'], ['docs', 'Documents']]
+  const CO_IS = [['Revenue', 'revenue', 's'], ['Cost of sales', 'costOfSales'], ['Gross profit', 'grossProfit', 's'], ['Personnel', 'personnel'], ['Other operating costs', 'otherOpex'], ['EBITDA', 'ebitda', 't'], ['Depreciation', 'depreciation'], ['EBIT', 'ebit', 's'], ['Interest', 'interest'], ['Tax and other', 'taxAndOther'], ['Net income', 'netIncome', 't']]
+  const CO_BS = [['Fixed assets', 'fixedAssets'], ['Receivables', 'receivables'], ['Inventory', 'inventory'], ['Cash', 'cash'], ['Total assets', 'totalAssets', 't'], ['Equity', 'equity', 's'], ['Bank debt', 'bankDebt'], ['Payables', 'payables'], ['Other liabilities', 'otherLiabilities'], ['Total liabilities and equity', 'totalLiabilitiesAndEquity', 't']]
+  const CO_CF = [['EBITDA (quarter)', 'ebitda'], ['Change in working capital', 'workingCapital'], ['Capex', 'capex'], ['Taxes paid', 'taxes'], ['Interest paid', 'interest'], ['Free cash flow', 'freeCashFlow', 't'], ['Change in bank debt', 'debtChange'], ['Equity raised', 'equityRaised']]
+  const coQs = (c) => (c && c.statements && Array.isArray(c.statements.quarters) ? c.statements.quarters.filter((q) => q && q.period) : [])
+  function coStmt(qs, rows, key, sub) {
+    const use = qs.filter((q) => q[key]); if (!use.length) return '<p class="note">No ' + esc(sub) + ' in the file.</p>'
+    return '<div class="rtab"><table class="fin"><thead><tr><th></th>' + use.map((q) => '<th class="' + (q.beforePERMA ? 'pre' : '') + '">' + esc(q.period) + (q.beforePERMA ? '<br><small>before</small>' : '') + '</th>').join('') + '</tr></thead><tbody>' +
+      rows.map(([k, f, cls]) => '<tr class="' + (cls || '') + '"><td>' + esc(k) + '</td>' + use.map((q) => '<td class="num' + (q.beforePERMA ? ' pre' : '') + '">' + (isNum(q[key][f]) ? f0(q[key][f]) : '–') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>'
+  }
+  function coDoc(c, q) {
+    const i = q.income || {}, b = q.balance || {}, cf = q.cashflow, li = (rows, o) => rows.map(([k, f, cls]) => '<tr class="' + (cls || '') + '"><td>' + esc(k) + '</td><td class="num">' + (isNum(o[f]) ? f0(o[f]) : '–') + '</td></tr>').join('')
+    return '<div class="codoc"><div class="codoc-h"><span class="op-k">Quarterly report · ' + esc(q.period) + (q.beforePERMA ? ' · before PERMA' : '') + '</span><h3>' + esc(c.name) + '</h3></div>' +
+      '<p>' + esc(q.note || '') + '</p>' + (q.decisions && q.decisions.length ? '<h4>Decisions</h4><ul>' + q.decisions.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+      '<div class="codoc-g"><div><h4>Income statement (LTM)</h4><table class="fin">' + li(CO_IS, i) + '</table></div><div><h4>Balance sheet</h4><table class="fin">' + li(CO_BS, b) + '</table></div>' +
+      (cf ? '<div><h4>Cash flow (quarter)</h4><table class="fin">' + li(CO_CF, cf) + '</table></div>' : '') + '</div></div>'
+  }
+  function coReports(c, L) {
+    const qs = coQs(c); if (!qs.length) return ''
+    const tab = CO_TABS.some((t) => t[0] === state.rcot) ? state.rcot : 'report'
+    const sel = qs.find((q) => q.period === state.rcq) || qs[qs.length - 1]
+    let body = ''
+    if (tab === 'report') body = '<div class="rchips">' + qs.map((q) => '<button class="chip' + (q === sel ? ' on' : '') + (q.beforePERMA ? ' pre' : '') + '" data-rcq="' + esc(q.period) + '">' + esc(q.period) + '</button>').join('') + '</div>' + coDoc(c, sel)
+    else if (tab === 'income') body = coStmt(qs, CO_IS, 'income', 'income statements')
+    else if (tab === 'balance') body = coStmt(qs, CO_BS, 'balance', 'balance sheets')
+    else if (tab === 'cash') body = coStmt(qs, CO_CF, 'cashflow', 'cash flow statements')
+    else if (tab === 'decisions') { const d = qs.filter((q) => (q.decisions || []).length); body = d.length ? '<div class="codec">' + d.slice().reverse().map((q) => '<div><b>' + esc(q.period) + '</b><ul>' + q.decisions.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>').join('') + '</div>' : '<p class="note">No board decisions reported.</p>' }
+    else body = '<div class="rtab"><table class="rt"><thead><tr><th class="l">Quarter</th><th class="l">Document</th><th class="l">Contents</th><th class="l"></th></tr></thead><tbody>' + qs.slice().reverse().map((q) => '<tr><td class="l">' + esc(q.period) + (q.beforePERMA ? ' <small>before PERMA</small>' : '') + '</td><td class="l">Quarterly report</td><td class="l">' + ['income statement', 'balance sheet', q.cashflow ? 'cash flow' : null, 'management note', (q.decisions || []).length ? 'decisions' : null].filter(Boolean).join(' · ') + '</td><td class="l"><button class="btn ghost sm" data-rcq="' + esc(q.period) + '" data-rcot="report">Open</button> <button class="btn ghost sm" data-rcprint="' + esc(q.period) + '">Print</button></td></tr>').join('') + '</tbody></table></div>' +
+      '<p class="note">Each quarterly report is part of the fund report file ' + esc(L.r.uri) + ' (hash ' + esc(L.r.hash.slice(0, 10)) + '…), so it is covered by the same on-chain fingerprint.</p>'
+    return rSec('Company reports', esc((c.statements && c.statements.note) || 'quarterly statements'), '<div class="seg cotabs">' + CO_TABS.map((t) => '<button aria-pressed="' + (t[0] === tab) + '" data-rcot="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' + body)
+  }
+  function printCoReport(period) {
+    const f = cur(); if (!f || !state.rco) return
+    const P = pfData(f), qs = P.ok.filter((q) => q.j.companies.some((c) => c.name === state.rco)); if (!qs.length) return
+    const c = qs[qs.length - 1].j.companies.find((x) => x.name === state.rco), q = coQs(c).find((x) => x.period === period); if (!q) return
+    let box = $('deckprint'); if (box) box.remove()
+    box = document.createElement('div'); box.id = 'deckprint'; box.className = 'coprint'; box.innerHTML = '<div class="slide">' + coDoc(c, q) + '<p class="op-f">' + esc(f.symbol) + ' · ' + esc((c.statements && c.statements.note) || '') + '</p></div>'; document.body.appendChild(box)
+    document.body.classList.add('pdeck')
+    const done = () => { document.body.classList.remove('pdeck'); const b = $('deckprint'); if (b) b.remove(); window.removeEventListener('afterprint', done) }
+    window.addEventListener('afterprint', done); setTimeout(() => window.print(), 50)
   }
 
   function riskView(f, d) {
@@ -3922,6 +3966,8 @@
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-deck]'); if (!b) return
     const k = b.dataset.deck; if (k === 'print') { printDeck(); return } state.deck = k === 'open'; if (state.deck) state.deckIx = undefined; renderReports(); window.scrollTo(0, 0) })
   document.addEventListener('click', (e) => {
+    const cq = e.target.closest && e.target.closest('[data-rcq],[data-rcot],[data-rcprint]')
+    if (cq) { if (cq.dataset.rcprint) { printCoReport(cq.dataset.rcprint); return } if (cq.dataset.rcq) state.rcq = cq.dataset.rcq; if (cq.dataset.rcot) state.rcot = cq.dataset.rcot; renderReports(); return }
     const fl = e.target.closest && e.target.closest('[data-rfil],[data-rco]')
     if (fl && fl.hasAttribute('data-rfil')) {
       const v = fl.getAttribute('data-rfil'), k = v.indexOf('|')
@@ -3934,7 +3980,7 @@
     }
     const t = e.target.closest && e.target.closest('[data-rsub],[data-rgrp],[data-rco]'); if (!t) return
     if (t.dataset.rsub) { state.rsub = t.dataset.rsub; state.rco = null } else if (t.dataset.rgrp) state.rgrp = t.dataset.rgrp
-    else { state.rco = t.dataset.rco || null; state.rcoFund = cur() ? cur().fund : null; if (state.rco) state.rsub = 'portfolio' }
+    else { state.rco = t.dataset.rco || null; state.rcq = null; state.rcot = null; state.rcoFund = cur() ? cur().fund : null; if (state.rco) state.rsub = 'portfolio' }
     renderReports(); if (t.dataset.rco !== undefined) { const el = $('rsub'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90) }
   })
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-rco],[data-rfil]')) e.target.click() })

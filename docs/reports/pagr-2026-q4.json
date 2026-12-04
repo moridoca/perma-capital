@@ -111,6 +111,329 @@
             "totalAssets": 277000
           }
         ]
+      },
+      "statements": {
+        "note": "Quarterly statements (LTM income, quarter-end balance sheet, quarterly cash flow) from management accounts, unaudited; quarters before PERMA's investment from the seller's accounts",
+        "quarters": [
+          {
+            "period": "2025-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 124000,
+              "costOfSales": -47000,
+              "grossProfit": 77000,
+              "personnel": -30000,
+              "otherOpex": -15000,
+              "ebitda": 32000,
+              "depreciation": -16000,
+              "ebit": 16000,
+              "interest": 0,
+              "taxAndOther": -5000,
+              "netIncome": 11000
+            },
+            "balance": {
+              "fixedAssets": 231000,
+              "receivables": 15000,
+              "inventory": 5000,
+              "cash": 12000,
+              "totalAssets": 263000,
+              "equity": 242000,
+              "bankDebt": 12000,
+              "payables": 5000,
+              "otherLiabilities": 4000,
+              "totalLiabilitiesAndEquity": 263000
+            },
+            "note": "Before PERMA: LTM revenue 124,000, EBITDA 32,000 (25.8% margin), net debt 0."
+          },
+          {
+            "period": "2025-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 127000,
+              "costOfSales": -48000,
+              "grossProfit": 79000,
+              "personnel": -30000,
+              "otherOpex": -15000,
+              "ebitda": 33000,
+              "depreciation": -16000,
+              "ebit": 17000,
+              "interest": 0,
+              "taxAndOther": -5000,
+              "netIncome": 12000
+            },
+            "balance": {
+              "fixedAssets": 233000,
+              "receivables": 16000,
+              "inventory": 5000,
+              "cash": 12000,
+              "totalAssets": 266000,
+              "equity": 246000,
+              "bankDebt": 12000,
+              "payables": 5000,
+              "otherLiabilities": 3000,
+              "totalLiabilitiesAndEquity": 266000
+            },
+            "note": "Before PERMA: LTM revenue 127,000, EBITDA 33,000 (26.0% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": 8000,
+              "workingCapital": 0,
+              "capex": -4000,
+              "taxes": -1000,
+              "interest": 0,
+              "freeCashFlow": 2000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q3",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 129000,
+              "costOfSales": -49000,
+              "grossProfit": 80000,
+              "personnel": -30000,
+              "otherOpex": -15000,
+              "ebitda": 34000,
+              "depreciation": -16000,
+              "ebit": 18000,
+              "interest": 0,
+              "taxAndOther": -6000,
+              "netIncome": 12000
+            },
+            "balance": {
+              "fixedAssets": 236000,
+              "receivables": 16000,
+              "inventory": 5000,
+              "cash": 12000,
+              "totalAssets": 269000,
+              "equity": 250000,
+              "bankDebt": 12000,
+              "payables": 5000,
+              "otherLiabilities": 2000,
+              "totalLiabilitiesAndEquity": 269000
+            },
+            "note": "Before PERMA: LTM revenue 129,000, EBITDA 34,000 (26.4% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": 8000,
+              "workingCapital": 0,
+              "capex": -4000,
+              "taxes": -2000,
+              "interest": 0,
+              "freeCashFlow": 2000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q4",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 132000,
+              "costOfSales": -50000,
+              "grossProfit": 82000,
+              "personnel": -31000,
+              "otherOpex": -16000,
+              "ebitda": 35000,
+              "depreciation": -16000,
+              "ebit": 19000,
+              "interest": 0,
+              "taxAndOther": -6000,
+              "netIncome": 13000
+            },
+            "balance": {
+              "fixedAssets": 238000,
+              "receivables": 16000,
+              "inventory": 5000,
+              "cash": 12000,
+              "totalAssets": 272000,
+              "equity": 254000,
+              "bankDebt": 12000,
+              "payables": 5000,
+              "otherLiabilities": 1000,
+              "totalLiabilitiesAndEquity": 272000
+            },
+            "note": "Before PERMA: LTM revenue 132,000, EBITDA 35,000 (26.5% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": 9000,
+              "workingCapital": 0,
+              "capex": -4000,
+              "taxes": -2000,
+              "interest": 0,
+              "freeCashFlow": 2000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 135000,
+              "costOfSales": -51000,
+              "grossProfit": 84000,
+              "personnel": -32000,
+              "otherOpex": -16000,
+              "ebitda": 36000,
+              "depreciation": -16000,
+              "ebit": 20000,
+              "interest": 0,
+              "taxAndOther": -6000,
+              "netIncome": 14000
+            },
+            "balance": {
+              "fixedAssets": 240000,
+              "receivables": 17000,
+              "inventory": 5000,
+              "cash": 12000,
+              "totalAssets": 274000,
+              "equity": 258000,
+              "bankDebt": 12000,
+              "payables": 6000,
+              "otherLiabilities": -2000,
+              "totalLiabilitiesAndEquity": 274000
+            },
+            "note": "Before PERMA: LTM revenue 135,000, EBITDA 36,000 (26.7% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": 9000,
+              "workingCapital": 0,
+              "capex": -4000,
+              "taxes": -2000,
+              "interest": 0,
+              "freeCashFlow": 3000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 137000,
+              "costOfSales": -52000,
+              "grossProfit": 85000,
+              "personnel": -32000,
+              "otherOpex": -16000,
+              "ebitda": 37000,
+              "depreciation": -16000,
+              "ebit": 21000,
+              "interest": 0,
+              "taxAndOther": -7000,
+              "netIncome": 14000
+            },
+            "balance": {
+              "fixedAssets": 243000,
+              "receivables": 17000,
+              "inventory": 5000,
+              "cash": 12000,
+              "totalAssets": 277000,
+              "equity": 261000,
+              "bankDebt": 12000,
+              "payables": 6000,
+              "otherLiabilities": -2000,
+              "totalLiabilitiesAndEquity": 277000
+            },
+            "note": "Before PERMA: LTM revenue 137,000, EBITDA 37,000 (27.0% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": 9000,
+              "workingCapital": 0,
+              "capex": -4000,
+              "taxes": -2000,
+              "interest": 0,
+              "freeCashFlow": 3000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q3",
+            "beforePERMA": false,
+            "income": {
+              "revenue": 140000,
+              "costOfSales": -53000,
+              "grossProfit": 87000,
+              "personnel": -32000,
+              "otherOpex": -17000,
+              "ebitda": 38000,
+              "depreciation": -16000,
+              "ebit": 22000,
+              "interest": 0,
+              "taxAndOther": -7000,
+              "netIncome": 15000
+            },
+            "balance": {
+              "fixedAssets": 245000,
+              "receivables": 17000,
+              "inventory": 6000,
+              "cash": 12000,
+              "totalAssets": 280000,
+              "equity": 265000,
+              "bankDebt": 12000,
+              "payables": 6000,
+              "otherLiabilities": -3000,
+              "totalLiabilitiesAndEquity": 280000
+            },
+            "note": "PERMA bought the 42 ha estate outright in July. Conversion to organic started; cover crops sown on 12 ha.",
+            "cashflow": {
+              "ebitda": 10000,
+              "workingCapital": 0,
+              "capex": -4000,
+              "taxes": -2000,
+              "interest": 0,
+              "freeCashFlow": 3000,
+              "debtChange": 0,
+              "equityRaised": 0
+            },
+            "decisions": [
+              "Apply for organic certification (3-year conversion)",
+              "Install drip irrigation on 15 ha"
+            ]
+          },
+          {
+            "period": "2026-Q4",
+            "beforePERMA": false,
+            "income": {
+              "revenue": 165000,
+              "costOfSales": -63000,
+              "grossProfit": 102000,
+              "personnel": -36000,
+              "otherOpex": -20000,
+              "ebitda": 46000,
+              "depreciation": -16000,
+              "ebit": 30000,
+              "interest": 0,
+              "taxAndOther": -9000,
+              "netIncome": 21000
+            },
+            "balance": {
+              "fixedAssets": 241000,
+              "receivables": 20000,
+              "inventory": 7000,
+              "cash": 22000,
+              "totalAssets": 290000,
+              "equity": 286000,
+              "bankDebt": 22000,
+              "payables": 7000,
+              "otherLiabilities": -25000,
+              "totalLiabilitiesAndEquity": 290000
+            },
+            "note": "First harvest under PERMA: 61 t of olives, sold to a cooperative mill. Dry year: appraisal 3% lower.",
+            "cashflow": {
+              "ebitda": 12000,
+              "workingCapital": -3000,
+              "capex": -4000,
+              "taxes": -2000,
+              "interest": 0,
+              "freeCashFlow": 2000,
+              "debtChange": 10000,
+              "equityRaised": 0
+            },
+            "decisions": [
+              "Plant 600 m of hedgerows",
+              "Test Aqualoop sensors in spring"
+            ]
+          }
+        ]
       }
     },
     {
@@ -226,6 +549,327 @@
             "totalAssets": 327000
           }
         ]
+      },
+      "statements": {
+        "note": "Quarterly statements (LTM income, quarter-end balance sheet, quarterly cash flow) from management accounts, unaudited; quarters before PERMA's investment from the seller's accounts",
+        "quarters": [
+          {
+            "period": "2025-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 284000,
+              "costOfSales": -148000,
+              "grossProfit": 136000,
+              "personnel": -68000,
+              "otherOpex": -34000,
+              "ebitda": 34000,
+              "depreciation": -15000,
+              "ebit": 19000,
+              "interest": -5000,
+              "taxAndOther": -1000,
+              "netIncome": 13000
+            },
+            "balance": {
+              "fixedAssets": 234000,
+              "receivables": 35000,
+              "inventory": 28000,
+              "cash": 13000,
+              "totalAssets": 310000,
+              "equity": 123000,
+              "bankDebt": 98000,
+              "payables": 16000,
+              "otherLiabilities": 73000,
+              "totalLiabilitiesAndEquity": 310000
+            },
+            "note": "Before PERMA: LTM revenue 284,000, EBITDA 34,000 (12.0% margin), net debt 85,000."
+          },
+          {
+            "period": "2025-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 288000,
+              "costOfSales": -150000,
+              "grossProfit": 138000,
+              "personnel": -69000,
+              "otherOpex": -35000,
+              "ebitda": 35000,
+              "depreciation": -15000,
+              "ebit": 20000,
+              "interest": -5000,
+              "taxAndOther": -1000,
+              "netIncome": 14000
+            },
+            "balance": {
+              "fixedAssets": 236000,
+              "receivables": 36000,
+              "inventory": 29000,
+              "cash": 14000,
+              "totalAssets": 314000,
+              "equity": 128000,
+              "bankDebt": 96000,
+              "payables": 16000,
+              "otherLiabilities": 74000,
+              "totalLiabilitiesAndEquity": 314000
+            },
+            "note": "Before PERMA: LTM revenue 288,000, EBITDA 35,000 (12.2% margin), net debt 82,000.",
+            "cashflow": {
+              "ebitda": 9000,
+              "workingCapital": -1000,
+              "capex": -4000,
+              "taxes": 0,
+              "interest": -1000,
+              "freeCashFlow": 2000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q3",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 292000,
+              "costOfSales": -152000,
+              "grossProfit": 140000,
+              "personnel": -69000,
+              "otherOpex": -35000,
+              "ebitda": 36000,
+              "depreciation": -15000,
+              "ebit": 21000,
+              "interest": -5000,
+              "taxAndOther": -1000,
+              "netIncome": 15000
+            },
+            "balance": {
+              "fixedAssets": 238000,
+              "receivables": 36000,
+              "inventory": 29000,
+              "cash": 14000,
+              "totalAssets": 317000,
+              "equity": 132000,
+              "bankDebt": 94000,
+              "payables": 17000,
+              "otherLiabilities": 74000,
+              "totalLiabilitiesAndEquity": 317000
+            },
+            "note": "Before PERMA: LTM revenue 292,000, EBITDA 36,000 (12.3% margin), net debt 80,000.",
+            "cashflow": {
+              "ebitda": 9000,
+              "workingCapital": -1000,
+              "capex": -4000,
+              "taxes": 0,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q4",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 296000,
+              "costOfSales": -154000,
+              "grossProfit": 142000,
+              "personnel": -70000,
+              "otherOpex": -36000,
+              "ebitda": 37000,
+              "depreciation": -15000,
+              "ebit": 22000,
+              "interest": -4000,
+              "taxAndOther": -2000,
+              "netIncome": 16000
+            },
+            "balance": {
+              "fixedAssets": 240000,
+              "receivables": 36000,
+              "inventory": 30000,
+              "cash": 14000,
+              "totalAssets": 320000,
+              "equity": 136000,
+              "bankDebt": 91000,
+              "payables": 17000,
+              "otherLiabilities": 76000,
+              "totalLiabilitiesAndEquity": 320000
+            },
+            "note": "Before PERMA: LTM revenue 296,000, EBITDA 37,000 (12.5% margin), net debt 77,000.",
+            "cashflow": {
+              "ebitda": 9000,
+              "workingCapital": -1000,
+              "capex": -4000,
+              "taxes": 0,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -3000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 301000,
+              "costOfSales": -157000,
+              "grossProfit": 144000,
+              "personnel": -69000,
+              "otherOpex": -36000,
+              "ebitda": 39000,
+              "depreciation": -15000,
+              "ebit": 24000,
+              "interest": -4000,
+              "taxAndOther": -4000,
+              "netIncome": 16000
+            },
+            "balance": {
+              "fixedAssets": 242000,
+              "receivables": 37000,
+              "inventory": 30000,
+              "cash": 14000,
+              "totalAssets": 323000,
+              "equity": 141000,
+              "bankDebt": 89000,
+              "payables": 17000,
+              "otherLiabilities": 76000,
+              "totalLiabilitiesAndEquity": 323000
+            },
+            "note": "Before PERMA: LTM revenue 301,000, EBITDA 39,000 (13.0% margin), net debt 75,000.",
+            "cashflow": {
+              "ebitda": 10000,
+              "workingCapital": -1000,
+              "capex": -4000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 305000,
+              "costOfSales": -159000,
+              "grossProfit": 146000,
+              "personnel": -70000,
+              "otherOpex": -37000,
+              "ebitda": 40000,
+              "depreciation": -15000,
+              "ebit": 25000,
+              "interest": -4000,
+              "taxAndOther": -4000,
+              "netIncome": 17000
+            },
+            "balance": {
+              "fixedAssets": 244000,
+              "receivables": 38000,
+              "inventory": 30000,
+              "cash": 15000,
+              "totalAssets": 327000,
+              "equity": 146000,
+              "bankDebt": 87000,
+              "payables": 17000,
+              "otherLiabilities": 77000,
+              "totalLiabilitiesAndEquity": 327000
+            },
+            "note": "Before PERMA: LTM revenue 305,000, EBITDA 40,000 (13.1% margin), net debt 72,000.",
+            "cashflow": {
+              "ebitda": 10000,
+              "workingCapital": -1000,
+              "capex": -4000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q3",
+            "beforePERMA": false,
+            "income": {
+              "revenue": 310000,
+              "costOfSales": -161000,
+              "grossProfit": 149000,
+              "personnel": -71000,
+              "otherOpex": -37000,
+              "ebitda": 41000,
+              "depreciation": -15000,
+              "ebit": 26000,
+              "interest": -4000,
+              "taxAndOther": -4000,
+              "netIncome": 18000
+            },
+            "balance": {
+              "fixedAssets": 246000,
+              "receivables": 38000,
+              "inventory": 31000,
+              "cash": 15000,
+              "totalAssets": 330000,
+              "equity": 150000,
+              "bankDebt": 85000,
+              "payables": 18000,
+              "otherLiabilities": 77000,
+              "totalLiabilitiesAndEquity": 330000
+            },
+            "note": "PERMA acquired 49% in September; 180 cattle on 120 ha of permanent pasture.",
+            "cashflow": {
+              "ebitda": 10000,
+              "workingCapital": -1000,
+              "capex": -4000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            },
+            "decisions": [
+              "Open a second farm shop in Schotten"
+            ]
+          },
+          {
+            "period": "2026-Q4",
+            "beforePERMA": false,
+            "income": {
+              "revenue": 335000,
+              "costOfSales": -174000,
+              "grossProfit": 161000,
+              "personnel": -77000,
+              "otherOpex": -40000,
+              "ebitda": 44000,
+              "depreciation": -15000,
+              "ebit": 29000,
+              "interest": -4000,
+              "taxAndOther": -5000,
+              "netIncome": 20000
+            },
+            "balance": {
+              "fixedAssets": 247000,
+              "receivables": 41000,
+              "inventory": 34000,
+              "cash": 18000,
+              "totalAssets": 340000,
+              "equity": 168000,
+              "bankDebt": 83000,
+              "payables": 19000,
+              "otherLiabilities": 70000,
+              "totalLiabilitiesAndEquity": 340000
+            },
+            "note": "Second farm shop opened in November; herd at 185. Revalued to 6.0x EBITDA.",
+            "cashflow": {
+              "ebitda": 11000,
+              "workingCapital": -4000,
+              "capex": -4000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 0,
+              "debtChange": -2000,
+              "equityRaised": 0
+            },
+            "decisions": [
+              "Target 200 head of cattle in 2027"
+            ]
+          }
+        ]
       }
     },
     {
@@ -338,6 +982,325 @@
             "cash": 60000,
             "equity": 135000,
             "totalAssets": 188000
+          }
+        ]
+      },
+      "statements": {
+        "note": "Quarterly statements (LTM income, quarter-end balance sheet, quarterly cash flow) from management accounts, unaudited; quarters before PERMA's investment from the seller's accounts",
+        "quarters": [
+          {
+            "period": "2025-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 14000,
+              "costOfSales": -4000,
+              "grossProfit": 10000,
+              "personnel": -28000,
+              "otherOpex": -2000,
+              "ebitda": -20000,
+              "depreciation": -7000,
+              "ebit": -27000,
+              "interest": 0,
+              "taxAndOther": -1000,
+              "netIncome": -28000
+            },
+            "balance": {
+              "fixedAssets": 115000,
+              "receivables": 2000,
+              "inventory": 0,
+              "cash": 60000,
+              "totalAssets": 177000,
+              "equity": 65000,
+              "bankDebt": 60000,
+              "payables": 0,
+              "otherLiabilities": 52000,
+              "totalLiabilitiesAndEquity": 177000
+            },
+            "note": "Before PERMA: LTM revenue 14,000, EBITDA -20,000 (-142.9% margin), net debt 0."
+          },
+          {
+            "period": "2025-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 15000,
+              "costOfSales": -4000,
+              "grossProfit": 10000,
+              "personnel": -31000,
+              "otherOpex": -2000,
+              "ebitda": -22000,
+              "depreciation": -7000,
+              "ebit": -29000,
+              "interest": 0,
+              "taxAndOther": -1000,
+              "netIncome": -30000
+            },
+            "balance": {
+              "fixedAssets": 117000,
+              "receivables": 2000,
+              "inventory": 0,
+              "cash": 60000,
+              "totalAssets": 179000,
+              "equity": 76000,
+              "bankDebt": 60000,
+              "payables": 0,
+              "otherLiabilities": 43000,
+              "totalLiabilitiesAndEquity": 179000
+            },
+            "note": "Before PERMA: LTM revenue 15,000, EBITDA -22,000 (-146.7% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": -6000,
+              "workingCapital": 0,
+              "capex": -2000,
+              "taxes": 0,
+              "interest": 0,
+              "freeCashFlow": -8000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q3",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 16000,
+              "costOfSales": -5000,
+              "grossProfit": 11000,
+              "personnel": -33000,
+              "otherOpex": -2000,
+              "ebitda": -24000,
+              "depreciation": -8000,
+              "ebit": -32000,
+              "interest": 0,
+              "taxAndOther": 0,
+              "netIncome": -32000
+            },
+            "balance": {
+              "fixedAssets": 118000,
+              "receivables": 2000,
+              "inventory": 0,
+              "cash": 60000,
+              "totalAssets": 180000,
+              "equity": 88000,
+              "bankDebt": 60000,
+              "payables": 1000,
+              "otherLiabilities": 31000,
+              "totalLiabilitiesAndEquity": 180000
+            },
+            "note": "Before PERMA: LTM revenue 16,000, EBITDA -24,000 (-150.0% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": -6000,
+              "workingCapital": 0,
+              "capex": -2000,
+              "taxes": 0,
+              "interest": 0,
+              "freeCashFlow": -8000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q4",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 16000,
+              "costOfSales": -5000,
+              "grossProfit": 11000,
+              "personnel": -36000,
+              "otherOpex": -2000,
+              "ebitda": -27000,
+              "depreciation": -7000,
+              "ebit": -34000,
+              "interest": 0,
+              "taxAndOther": 0,
+              "netIncome": -34000
+            },
+            "balance": {
+              "fixedAssets": 120000,
+              "receivables": 2000,
+              "inventory": 0,
+              "cash": 60000,
+              "totalAssets": 182000,
+              "equity": 100000,
+              "bankDebt": 60000,
+              "payables": 1000,
+              "otherLiabilities": 21000,
+              "totalLiabilitiesAndEquity": 182000
+            },
+            "note": "Before PERMA: LTM revenue 16,000, EBITDA -27,000 (-168.8% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": -7000,
+              "workingCapital": 0,
+              "capex": -2000,
+              "taxes": 0,
+              "interest": 0,
+              "freeCashFlow": -9000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 17000,
+              "costOfSales": -5000,
+              "grossProfit": 12000,
+              "personnel": -39000,
+              "otherOpex": -2000,
+              "ebitda": -29000,
+              "depreciation": -7000,
+              "ebit": -36000,
+              "interest": 0,
+              "taxAndOther": 0,
+              "netIncome": -36000
+            },
+            "balance": {
+              "fixedAssets": 122000,
+              "receivables": 2000,
+              "inventory": 0,
+              "cash": 60000,
+              "totalAssets": 184000,
+              "equity": 112000,
+              "bankDebt": 60000,
+              "payables": 1000,
+              "otherLiabilities": 11000,
+              "totalLiabilitiesAndEquity": 184000
+            },
+            "note": "Before PERMA: LTM revenue 17,000, EBITDA -29,000 (-170.6% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": -7000,
+              "workingCapital": 0,
+              "capex": -2000,
+              "taxes": 0,
+              "interest": 0,
+              "freeCashFlow": -9000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 18000,
+              "costOfSales": -5000,
+              "grossProfit": 13000,
+              "personnel": -41000,
+              "otherOpex": -2000,
+              "ebitda": -31000,
+              "depreciation": -7000,
+              "ebit": -38000,
+              "interest": 0,
+              "taxAndOther": -1000,
+              "netIncome": -39000
+            },
+            "balance": {
+              "fixedAssets": 124000,
+              "receivables": 2000,
+              "inventory": 0,
+              "cash": 60000,
+              "totalAssets": 186000,
+              "equity": 123000,
+              "bankDebt": 60000,
+              "payables": 1000,
+              "otherLiabilities": 2000,
+              "totalLiabilitiesAndEquity": 186000
+            },
+            "note": "Before PERMA: LTM revenue 18,000, EBITDA -31,000 (-172.2% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": -8000,
+              "workingCapital": 0,
+              "capex": -2000,
+              "taxes": 0,
+              "interest": 0,
+              "freeCashFlow": -10000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q3",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 19000,
+              "costOfSales": -6000,
+              "grossProfit": 13000,
+              "personnel": -44000,
+              "otherOpex": -2000,
+              "ebitda": -33000,
+              "depreciation": -7000,
+              "ebit": -40000,
+              "interest": 0,
+              "taxAndOther": -1000,
+              "netIncome": -41000
+            },
+            "balance": {
+              "fixedAssets": 126000,
+              "receivables": 2000,
+              "inventory": 0,
+              "cash": 60000,
+              "totalAssets": 188000,
+              "equity": 135000,
+              "bankDebt": 60000,
+              "payables": 1000,
+              "otherLiabilities": -8000,
+              "totalLiabilitiesAndEquity": 188000
+            },
+            "note": "Before PERMA: LTM revenue 19,000, EBITDA -33,000 (-173.7% margin), net debt 0.",
+            "cashflow": {
+              "ebitda": -8000,
+              "workingCapital": 0,
+              "capex": -2000,
+              "taxes": 0,
+              "interest": 0,
+              "freeCashFlow": -11000,
+              "debtChange": 0,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q4",
+            "beforePERMA": false,
+            "income": {
+              "revenue": 20000,
+              "costOfSales": -6000,
+              "grossProfit": 14000,
+              "personnel": -47000,
+              "otherOpex": -2000,
+              "ebitda": -35000,
+              "depreciation": -7000,
+              "ebit": -42000,
+              "interest": 0,
+              "taxAndOther": -2000,
+              "netIncome": -44000
+            },
+            "balance": {
+              "fixedAssets": 128000,
+              "receivables": 2000,
+              "inventory": 0,
+              "cash": 60000,
+              "totalAssets": 190000,
+              "equity": 147000,
+              "bankDebt": 60000,
+              "payables": 1000,
+              "otherLiabilities": -18000,
+              "totalLiabilitiesAndEquity": 190000
+            },
+            "note": "PERMA acquired 51% in November: 6,500 ha of bush-encroached savanna under restoration. Soil-carbon baseline measured.",
+            "cashflow": {
+              "ebitda": -9000,
+              "workingCapital": 0,
+              "capex": -2000,
+              "taxes": 0,
+              "interest": 0,
+              "freeCashFlow": -11000,
+              "debtChange": 0,
+              "equityRaised": 0
+            },
+            "decisions": [
+              "Engage verifier for the first carbon credits",
+              "Hire two rangers from the community"
+            ]
           }
         ]
       }
@@ -465,6 +1428,325 @@
             "totalAssets": 277000
           }
         ]
+      },
+      "statements": {
+        "note": "Quarterly statements (LTM income, quarter-end balance sheet, quarterly cash flow) from management accounts, unaudited; quarters before PERMA's investment from the seller's accounts",
+        "quarters": [
+          {
+            "period": "2025-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 112000,
+              "costOfSales": -40000,
+              "grossProfit": 72000,
+              "personnel": -32000,
+              "otherOpex": -13000,
+              "ebitda": 26000,
+              "depreciation": -12000,
+              "ebit": 14000,
+              "interest": -3000,
+              "taxAndOther": -1000,
+              "netIncome": 10000
+            },
+            "balance": {
+              "fixedAssets": 230000,
+              "receivables": 14000,
+              "inventory": 3000,
+              "cash": 13000,
+              "totalAssets": 260000,
+              "equity": 189000,
+              "bankDebt": 66000,
+              "payables": 4000,
+              "otherLiabilities": 1000,
+              "totalLiabilitiesAndEquity": 260000
+            },
+            "note": "Before PERMA: LTM revenue 112,000, EBITDA 26,000 (23.2% margin), net debt 53,000."
+          },
+          {
+            "period": "2025-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 113000,
+              "costOfSales": -41000,
+              "grossProfit": 72000,
+              "personnel": -32000,
+              "otherOpex": -14000,
+              "ebitda": 27000,
+              "depreciation": -12000,
+              "ebit": 15000,
+              "interest": -3000,
+              "taxAndOther": -2000,
+              "netIncome": 10000
+            },
+            "balance": {
+              "fixedAssets": 233000,
+              "receivables": 14000,
+              "inventory": 3000,
+              "cash": 13000,
+              "totalAssets": 263000,
+              "equity": 192000,
+              "bankDebt": 64000,
+              "payables": 4000,
+              "otherLiabilities": 3000,
+              "totalLiabilitiesAndEquity": 263000
+            },
+            "note": "Before PERMA: LTM revenue 113,000, EBITDA 27,000 (23.9% margin), net debt 51,000.",
+            "cashflow": {
+              "ebitda": 7000,
+              "workingCapital": 0,
+              "capex": -3000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 2000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q3",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 114000,
+              "costOfSales": -41000,
+              "grossProfit": 73000,
+              "personnel": -32000,
+              "otherOpex": -14000,
+              "ebitda": 27000,
+              "depreciation": -12000,
+              "ebit": 15000,
+              "interest": -3000,
+              "taxAndOther": -2000,
+              "netIncome": 10000
+            },
+            "balance": {
+              "fixedAssets": 235000,
+              "receivables": 14000,
+              "inventory": 3000,
+              "cash": 14000,
+              "totalAssets": 266000,
+              "equity": 195000,
+              "bankDebt": 63000,
+              "payables": 4000,
+              "otherLiabilities": 4000,
+              "totalLiabilitiesAndEquity": 266000
+            },
+            "note": "Before PERMA: LTM revenue 114,000, EBITDA 27,000 (23.7% margin), net debt 49,000.",
+            "cashflow": {
+              "ebitda": 7000,
+              "workingCapital": 0,
+              "capex": -3000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 2000,
+              "debtChange": -1000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q4",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 115000,
+              "costOfSales": -41000,
+              "grossProfit": 74000,
+              "personnel": -32000,
+              "otherOpex": -14000,
+              "ebitda": 28000,
+              "depreciation": -12000,
+              "ebit": 16000,
+              "interest": -3000,
+              "taxAndOther": -2000,
+              "netIncome": 11000
+            },
+            "balance": {
+              "fixedAssets": 237000,
+              "receivables": 14000,
+              "inventory": 3000,
+              "cash": 14000,
+              "totalAssets": 269000,
+              "equity": 198000,
+              "bankDebt": 61000,
+              "payables": 5000,
+              "otherLiabilities": 5000,
+              "totalLiabilitiesAndEquity": 269000
+            },
+            "note": "Before PERMA: LTM revenue 115,000, EBITDA 28,000 (24.3% margin), net debt 47,000.",
+            "cashflow": {
+              "ebitda": 7000,
+              "workingCapital": 0,
+              "capex": -3000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 2000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 116000,
+              "costOfSales": -42000,
+              "grossProfit": 74000,
+              "personnel": -32000,
+              "otherOpex": -14000,
+              "ebitda": 28000,
+              "depreciation": -12000,
+              "ebit": 16000,
+              "interest": -3000,
+              "taxAndOther": -2000,
+              "netIncome": 11000
+            },
+            "balance": {
+              "fixedAssets": 240000,
+              "receivables": 14000,
+              "inventory": 3000,
+              "cash": 14000,
+              "totalAssets": 272000,
+              "equity": 201000,
+              "bankDebt": 59000,
+              "payables": 5000,
+              "otherLiabilities": 7000,
+              "totalLiabilitiesAndEquity": 272000
+            },
+            "note": "Before PERMA: LTM revenue 116,000, EBITDA 28,000 (24.1% margin), net debt 45,000.",
+            "cashflow": {
+              "ebitda": 7000,
+              "workingCapital": 0,
+              "capex": -3000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 2000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 118000,
+              "costOfSales": -42000,
+              "grossProfit": 76000,
+              "personnel": -32000,
+              "otherOpex": -14000,
+              "ebitda": 29000,
+              "depreciation": -12000,
+              "ebit": 17000,
+              "interest": -3000,
+              "taxAndOther": -3000,
+              "netIncome": 11000
+            },
+            "balance": {
+              "fixedAssets": 242000,
+              "receivables": 15000,
+              "inventory": 4000,
+              "cash": 14000,
+              "totalAssets": 274000,
+              "equity": 204000,
+              "bankDebt": 58000,
+              "payables": 5000,
+              "otherLiabilities": 7000,
+              "totalLiabilitiesAndEquity": 274000
+            },
+            "note": "Before PERMA: LTM revenue 118,000, EBITDA 29,000 (24.6% margin), net debt 44,000.",
+            "cashflow": {
+              "ebitda": 7000,
+              "workingCapital": 0,
+              "capex": -3000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 2000,
+              "debtChange": -1000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q3",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 119000,
+              "costOfSales": -43000,
+              "grossProfit": 76000,
+              "personnel": -33000,
+              "otherOpex": -14000,
+              "ebitda": 29000,
+              "depreciation": -12000,
+              "ebit": 17000,
+              "interest": -3000,
+              "taxAndOther": -2000,
+              "netIncome": 12000
+            },
+            "balance": {
+              "fixedAssets": 244000,
+              "receivables": 15000,
+              "inventory": 4000,
+              "cash": 15000,
+              "totalAssets": 277000,
+              "equity": 207000,
+              "bankDebt": 57000,
+              "payables": 5000,
+              "otherLiabilities": 8000,
+              "totalLiabilitiesAndEquity": 277000
+            },
+            "note": "Before PERMA: LTM revenue 119,000, EBITDA 29,000 (24.4% margin), net debt 42,000.",
+            "cashflow": {
+              "ebitda": 7000,
+              "workingCapital": 0,
+              "capex": -3000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -1000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q4",
+            "beforePERMA": false,
+            "income": {
+              "revenue": 120000,
+              "costOfSales": -43000,
+              "grossProfit": 77000,
+              "personnel": -32000,
+              "otherOpex": -14000,
+              "ebitda": 30000,
+              "depreciation": -12000,
+              "ebit": 18000,
+              "interest": -3000,
+              "taxAndOther": -3000,
+              "netIncome": 12000
+            },
+            "balance": {
+              "fixedAssets": 247000,
+              "receivables": 15000,
+              "inventory": 4000,
+              "cash": 15000,
+              "totalAssets": 280000,
+              "equity": 210000,
+              "bankDebt": 55000,
+              "payables": 5000,
+              "otherLiabilities": 10000,
+              "totalLiabilitiesAndEquity": 280000
+            },
+            "note": "PERMA acquired 60% in December: 310 ha of cork oak, olives and grazing. First cork harvest planned for 2027.",
+            "cashflow": {
+              "ebitda": 8000,
+              "workingCapital": 0,
+              "capex": -3000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            },
+            "decisions": [
+              "Appraisal-based price agreed with the family",
+              "Join the regional agroforestry cooperative"
+            ]
+          }
+        ]
       }
     },
     {
@@ -588,6 +1870,324 @@
             "cash": 20000,
             "equity": 90000,
             "totalAssets": 257000
+          }
+        ]
+      },
+      "statements": {
+        "note": "Quarterly statements (LTM income, quarter-end balance sheet, quarterly cash flow) from management accounts, unaudited; quarters before PERMA's investment from the seller's accounts",
+        "quarters": [
+          {
+            "period": "2025-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 442000,
+              "costOfSales": -221000,
+              "grossProfit": 221000,
+              "personnel": -126000,
+              "otherOpex": -53000,
+              "ebitda": 42000,
+              "depreciation": -18000,
+              "ebit": 24000,
+              "interest": -5000,
+              "taxAndOther": -4000,
+              "netIncome": 15000
+            },
+            "balance": {
+              "fixedAssets": 140000,
+              "receivables": 54000,
+              "inventory": 31000,
+              "cash": 17000,
+              "totalAssets": 242000,
+              "equity": 56000,
+              "bankDebt": 94000,
+              "payables": 24000,
+              "otherLiabilities": 68000,
+              "totalLiabilitiesAndEquity": 242000
+            },
+            "note": "Before PERMA: LTM revenue 442,000, EBITDA 42,000 (9.5% margin), net debt 77,000."
+          },
+          {
+            "period": "2025-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 447000,
+              "costOfSales": -224000,
+              "grossProfit": 224000,
+              "personnel": -127000,
+              "otherOpex": -54000,
+              "ebitda": 43000,
+              "depreciation": -18000,
+              "ebit": 25000,
+              "interest": -4000,
+              "taxAndOther": -5000,
+              "netIncome": 16000
+            },
+            "balance": {
+              "fixedAssets": 140000,
+              "receivables": 55000,
+              "inventory": 31000,
+              "cash": 18000,
+              "totalAssets": 244000,
+              "equity": 62000,
+              "bankDebt": 92000,
+              "payables": 24000,
+              "otherLiabilities": 66000,
+              "totalLiabilitiesAndEquity": 244000
+            },
+            "note": "Before PERMA: LTM revenue 447,000, EBITDA 43,000 (9.6% margin), net debt 74,000.",
+            "cashflow": {
+              "ebitda": 11000,
+              "workingCapital": -1000,
+              "capex": -5000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q3",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 452000,
+              "costOfSales": -226000,
+              "grossProfit": 226000,
+              "personnel": -128000,
+              "otherOpex": -54000,
+              "ebitda": 44000,
+              "depreciation": -18000,
+              "ebit": 26000,
+              "interest": -4000,
+              "taxAndOther": -5000,
+              "netIncome": 17000
+            },
+            "balance": {
+              "fixedAssets": 142000,
+              "receivables": 56000,
+              "inventory": 32000,
+              "cash": 18000,
+              "totalAssets": 247000,
+              "equity": 68000,
+              "bankDebt": 89000,
+              "payables": 25000,
+              "otherLiabilities": 65000,
+              "totalLiabilitiesAndEquity": 247000
+            },
+            "note": "Before PERMA: LTM revenue 452,000, EBITDA 44,000 (9.7% margin), net debt 71,000.",
+            "cashflow": {
+              "ebitda": 11000,
+              "workingCapital": -1000,
+              "capex": -5000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -3000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2025-Q4",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 458000,
+              "costOfSales": -229000,
+              "grossProfit": 229000,
+              "personnel": -128000,
+              "otherOpex": -55000,
+              "ebitda": 46000,
+              "depreciation": -18000,
+              "ebit": 28000,
+              "interest": -4000,
+              "taxAndOther": -6000,
+              "netIncome": 18000
+            },
+            "balance": {
+              "fixedAssets": 143000,
+              "receivables": 56000,
+              "inventory": 32000,
+              "cash": 18000,
+              "totalAssets": 250000,
+              "equity": 73000,
+              "bankDebt": 85000,
+              "payables": 25000,
+              "otherLiabilities": 67000,
+              "totalLiabilitiesAndEquity": 250000
+            },
+            "note": "Before PERMA: LTM revenue 458,000, EBITDA 46,000 (10.0% margin), net debt 67,000.",
+            "cashflow": {
+              "ebitda": 12000,
+              "workingCapital": -1000,
+              "capex": -5000,
+              "taxes": -1000,
+              "interest": -1000,
+              "freeCashFlow": 3000,
+              "debtChange": -4000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q1",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 463000,
+              "costOfSales": -232000,
+              "grossProfit": 232000,
+              "personnel": -129000,
+              "otherOpex": -56000,
+              "ebitda": 47000,
+              "depreciation": -18000,
+              "ebit": 29000,
+              "interest": -4000,
+              "taxAndOther": -6000,
+              "netIncome": 19000
+            },
+            "balance": {
+              "fixedAssets": 144000,
+              "receivables": 57000,
+              "inventory": 32000,
+              "cash": 19000,
+              "totalAssets": 252000,
+              "equity": 78000,
+              "bankDebt": 83000,
+              "payables": 25000,
+              "otherLiabilities": 66000,
+              "totalLiabilitiesAndEquity": 252000
+            },
+            "note": "Before PERMA: LTM revenue 463,000, EBITDA 47,000 (10.2% margin), net debt 64,000.",
+            "cashflow": {
+              "ebitda": 12000,
+              "workingCapital": -1000,
+              "capex": -5000,
+              "taxes": -2000,
+              "interest": -1000,
+              "freeCashFlow": 4000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q2",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 469000,
+              "costOfSales": -234000,
+              "grossProfit": 234000,
+              "personnel": -129000,
+              "otherOpex": -56000,
+              "ebitda": 49000,
+              "depreciation": -18000,
+              "ebit": 31000,
+              "interest": -4000,
+              "taxAndOther": -7000,
+              "netIncome": 20000
+            },
+            "balance": {
+              "fixedAssets": 145000,
+              "receivables": 58000,
+              "inventory": 33000,
+              "cash": 19000,
+              "totalAssets": 255000,
+              "equity": 84000,
+              "bankDebt": 80000,
+              "payables": 26000,
+              "otherLiabilities": 65000,
+              "totalLiabilitiesAndEquity": 255000
+            },
+            "note": "Before PERMA: LTM revenue 469,000, EBITDA 49,000 (10.4% margin), net debt 61,000.",
+            "cashflow": {
+              "ebitda": 12000,
+              "workingCapital": -1000,
+              "capex": -5000,
+              "taxes": -2000,
+              "interest": -1000,
+              "freeCashFlow": 4000,
+              "debtChange": -3000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q3",
+            "beforePERMA": true,
+            "income": {
+              "revenue": 474000,
+              "costOfSales": -237000,
+              "grossProfit": 237000,
+              "personnel": -130000,
+              "otherOpex": -57000,
+              "ebitda": 50000,
+              "depreciation": -18000,
+              "ebit": 32000,
+              "interest": -4000,
+              "taxAndOther": -7000,
+              "netIncome": 21000
+            },
+            "balance": {
+              "fixedAssets": 145000,
+              "receivables": 58000,
+              "inventory": 33000,
+              "cash": 20000,
+              "totalAssets": 257000,
+              "equity": 90000,
+              "bankDebt": 78000,
+              "payables": 26000,
+              "otherLiabilities": 63000,
+              "totalLiabilitiesAndEquity": 257000
+            },
+            "note": "Before PERMA: LTM revenue 474,000, EBITDA 50,000 (10.5% margin), net debt 58,000.",
+            "cashflow": {
+              "ebitda": 12000,
+              "workingCapital": -1000,
+              "capex": -5000,
+              "taxes": -2000,
+              "interest": -1000,
+              "freeCashFlow": 4000,
+              "debtChange": -2000,
+              "equityRaised": 0
+            }
+          },
+          {
+            "period": "2026-Q4",
+            "beforePERMA": false,
+            "income": {
+              "revenue": 480000,
+              "costOfSales": -240000,
+              "grossProfit": 240000,
+              "personnel": -130000,
+              "otherOpex": -58000,
+              "ebitda": 52000,
+              "depreciation": -18000,
+              "ebit": 34000,
+              "interest": -4000,
+              "taxAndOther": -8000,
+              "netIncome": 22000
+            },
+            "balance": {
+              "fixedAssets": 147000,
+              "receivables": 59000,
+              "inventory": 34000,
+              "cash": 20000,
+              "totalAssets": 260000,
+              "equity": 95000,
+              "bankDebt": 75000,
+              "payables": 26000,
+              "otherLiabilities": 64000,
+              "totalLiabilitiesAndEquity": 260000
+            },
+            "note": "PERMA acquired 40% in December; 85 cows, cheese sold through 14 farm shops and two Frankfurt markets.",
+            "cashflow": {
+              "ebitda": 13000,
+              "workingCapital": -1000,
+              "capex": -5000,
+              "taxes": -2000,
+              "interest": -1000,
+              "freeCashFlow": 4000,
+              "debtChange": -3000,
+              "equityRaised": 0
+            },
+            "decisions": [
+              "Approve new cheese cellar (40k)"
+            ]
           }
         ]
       }

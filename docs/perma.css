@@ -811,3 +811,15 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .rfil { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 2px 0 6px; } .rfil b { color: var(--accent); }
 a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1px dotted var(--faint); } a.lk:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .rconc > div.clk { cursor: pointer; border-radius: 6px; } .rconc > div.clk:hover span:first-child { color: var(--accent); text-decoration: underline; }
+
+/* Company reports */
+.cotabs { flex-wrap: wrap; margin-bottom: 12px; }
+.rchips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.rchips .chip { font-family: var(--mono); font-size: 11px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
+.rchips .chip.pre { opacity: .7; } .rchips .chip.on { background: var(--accent); color: var(--bg); border-color: var(--accent); opacity: 1; }
+.codoc { border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; background: var(--panel); }
+.codoc h3 { margin: 4px 0 8px; } .codoc h4 { font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .1em; color: var(--accent); margin: 14px 0 6px; }
+.codoc p { max-width: 80ch; line-height: 1.5; } .codoc ul, .codec ul { margin: 4px 0 0 18px; line-height: 1.6; }
+.codoc-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; } .codoc-g .fin td:first-child { min-width: 0; background: transparent; }
+.codec { display: grid; gap: 12px; } .codec > div { border-left: 2px solid var(--accent); padding-left: 12px; }
+#deckprint.coprint .slide { height: auto; min-height: 0; }
