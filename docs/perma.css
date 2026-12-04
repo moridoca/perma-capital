@@ -793,3 +793,10 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .rgrp { width: auto; } .rgrp button { flex: none; padding: 4px 12px; min-height: 30px; font-size: 12.5px; }
 .rsecs { margin: 4px 0 2px; }
 .rt td .pill { font-size: 9.5px; } .op .fa { font-size: 12px; }
+
+/* Chart hover */
+.rchart rect.hit { fill: transparent; cursor: crosshair; } .rchart rect.hit.on { fill: var(--ink); opacity: 0.06; }
+.ctip { position: fixed; z-index: 60; pointer-events: none; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; box-shadow: 0 12px 30px rgba(0,0,0,.45); font-size: 12px; min-width: 170px; }
+.ctip b { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 4px; letter-spacing: .04em; }
+.ctip div { display: flex; align-items: center; gap: 8px; padding: 1px 0; } .ctip i { width: 9px; height: 9px; border-radius: 2px; flex: none; } .ctip span { color: var(--muted); flex: 1; } .ctip em { font-style: normal; font-family: var(--mono); font-weight: 600; color: var(--ink); }
+.rtiles .tiph { cursor: help; } .rtiles .tiph:hover { background: var(--panel2); } .rtiles .tiph .k::after { content: ' ⓘ'; color: var(--faint); }
