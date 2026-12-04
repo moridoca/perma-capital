@@ -1474,6 +1474,7 @@
     for (let i = 0; i <= 4; i++) { const v = mn + (mx - mn) * i / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (L - 6) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end">' + fm(v) + '</text>' }
     const n = Math.max(1, cats.length), gw = iw / n, bw = Math.min(40, (gw * 0.72) / Math.max(1, bars.length))
     let b = ''
+    if (o.pre) b += '<rect class="prez" x="' + L + '" y="' + T + '" width="' + (gw * o.pre).toFixed(1) + '" height="' + ih + '"/><text class="lb" x="' + (L + 6) + '" y="' + (T + 14) + '">' + esc(o.preLabel || 'before PERMA') + '</text>'
     cats.forEach((c, i) => {
       const x0 = L + gw * i + (gw - bw * bars.length) / 2
       bars.forEach((s, k) => { const v = s.v[i]; if (!isNum(v)) return; const y1 = y(Math.max(0, v)), y2 = y(Math.min(0, v))
@@ -1510,6 +1511,8 @@
     if (!P.ok.length) return '<p class="note">' + (P.loading ? 'Loading the report files…' : 'The recorded report files could not be read as perma-report/1.') + '</p>'
     return ''
   }
+  // Quarterly history a company entry may carry (figures before PERMA's investment), as company-shaped entries.
+  const histOf = (c) => (c && c.history && Array.isArray(c.history.quarters) ? c.history.quarters : []).map((h) => ({ period: h.period, c: { name: c.name, pnl: { revenue: h.revenue, ebitda: h.ebitda, ebit: h.ebit, netIncome: h.netIncome }, balanceSheet: { netDebt: h.netDebt, cash: h.cash, equity: h.equity, totalAssets: h.totalAssets }, kpis: {} } }))
   // Holdings of the latest report with their metrics and the previous report's entry.
   function pfHold(P) {
     const last = P.ok[P.ok.length - 1], prev = P.ok.length > 1 ? P.ok[P.ok.length - 2] : null
@@ -1532,7 +1535,13 @@
     // look-through debt across quarters
     const qn = P.ok.map((q) => q.p), ndQ = P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz((c.balanceSheet || {}).netDebt) || 0), 0)), eQ = P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz((c.pnl || {}).ebitda) || 0), 0))
     const levQ = P.ok.map((q) => ltLev(q.j.companies.map((c) => ({ m: coM(c) }))))
-    h += '<div class="rcols">' + rSec('Look-through debt', 'all companies at 100 %, each quarter', rbar('Net debt and EBITDA (LTM) of the portfolio companies', qn, [{ n: 'Net debt', c: C_ND, v: ndQ }, { n: 'EBITDA LTM', c: C_E, v: eQ }], { n: 'Net debt / EBITDA (profitable)', c: C_LN, v: levQ, f: (v) => v.toFixed(1) + '×' }))
+    // pro forma before the first report: today's companies with the history their entries carry
+    const HP = {}
+    j.companies.forEach((c) => histOf(c).forEach((x) => { if (qn.includes(x.period)) return; (HP[x.period] = HP[x.period] || []).push(x.c) }))
+    const hp = Object.keys(HP).sort().filter((p) => p < qn[0])
+    const qn2 = hp.concat(qn), nd2 = hp.map((p) => HP[p].reduce((a, c) => a + (nz(c.balanceSheet.netDebt) || 0), 0)).concat(ndQ), e2 = hp.map((p) => HP[p].reduce((a, c) => a + (nz(c.pnl.ebitda) || 0), 0)).concat(eQ)
+    const lev2 = hp.map((p) => ltLev(HP[p].map((c) => ({ m: coM(c) })))).concat(levQ)
+    h += '<div class="rcols">' + rSec('Look-through debt', hp.length ? 'grey: pro forma, today\'s companies before PERMA' : 'all companies at 100 %, each quarter', rbar('Net debt and EBITDA (LTM) of the portfolio companies', qn2, [{ n: 'Net debt', c: C_ND, v: nd2 }, { n: 'EBITDA LTM', c: C_E, v: e2 }], { n: 'Net debt / EBITDA (profitable)', c: C_LN, v: lev2, f: (v) => v.toFixed(1) + '×' }, { pre: hp.length, preLabel: 'pro forma, before PERMA' }))
     // maturity wall
     const Y = new Date(state.chainTime * 1000).getUTCFullYear(), yrs = [], mat = {}
     cs.forEach((x) => { if (x.m.mats) Object.entries(x.m.mats).forEach(([y, v]) => { if (!isNum(v)) return; const k = +y > Y + 5 ? (Y + 6) + '+' : String(y); mat[k] = mat[k] || {}; mat[k][x.c.name] = (mat[k][x.c.name] || 0) + v; if (!yrs.includes(k)) yrs.push(k) }) })
@@ -1566,7 +1575,8 @@
     const back = '<div class="deckbar"><button class="btn ghost sm" data-rco="">← All holdings</button></div>'
     if (!qs.length) return back + '<p class="note">' + esc(name) + ' is not in any recorded report.</p>'
     const L = qs[qs.length - 1], c = L.j.companies.find((x) => x.name === name), m = coM(c), P0 = qs.length > 1 ? qs[qs.length - 2].j.companies.find((x) => x.name === name) : null
-    const all = qs.map((q) => { const cc = q.j.companies.find((x) => x.name === name); return { q, c: cc, m: coM(cc) } })
+    const hist = histOf(c).filter((x) => !qs.some((q) => q.p === x.period) && x.period < qs[0].p)
+    const all = hist.map((x) => ({ q: { p: x.period }, c: x.c, m: coM(x.c), pre: true })).concat(qs.map((q) => { const cc = q.j.companies.find((x) => x.name === name); return { q, c: cc, m: coM(cc) } }))
     const nav = navF(d), moic = nz(c.cost) ? c.fairValue / c.cost : null, inLast = P.ok[P.ok.length - 1] === L
     let h = back + '<div class="op"><div class="op-h"><div><span class="op-k">' + esc(f.symbol) + ' · ' + esc(m.sector) + (m.sub ? ' · ' + esc(m.sub) : '') + ' · ' + esc(m.region) + (c.country ? ' · ' + esc(c.country) : '') + '</span><h2>' + esc(name) + '</h2><p>' +
       (c.ownershipPct != null ? c.ownershipPct + ' % stake' : 'stake not stated') + (c.acquired ? ' · acquired ' + esc(c.acquired) : '') + ' · ' + stPill(m.st, m.why) + ' <small class="fa">' + esc(m.why) + '</small>' + (inLast ? '' : ' · <span class="pill warn">no longer in the latest report</span>') + '</p></div>' +
@@ -1574,20 +1584,20 @@
     h += rTiles([['Multiple on cost', fX(moic), P0 ? 'fair value ' + fD(c.fairValue / P0.fairValue - 1) + ' vs ' + esc(qs[qs.length - 2].p) : 'first report'], ['Revenue LTM', fM(m.rev), P0 && isNum((P0.pnl || {}).revenue) && m.rev != null ? fD(m.rev / P0.pnl.revenue - 1) + ' vs prior' : ''], ['EBITDA margin', fP(m.margin), 'EBITDA ' + fM(m.e)],
       ['Net debt / EBITDA', m.lev != null ? fX(m.lev) : m.nd != null && m.nd <= 0 ? 'net cash' : '–', m.cov ? 'covenant ' + fX(m.cov) + ' · headroom ' + fP(m.head) : 'no covenant reported'], ['Interest cover', fX(m.icov), m.rate != null ? 'rate ' + m.rate + ' %' : ''], ['Cash runway', m.runway != null ? Math.round(m.runway) + ' months' : '–', m.runway != null ? 'cash / monthly burn' : 'profitable or no cash figure']])
     const cats = all.map((x) => x.q.p)
-    h += '<div class="rcols">' + rbar('Revenue and EBITDA (LTM)', cats, [{ n: 'Revenue', c: C_V, v: all.map((x) => x.m.rev) }, { n: 'EBITDA', c: C_E, v: all.map((x) => x.m.e) }], { n: 'EBITDA margin', c: C_LN, v: all.map((x) => (x.m.margin != null ? x.m.margin * 100 : null)), f: (v) => v.toFixed(0) + '%' }) +
-      rbar('Fair value and cost', cats, [{ n: 'Cost', c: '#777D72', v: all.map((x) => nz(x.c.cost)) }, { n: 'Fair value', c: C_E, v: all.map((x) => nz(x.c.fairValue)) }], { n: 'Net debt / EBITDA', c: C_ND, v: all.map((x) => x.m.lev), f: (v) => v.toFixed(1) + '×' }) + '</div>'
-    const row = (k, fn, cls) => '<tr class="' + (cls || '') + '"><td>' + k + '</td>' + all.map((x) => '<td class="num">' + fn(x) + '</td>').join('') + '</tr>'
+    h += '<div class="rcols">' + rbar('Revenue and EBITDA (LTM)', cats, [{ n: 'Revenue', c: C_V, v: all.map((x) => x.m.rev) }, { n: 'EBITDA', c: C_E, v: all.map((x) => x.m.e) }], { n: 'EBITDA margin', c: C_LN, v: all.map((x) => (x.m.margin != null ? x.m.margin * 100 : null)), f: (v) => v.toFixed(0) + '%' }, { pre: hist.length }) +
+      rbar('Net debt and leverage', cats, [{ n: 'Net debt', c: C_ND, v: all.map((x) => x.m.nd) }, { n: 'Fair value', c: C_E, v: all.map((x) => nz(x.c.fairValue)) }], { n: 'Net debt / EBITDA', c: C_LN, v: all.map((x) => x.m.lev), f: (v) => v.toFixed(1) + '×' }, { pre: hist.length }) + '</div>'
+    const row = (k, fn, cls) => '<tr class="' + (cls || '') + '"><td>' + k + '</td>' + all.map((x) => '<td class="num' + (x.pre ? ' pre' : '') + '">' + fn(x) + '</td>').join('') + '</tr>'
     const kpiKeys = [...new Set(all.flatMap((x) => Object.keys(x.c.kpis || {})))].filter((k) => !['ebitdaMarginPct', 'netDebtToEbitda'].includes(k))
     const lab = (k) => k.replace(/([A-Z])/g, ' $1').replace(/Pct$/, ' %').replace(/^./, (s) => s.toUpperCase())
-    h += rSec('Financials by quarter', 'GP-reported, mUSDC', '<div class="rtab"><table class="fin"><thead><tr><th></th>' + cats.map((p) => '<th>' + esc(p) + '</th>').join('') + '</tr></thead><tbody>' +
+    h += rSec('Financials by quarter', 'GP-reported, mUSDC' + (hist.length ? ' · grey columns: before PERMA (' + esc((c.history && c.history.note) || 'company history') + ')' : ''), '<div class="rtab"><table class="fin"><thead><tr><th></th>' + all.map((x) => '<th class="' + (x.pre ? 'pre' : '') + '">' + esc(x.q.p) + '</th>').join('') + '</tr></thead><tbody>' +
       '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Profit and loss (LTM)</td></tr>' + row('Revenue', (x) => f0(x.m.rev)) + row('EBITDA', (x) => f0(x.m.e), 's') + row('EBITDA margin', (x) => fP(x.m.margin), 'm') + row('EBIT', (x) => f0(nz((x.c.pnl || {}).ebit))) + row('Net income', (x) => f0(nz((x.c.pnl || {}).netIncome))) +
       '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Balance sheet</td></tr>' + row('Total assets', (x) => f0(nz((x.c.balanceSheet || {}).totalAssets))) + row('Cash', (x) => f0(x.m.cash)) + row('Net debt', (x) => f0(x.m.nd), 's') + row('Equity', (x) => f0(nz((x.c.balanceSheet || {}).equity))) + row('Net debt / EBITDA', (x) => fX(x.m.lev), 'm') +
-      '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Valuation</td></tr>' + row('Cost', (x) => f0(nz(x.c.cost))) + row('Fair value', (x) => f0(nz(x.c.fairValue)), 't') + row('Multiple on cost', (x) => fX(nz(x.c.cost) ? x.c.fairValue / x.c.cost : null), 'm') + row('Status', (x) => stPill(x.m.st, x.m.why)) +
+      '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Valuation</td></tr>' + row('Cost', (x) => f0(nz(x.c.cost))) + row('Fair value', (x) => f0(nz(x.c.fairValue)), 't') + row('Multiple on cost', (x) => fX(nz(x.c.cost) ? x.c.fairValue / x.c.cost : null), 'm') + row('Status', (x) => (x.pre ? '–' : stPill(x.m.st, x.m.why))) +
       (kpiKeys.length ? '<tr class="hd"><td colspan="' + (cats.length + 1) + '">Operating figures</td></tr>' + kpiKeys.map((k) => row(esc(lab(k)), (x) => { const v = (x.c.kpis || {})[k]; return isNum(v) ? v.toLocaleString('en-US') : v == null ? '–' : esc(String(v)) })).join('') : '') + '</tbody></table></div>')
     h += '<div class="op-g"><section><h3>Valuation</h3><p>' + esc(c.valuationMethod || 'not stated') + '</p><h3>Source of the figures</h3><p>' + esc(c.source || 'not stated') + '</p></section><section><h3>Debt</h3>' +
       (c.debt ? '<dl class="op-dl"><div><dt>Lender</dt><dd>' + esc(m.lender || '–') + '</dd></div><div><dt>Gross debt</dt><dd>' + f0(m.gross) + '</dd></div><div><dt>Interest rate</dt><dd>' + (m.rate != null ? m.rate + ' %' : '–') + '</dd></div><div><dt>Covenant</dt><dd>' + (m.cov ? 'net debt / EBITDA ≤ ' + fX(m.cov) : '–') + '</dd></div><div><dt>Repayments</dt><dd>' + (m.mats ? Object.entries(m.mats).map(([y, v]) => esc(y) + ': ' + fM(v)).join(' · ') : '–') + '</dd></div></dl>'
         : '<p class="fa">' + (m.nd != null && m.nd <= 0 ? 'No debt: net cash of ' + f0(-m.nd) + '.' : 'The report gives no debt details for this company.') + '</p>') + '</section></div>'
-    h += '<p class="op-f">From the recorded report' + (qs.length > 1 ? 's ' + cats.join(', ') : ' ' + esc(L.p)) + ' (file ' + esc(L.r.uri) + ', hash ' + esc(L.r.hash.slice(0, 10)) + '…' + (L.fl.state === 'ok' ? ', verified' : ', NOT verified') + '). Margins, leverage, cover, runway and status are computed here from the figures in the file.' + (L.j.example ? ' Example data.' : '') + '</p></div>'
+    h += '<p class="op-f">From the recorded report' + (qs.length > 1 ? 's ' + qs.map((q) => esc(q.p)).join(', ') : ' ' + esc(L.p)) + (hist.length ? '; the ' + hist.length + ' grey quarters before that come from the company history inside the latest file, not from recorded reports' : '') + ' (file ' + esc(L.r.uri) + ', hash ' + esc(L.r.hash.slice(0, 10)) + '…' + (L.fl.state === 'ok' ? ', verified' : ', NOT verified') + '). Margins, leverage, cover, runway and status are computed here from the figures in the file.' + (L.j.example ? ' Example data.' : '') + '</p></div>'
     return h
   }
 
