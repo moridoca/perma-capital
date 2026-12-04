@@ -51,6 +51,77 @@
           "2031": 152000
         },
         "covenantNetDebtToEbitda": 3.5
+      },
+      "history": {
+        "note": "Quarterly LTM figures before PERMA's investment, from the seller's and management accounts (unaudited)",
+        "quarters": [
+          {
+            "period": "2025-Q1",
+            "revenue": 1350000,
+            "ebitda": 100000,
+            "ebit": 65000,
+            "netIncome": 40000,
+            "netDebt": 395000,
+            "cash": 53000,
+            "equity": 318000,
+            "totalAssets": 1034000
+          },
+          {
+            "period": "2025-Q2",
+            "revenue": 1366000,
+            "ebitda": 104000,
+            "ebit": 69000,
+            "netIncome": 42000,
+            "netDebt": 388000,
+            "cash": 54000,
+            "equity": 331000,
+            "totalAssets": 1045000
+          },
+          {
+            "period": "2025-Q3",
+            "revenue": 1382000,
+            "ebitda": 108000,
+            "ebit": 73000,
+            "netIncome": 45000,
+            "netDebt": 380000,
+            "cash": 55000,
+            "equity": 345000,
+            "totalAssets": 1056000
+          },
+          {
+            "period": "2025-Q4",
+            "revenue": 1399000,
+            "ebitda": 112000,
+            "ebit": 77000,
+            "netIncome": 47000,
+            "netDebt": 372000,
+            "cash": 56000,
+            "equity": 359000,
+            "totalAssets": 1067000
+          },
+          {
+            "period": "2026-Q1",
+            "revenue": 1416000,
+            "ebitda": 116000,
+            "ebit": 81000,
+            "netIncome": 50000,
+            "netDebt": 365000,
+            "cash": 58000,
+            "equity": 372000,
+            "totalAssets": 1078000
+          },
+          {
+            "period": "2026-Q2",
+            "revenue": 1433000,
+            "ebitda": 121000,
+            "ebit": 86000,
+            "netIncome": 52000,
+            "netDebt": 358000,
+            "cash": 59000,
+            "equity": 386000,
+            "totalAssets": 1089000
+          }
+        ]
       }
     },
     {
@@ -92,6 +163,88 @@
           "2030": 25000
         },
         "covenantNetDebtToEbitda": 3.0
+      },
+      "history": {
+        "note": "Quarterly LTM figures before PERMA's investment, from the seller's and management accounts (unaudited)",
+        "quarters": [
+          {
+            "period": "2025-Q1",
+            "revenue": 1026000,
+            "ebitda": 43000,
+            "ebit": 22000,
+            "netIncome": 13000,
+            "netDebt": 86000,
+            "cash": 34000,
+            "equity": 108000,
+            "totalAssets": 484000
+          },
+          {
+            "period": "2025-Q2",
+            "revenue": 1036000,
+            "ebitda": 46000,
+            "ebit": 25000,
+            "netIncome": 15000,
+            "netDebt": 82000,
+            "cash": 35000,
+            "equity": 114000,
+            "totalAssets": 489000
+          },
+          {
+            "period": "2025-Q3",
+            "revenue": 1047000,
+            "ebitda": 49000,
+            "ebit": 28000,
+            "netIncome": 16000,
+            "netDebt": 79000,
+            "cash": 36000,
+            "equity": 120000,
+            "totalAssets": 494000
+          },
+          {
+            "period": "2025-Q4",
+            "revenue": 1057000,
+            "ebitda": 51000,
+            "ebit": 30000,
+            "netIncome": 18000,
+            "netDebt": 75000,
+            "cash": 37000,
+            "equity": 126000,
+            "totalAssets": 499000
+          },
+          {
+            "period": "2026-Q1",
+            "revenue": 1068000,
+            "ebitda": 54000,
+            "ebit": 33000,
+            "netIncome": 19000,
+            "netDebt": 71000,
+            "cash": 38000,
+            "equity": 132000,
+            "totalAssets": 504000
+          },
+          {
+            "period": "2026-Q2",
+            "revenue": 1078000,
+            "ebitda": 56000,
+            "ebit": 35000,
+            "netIncome": 21000,
+            "netDebt": 67000,
+            "cash": 38000,
+            "equity": 138000,
+            "totalAssets": 510000
+          },
+          {
+            "period": "2026-Q3",
+            "revenue": 1089000,
+            "ebitda": 59000,
+            "ebit": 38000,
+            "netIncome": 22000,
+            "netDebt": 64000,
+            "cash": 39000,
+            "equity": 144000,
+            "totalAssets": 515000
+          }
+        ]
       }
     },
     {
@@ -134,6 +287,88 @@
           "2031": 60000
         },
         "covenantNetDebtToEbitda": 3.5
+      },
+      "history": {
+        "note": "Quarterly LTM figures before PERMA's investment, from the seller's and management accounts (unaudited)",
+        "quarters": [
+          {
+            "period": "2025-Q1",
+            "revenue": 991000,
+            "ebitda": 65000,
+            "ebit": 42000,
+            "netIncome": 25000,
+            "netDebt": 187000,
+            "cash": 60000,
+            "equity": 164000,
+            "totalAssets": 837000
+          },
+          {
+            "period": "2025-Q2",
+            "revenue": 1006000,
+            "ebitda": 68000,
+            "ebit": 45000,
+            "netIncome": 27000,
+            "netDebt": 182000,
+            "cash": 62000,
+            "equity": 173000,
+            "totalAssets": 846000
+          },
+          {
+            "period": "2025-Q3",
+            "revenue": 1021000,
+            "ebitda": 71000,
+            "ebit": 48000,
+            "netIncome": 28000,
+            "netDebt": 176000,
+            "cash": 63000,
+            "equity": 182000,
+            "totalAssets": 855000
+          },
+          {
+            "period": "2025-Q4",
+            "revenue": 1036000,
+            "ebitda": 75000,
+            "ebit": 52000,
+            "netIncome": 30000,
+            "netDebt": 171000,
+            "cash": 64000,
+            "equity": 192000,
+            "totalAssets": 864000
+          },
+          {
+            "period": "2026-Q1",
+            "revenue": 1052000,
+            "ebitda": 78000,
+            "ebit": 55000,
+            "netIncome": 32000,
+            "netDebt": 166000,
+            "cash": 66000,
+            "equity": 202000,
+            "totalAssets": 873000
+          },
+          {
+            "period": "2026-Q2",
+            "revenue": 1068000,
+            "ebitda": 81000,
+            "ebit": 58000,
+            "netIncome": 34000,
+            "netDebt": 161000,
+            "cash": 67000,
+            "equity": 211000,
+            "totalAssets": 882000
+          },
+          {
+            "period": "2026-Q3",
+            "revenue": 1084000,
+            "ebitda": 85000,
+            "ebit": 62000,
+            "netIncome": 36000,
+            "netDebt": 155000,
+            "cash": 69000,
+            "equity": 220000,
+            "totalAssets": 891000
+          }
+        ]
       }
     },
     {
@@ -176,6 +411,88 @@
           "2031": 90000
         },
         "covenantNetDebtToEbitda": 3.75
+      },
+      "history": {
+        "note": "Quarterly LTM figures before PERMA's investment, from the seller's and management accounts (unaudited)",
+        "quarters": [
+          {
+            "period": "2025-Q1",
+            "revenue": 1229000,
+            "ebitda": 54000,
+            "ebit": 27000,
+            "netIncome": 14000,
+            "netDebt": 212000,
+            "cash": 26000,
+            "equity": 216000,
+            "totalAssets": 763000
+          },
+          {
+            "period": "2025-Q2",
+            "revenue": 1239000,
+            "ebitda": 57000,
+            "ebit": 30000,
+            "netIncome": 15000,
+            "netDebt": 207000,
+            "cash": 26000,
+            "equity": 222000,
+            "totalAssets": 771000
+          },
+          {
+            "period": "2025-Q3",
+            "revenue": 1249000,
+            "ebitda": 60000,
+            "ebit": 33000,
+            "netIncome": 17000,
+            "netDebt": 202000,
+            "cash": 27000,
+            "equity": 229000,
+            "totalAssets": 779000
+          },
+          {
+            "period": "2025-Q4",
+            "revenue": 1259000,
+            "ebitda": 63000,
+            "ebit": 36000,
+            "netIncome": 19000,
+            "netDebt": 198000,
+            "cash": 28000,
+            "equity": 235000,
+            "totalAssets": 787000
+          },
+          {
+            "period": "2026-Q1",
+            "revenue": 1269000,
+            "ebitda": 66000,
+            "ebit": 39000,
+            "netIncome": 20000,
+            "netDebt": 194000,
+            "cash": 28000,
+            "equity": 241000,
+            "totalAssets": 795000
+          },
+          {
+            "period": "2026-Q2",
+            "revenue": 1279000,
+            "ebitda": 69000,
+            "ebit": 42000,
+            "netIncome": 22000,
+            "netDebt": 189000,
+            "cash": 29000,
+            "equity": 248000,
+            "totalAssets": 804000
+          },
+          {
+            "period": "2026-Q3",
+            "revenue": 1290000,
+            "ebitda": 72000,
+            "ebit": 45000,
+            "netIncome": 23000,
+            "netDebt": 184000,
+            "cash": 29000,
+            "equity": 254000,
+            "totalAssets": 812000
+          }
+        ]
       }
     }
   ],
