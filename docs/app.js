@@ -1706,6 +1706,48 @@
     return h
   }
 
+  // Fund return figures, all from on-chain events and balances.
+  function fundRet(d, ev, sc, primary, followOn, divPaid, deployed, returned) {
+    const N = (x) => Number(x) / 1e6, paid = N(primary + followOn), nav = N(d.netAssets), dist = N(divPaid)
+    const fr = (k, v, cls, note) => '<tr class="' + (cls || '') + '"><td>' + k + (note ? ' <small>' + note + '</small>' : '') + '</td><td class="num">' + v + '</td></tr>'
+    const x = (v) => (paid > 0 ? (v / paid).toFixed(2) + '×' : '–')
+    // dated investor cash flows: purchases out, distributions in, today's net assets as the closing value
+    const ts = (e) => (sc && sc.ts && sc.ts[e.block] !== undefined ? sc.ts[e.block] : null)
+    const cf = ev.filter((e) => (e.name === 'Purchased' || e.name === 'IssueHarvested' || e.name === 'DividendPaid') && ts(e) != null)
+      .map((e) => [ts(e), e.name === 'Purchased' ? -N(e.args[1]) : e.name === 'IssueHarvested' ? -N(e.args[1]) : N(e.args[0])])
+    cf.push([state.chainTime, nav])
+    const t0 = cf.length ? Math.min(...cf.map((c) => c[0])) : state.chainTime, yrs = (state.chainTime - t0) / 31557600
+    let irr = null
+    if (cf.length > 1 && yrs > 0) {
+      const npv = (r) => cf.reduce((a, [t, v]) => a + v / Math.pow(1 + r, (t - t0) / 31557600), 0)
+      let lo = -0.99, hi = 100; if (npv(lo) * npv(hi) < 0) { for (let i = 0; i < 200; i++) { const m = (lo + hi) / 2; if (npv(lo) * npv(m) <= 0) hi = m; else lo = m } irr = (lo + hi) / 2 }
+    }
+    const ret = Number(d.navPerToken) / 1e6 - 1, days = Math.round(yrs * 365.25)
+    return '<div class="rsec"><div class="sechead"><h2>Fund returns</h2><small>from events and balances, on-chain</small></div><div class="rtab"><table class="fin"><tbody>' +
+      fr('Paid-in capital', f0(paid), '', 'primary sale + new tokens sold') + fr('Distributed to holders', f0(dist)) + fr('Net assets today', f0(nav), 's') +
+      fr('TVPI', x(nav + dist), 't', 'total value / paid-in') + fr('DPI', x(dist), '', 'distributed / paid-in') + fr('RVPI', x(nav), '', 'remaining value / paid-in') +
+      fr('NAV per token since launch', (ret >= 0 ? '+' : '−') + Math.abs(ret * 100).toFixed(2) + ' %', '', 'issued at $1.00, ' + days + ' days ago') +
+      fr('IRR', irr == null ? '–' : yrs < 1 ? 'n/m' : (irr * 100).toFixed(1) + ' %', '', yrs < 1 ? 'not meaningful under one year (annualised it would be ' + (irr == null ? '–' : (irr * 100).toFixed(0) + ' %') + ')' : 'annualised, dated cash flows') +
+      fr('Capital deployed', paid > 0 ? fP(N(deployed - returned) / paid) : '–', '', 'net of proceeds, of paid-in') + fr('Cash share of NAV', nav ? fP(N(d.vaultCash) / nav) : '–', '', 'vault cash') + '</tbody></table></div></div>'
+  }
+  // Portfolio at a glance: the latest recorded report, added up across holdings, labelled GP-reported.
+  function pfGlance(f, d) {
+    const P = pfData(f); if (!P.ok.length) return ''
+    const { last, prev, cs } = pfHold(P), nav = navF(d), sum = (a, fn) => a.reduce((t, x) => t + (fn(x) || 0), 0)
+    const rev = sum(cs, (x) => x.m.rev), e = sum(cs, (x) => x.m.e), fv = sum(cs, (x) => nz(x.c.fairValue)), cost = sum(cs, (x) => nz(x.c.cost))
+    const lfl = cs.filter((x) => x.p), lr0 = sum(lfl, (x) => nz((x.p.pnl || {}).revenue)), lr1 = sum(lfl, (x) => x.m.rev), le0 = sum(lfl, (x) => nz((x.p.pnl || {}).ebitda)), le1 = sum(lfl, (x) => x.m.e)
+    const n = { g: 0, a: 0, r: 0 }, v = { g: 0, a: 0, r: 0 }; cs.forEach((x) => { n[x.m.st]++; v[x.m.st] += x.c.fairValue || 0 })
+    const near = cs.filter((x) => x.m.head != null && x.m.head < 0.2).length, lev = ltLev(cs)
+    let h = rTiles([['Revenue LTM', fM(rev), lfl.length && lr0 ? 'like-for-like ' + fD(lr1 / lr0 - 1) + ' vs ' + esc(prev.p) : 'all holdings, ' + esc(last.p)],
+      ['EBITDA LTM', fM(e), (rev ? 'margin ' + fP(e / rev) : '') + (lfl.length && le0 > 0 ? ' · lfl ' + fD(le1 / le0 - 1) : '')],
+      ['Multiple on cost', cost ? fX(fv / cost) : '–', 'fair value ' + f0(fv) + ' / cost ' + f0(cost)],
+      ['Look-through leverage', fX(lev), near ? near + ' close to a covenant (headroom under 20 %)' : 'no covenant under 20 % headroom'],
+      ['Status', n.g + ' / ' + n.a + ' / ' + n.r, 'green / amber / red · ' + (nav ? fP(v.a / nav) + ' amber, ' + fP(v.r / nav) + ' red of NAV' : '')]])
+    h += '<div class="rtab"><table class="rt"><thead><tr><th class="l">Holding</th><th class="l">Sector</th><th>Fair value</th><th>of NAV</th><th>Revenue LTM</th><th>EBITDA margin</th><th>Net debt / EBITDA</th><th class="l">Status</th></tr></thead><tbody>' +
+      cs.slice().sort((a, b) => (b.c.fairValue || 0) - (a.c.fairValue || 0)).map((x) => '<tr class="click" tabindex="0" data-rco="' + esc(x.c.name) + '"><td class="l"><b>' + esc(x.c.name) + '</b></td><td class="l">' + esc(x.m.sector) + '</td><td>' + f0(x.c.fairValue) + '</td><td>' + (nav ? fP((x.c.fairValue || 0) / nav) : '–') + '</td><td>' + fM(x.m.rev) + '</td><td>' + fP(x.m.margin) + '</td><td>' + (x.m.lev != null ? fX(x.m.lev) : x.m.nd != null && x.m.nd <= 0 ? 'net cash' : '–') + '</td><td class="l">' + stPill(x.m.st, x.m.why) + '</td></tr>').join('') + '</tbody></table></div>'
+    return rSec('Portfolio at a glance', '<span class="pill warn">GP-reported</span> from the ' + esc(last.p) + ' report' + (last.j.example ? ' · example data' : '') + ' · click a holding for its page', h)
+  }
+
   function renderReports() {
     if (state.deck) { PUT('reports').h = deckHtml(); return }
     const d = state.detail, f = cur(), sc = state.scan[state.selected], s = esc(d.symbol), m = state.me
@@ -1760,15 +1802,15 @@
       '<tr class="hd"><td colspan="2">Portfolio (GP-reported)</td></tr>' +
       fr('Cost deployed', amt(deployed)) + fr('Proceeds returned', amt(returned)) + fr('Reported value today', amt(d.investedValue)) + fr('Value created', sg(gain), 't') + '</tbody></table></div></div></div>'
 
-    h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Pool fees</h2><small>from events, mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
-      fr('Pool fees collected', amt(poolFees), '', 'earned by the fund\'s liquidity' + (feeTokBurned > 0n ? '; ' + amt(feeTokBurned) + ' ' + s + ' of fee tokens burned' : '')) +
-      fr('Held by the fund now', amt(d.surplus), 't', 'part of net assets, read on-chain') + '</tbody></table></div></div>' +
+    h += '<div class="rgrid">' + fundRet(d, ev, sc, primary, followOn, divPaid, deployed, returned) +
       '<div class="rsec"><div class="sechead"><h2>The fund in its pool</h2><small>read on-chain</small></div><div class="rtab"><table class="fin"><tbody>' +
       fr('Pool price', open ? usd(d.marketPrice) : '–', '', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'opens at the close') +
       fr('The fund\'s mUSDC in the pool', amt(d.polCash), '', 'part of net assets') + fr('The fund\'s tokens in the pool', amt(d.polTokens) + ' ' + s, '', 'treasury stock') +
       fr('Ranges of the fund', String((d.positions || []).filter((x) => x.isFund).length), '', 'cannot be withdrawn') +
       fr('Other providers', amt((d.positions || []).filter((x) => !x.isFund).reduce((a, x) => a + x.usdc, 0n)) + ' mUSDC', '', (d.positions || []).filter((x) => !x.isFund).length + ' position(s) through FundPool') +
+      fr('Pool fees collected', amt(poolFees), '', 'earned by the fund\'s liquidity, held now: ' + amt(d.surplus) + (feeTokBurned > 0n ? '; ' + amt(feeTokBurned) + ' ' + s + ' of fee tokens burned' : '')) +
       fr('New tokens sold in the pool', amt(followOn), 't', 'mUSDC raised by issuance ranges') + '</tbody></table></div></div></div>'
+    if (CFG.reports) h += pfGlance(f, d)
 
     if (CFG.reports) h += rSec('Portfolio companies', 'off-chain, GP-reported, anchored on-chain', repStatus() + '<p class="note">Holdings, company reports, risk and returns are in the tabs above.</p>')
 
