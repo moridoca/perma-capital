@@ -8,11 +8,12 @@
   "currency": "mUSDC",
   "preparedBy": "GP",
   "audited": false,
-  "portfolioValue": 463200,
+  "portfolioValue": 763200,
   "companies": [
     {
       "name": "Nordwerk Logistik GmbH",
-      "sector": "Contract logistics",
+      "sector": "Transport & logistics",
+      "subsector": "Contract logistics",
       "country": "DE",
       "acquired": "2026-07",
       "ownershipPct": 60,
@@ -54,7 +55,8 @@
     },
     {
       "name": "Hessen Dental Labs",
-      "sector": "Dental laboratory",
+      "sector": "Healthcare",
+      "subsector": "Dental laboratory",
       "country": "DE",
       "acquired": "2026-11",
       "ownershipPct": 75,
@@ -91,13 +93,98 @@
         },
         "covenantNetDebtToEbitda": 3.0
       }
+    },
+    {
+      "name": "Fulda Haustechnik GmbH",
+      "sector": "Building services",
+      "subsector": "HVAC installation",
+      "country": "DE",
+      "acquired": "2026-12",
+      "ownershipPct": 70,
+      "cost": 160000,
+      "fairValue": 160000,
+      "valuationMethod": "At cost (acquired this quarter); 4.3x EBITDA at entry",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 1100000,
+        "ebitda": 88000,
+        "ebit": 65000,
+        "netIncome": 38000
+      },
+      "balanceSheet": {
+        "totalAssets": 900000,
+        "netDebt": 150000,
+        "equity": 230000,
+        "cash": 70000
+      },
+      "kpis": {
+        "employees": 19,
+        "ebitdaMarginPct": 8.0,
+        "netDebtToEbitda": 1.7
+      },
+      "debt": {
+        "lender": "Regional savings bank (acquisition loan)",
+        "rate": 5.6,
+        "maturities": {
+          "2027": 40000,
+          "2028": 40000,
+          "2029": 40000,
+          "2030": 40000,
+          "2031": 60000
+        },
+        "covenantNetDebtToEbitda": 3.5
+      }
+    },
+    {
+      "name": "Vogelsberg Metallbau GmbH",
+      "sector": "Manufacturing",
+      "subsector": "Sheet-metal fabrication",
+      "country": "DE",
+      "acquired": "2026-12",
+      "ownershipPct": 80,
+      "cost": 140000,
+      "fairValue": 140000,
+      "valuationMethod": "At cost (acquired this quarter); 4.7x EBITDA at entry",
+      "source": "Management accounts, unaudited",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 1300000,
+        "ebitda": 75000,
+        "ebit": 48000,
+        "netIncome": 25000
+      },
+      "balanceSheet": {
+        "totalAssets": 820000,
+        "netDebt": 180000,
+        "equity": 260000,
+        "cash": 30000
+      },
+      "kpis": {
+        "employees": 24,
+        "ebitdaMarginPct": 5.8,
+        "netDebtToEbitda": 2.4
+      },
+      "debt": {
+        "lender": "Cooperative bank (term loan)",
+        "rate": 5.9,
+        "maturities": {
+          "2027": 30000,
+          "2028": 30000,
+          "2029": 30000,
+          "2030": 30000,
+          "2031": 90000
+        },
+        "covenantNetDebtToEbitda": 3.75
+      }
     }
   ],
   "fundLevel": {
-    "commentary": "Nordwerk grew EBITDA 6% on the quarter and paid down 30k of debt. Kurhaus was sold back to its management team; the proceeds went into Hessen Dental Labs.",
+    "commentary": "A busy quarter: two more succession deals (Fulda Haustechnik and Vogelsberg Metallbau) and the dental lab; Kurhaus was sold back to its managers. Nordwerk grew EBITDA 6% and paid down debt.",
     "highlights": [
+      "Closed Fulda Haustechnik (70%, HVAC, 4.3x EBITDA) and Vogelsberg Metallbau (80%, sheet metal, 4.7x)",
       "Acquired 75% of Hessen Dental Labs at 4.8x EBITDA",
-      "Sold Kurhaus Facility Services to management for 55k (cost 50k, 1.1x in four months)",
+      "Sold Kurhaus Facility Services to management for 55k (cost 50k)",
       "Nordwerk LTM EBITDA +6% to 132k; net debt down to 320k"
     ],
     "outlook": "Q1 2027: digital order intake at Hessen Dental Labs to lift its 5.6% margin; Nordwerk to renew its largest customer contract (expires March).",
@@ -107,9 +194,9 @@
       "Valuations are unaudited GP estimates"
     ],
     "pipeline": [
-      "HVAC installer near Fulda, EBITDA about 90k (LOI being negotiated)",
+      "Second HVAC add-on for Fulda Haustechnik in Hersfeld (first talks)",
       "Add-on for Hessen Dental Labs: single-site lab in Giessen",
-      "Regional bakery chain with 6 shops (passed: too capital-intensive)"
+      "Electrical installer near Marburg, owner aged 64 (teaser received)"
     ]
   }
 }

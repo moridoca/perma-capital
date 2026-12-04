@@ -1423,6 +1423,10 @@
   // Company figures are GP-reported (off-chain, hash-anchored); NAV and cash are read live on-chain. Labels keep them apart.
   const REGION = { DE: 'DACH', AT: 'DACH', CH: 'DACH', NL: 'Benelux', BE: 'Benelux', LU: 'Benelux', ES: 'Iberia', PT: 'Iberia', FR: 'France', IT: 'Italy', GB: 'UK', IE: 'UK and Ireland',
     SE: 'Nordics', NO: 'Nordics', DK: 'Nordics', FI: 'Nordics', PL: 'CEE', CZ: 'CEE', NA: 'Southern Africa', ZA: 'Southern Africa', US: 'North America', CA: 'North America', IL: 'Middle East' }
+  const SECTOR_OF = { 'Contract logistics': 'Transport & logistics', 'Facility services': 'Building services', 'Dental laboratory': 'Healthcare', 'HVAC installation': 'Building services',
+    'Sheet-metal fabrication': 'Manufacturing', 'Hospitality back-office SaaS': 'Software', 'Fleet charging software': 'Software', 'Commercial battery storage': 'Climate tech',
+    'Seaweed-based packaging': 'Climate tech', 'Precision irrigation sensors': 'Climate tech', 'Regenerative olive and almond orchard': 'Farmland & orchards',
+    'Pasture-raised beef, holistic grazing': 'Livestock & food', 'Savanna restoration and carbon credits': 'Land restoration' }
   const LIM = { single: 0.25, top3: 0.60, sector: 0.40, region: 0.70, amber: 0.20, refi: 0.25, lev: 4.5, cash: 0.05 }
   const nz = (x) => (isNum(x) ? x : null)
   const fM = (x) => (!isNum(x) ? '–' : (x < 0 ? '−' : '') + (Math.abs(x) >= 1e6 ? (Math.abs(x) / 1e6).toFixed(2) + 'm' : Math.abs(x) >= 1e4 ? Math.round(Math.abs(x) / 1e3) + 'k' : Math.round(Math.abs(x)).toLocaleString('en-US')))
@@ -1432,7 +1436,7 @@
   const fD = (x) => (!isNum(x) ? '–' : (x >= 0 ? '+' : '−') + (Math.abs(x) * 100).toFixed(1) + ' %')
   const SP = { g: ['okp', 'green'], a: ['amb', 'amber'], r: ['red', 'red'] }
   const stPill = (s, why) => '<span class="pill ' + SP[s][0] + '"' + (why ? ' title="' + esc(why) + '"' : '') + '>● ' + SP[s][1] + '</span>'
-  const stDots = (n) => '<span class="stdots"><b class="g">' + n.g + '</b>·<b class="a">' + n.a + '</b>·<b class="r">' + n.r + '</b></span>'
+  const stDots = (n, pre) => '<span class="stdots">' + ['g', 'a', 'r'].map((k) => '<b class="' + k + (n[k] ? ' clk' : '') + '"' + (n[k] ? ' data-rfil="' + esc((pre || 'status') + '|' + k) + '" title="Show the ' + SP[k][1] + ' holdings"' : '') + '>' + n[k] + '</b>').join('·') + '</span>'
   // All recorded reports of a fund, the latest record per period (a later record for the same period is a correction).
   function pfData(f) {
     const list = (state.reports || {})[f.fund] || [], byP = {}
@@ -1458,7 +1462,7 @@
     else { st = 'g'; why = 'No debt reported' }
     if (head != null && head < 0) { st = 'r'; why = 'Covenant breached: net debt / EBITDA ' + fX(lev) + ' above ' + fX(cov) + (c.statusNote ? '. GP: ' + c.statusNote : '') }
     return { rev, e, nd, cash, gross, lev, cov, head, interest, icov, runway, st, why, margin: rev > 0 && e != null ? e / rev : null,
-      region: c.region || REGION[c.country] || c.country || '–', sector: c.sector || 'Other', mats: dt.maturities || null, lender: dt.lender, rate: nz(dt.rate) }
+      region: c.region || REGION[c.country] || c.country || '–', sector: SECTOR_OF[c.sector] || c.sector || 'Other', sub: c.subsector || (SECTOR_OF[c.sector] ? c.sector : ''), mats: dt.maturities || null, lender: dt.lender, rate: nz(dt.rate) }
   }
   // Bar chart with an optional line on its own right-hand axis (SVG, no library).
   function rbar(title, cats, bars, line, o) {
@@ -1525,7 +1529,7 @@
     const pvTip = { t: 'Portfolio value ' + j.period + ' (GP-reported)', r: cs.slice().sort((a, b) => (b.c.fairValue || 0) - (a.c.fairValue || 0)).map((x, i) => [pal[i % pal.length], x.c.name, f0(x.c.fairValue) + ' · ' + fP((x.c.fairValue || 0) / (pv || 1))]).concat([['transparent', 'Total', f0(pv)], ['transparent', 'Cost', f0(cost)]]) }
     const navTip = { t: 'Net assets (on-chain, live)', r: [[C_V, 'Vault cash', f0(Number(d.vaultCash) / 1e6)], ['#86DC8E', 'Cash in the fund\'s pool positions', f0(Number(d.polCash || 0n) / 1e6)], [C_E, 'Investments (GP valuation)', f0(Number(d.investedValue) / 1e6)], ['transparent', 'Net assets', f0(nav)]] }
     let h = rTiles([['NAV', amt(d.netAssets), 'NAV per token ' + usd(d.navPerToken) + ' · on-chain', navTip], ['Portfolio', f0(pv), cs.length + ' holdings · cost ' + fM(cost), pvTip], ['Look-through leverage', fX(ltLev(cs)), 'net debt / EBITDA, profitable companies'],
-      ['Status', stDots(n), 'green · amber · red'], ['Latest quarter', esc(j.period), 'recorded ' + esc(clock(last.r.at, true)) + (j.example ? ' · example data' : '')]])
+      ['Status', stDots(n), 'click a number to filter'], ['Latest quarter', esc(j.period), 'recorded ' + esc(clock(last.r.at, true)) + (j.example ? ' · example data' : '')]])
     // look-through debt across quarters
     const qn = P.ok.map((q) => q.p), ndQ = P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz((c.balanceSheet || {}).netDebt) || 0), 0)), eQ = P.ok.map((q) => q.j.companies.reduce((a, c) => a + (nz((c.pnl || {}).ebitda) || 0), 0))
     const levQ = P.ok.map((q) => ltLev(q.j.companies.map((c) => ({ m: coM(c) }))))
@@ -1544,12 +1548,16 @@
     const grp = state.rgrp === 'region' ? 'region' : 'sector', G = {}
     cs.forEach((x) => { const k = x.m[grp]; G[k] = G[k] || { v: 0, n: 0, nd: 0, e: 0, s: { g: 0, a: 0, r: 0 } }; const o = G[k]; o.v += nz(x.c.fairValue) || 0; o.n++; o.s[x.m.st]++; if (x.m.e > 0 && x.m.nd != null) { o.nd += x.m.nd; o.e += x.m.e } })
     const gs = Object.entries(G).sort((a, b) => b[1].v - a[1].v), gmax = Math.max(...gs.map((x) => x[1].v), 1)
+    const fil = state.rfil && (state.rfil.t === 'status' || state.rfil.t === 'sector' || state.rfil.t === 'region') ? state.rfil : null
     h += '<div class="rsec"><div class="sechead"><h2>Portfolio by ' + grp + '</h2><div class="seg rgrp"><button data-rgrp="sector" aria-pressed="' + (grp === 'sector') + '">Sector</button><button data-rgrp="region" aria-pressed="' + (grp === 'region') + '">Region</button></div></div><div class="gcards">' +
-      gs.map(([k, o]) => '<div class="gcard"><b>' + esc(k) + '</b><span class="num">' + fM(o.v) + ' <small>' + fP(o.v / nav) + ' of NAV</small></span><small>' + o.n + ' holding' + (o.n === 1 ? '' : 's') + (o.e > 0 ? ' · leverage ' + fX(o.nd / o.e) : '') + '</small><span class="gbar"><i style="width:' + (o.v / gmax * 100).toFixed(1) + '%"></i></span>' + stDots(o.s) + '</div>').join('') + '</div></div>'
+      gs.map(([k, o]) => '<div class="gcard clk' + (fil && fil.t === grp && fil.v === k ? ' on' : '') + '" role="button" tabindex="0" data-rfil="' + esc(grp + '|' + k) + '" title="Show only ' + esc(k) + '"><b>' + esc(k) + '</b><span class="num">' + fM(o.v) + ' <small>' + fP(o.v / nav) + ' of NAV</small></span><small>' + o.n + ' holding' + (o.n === 1 ? '' : 's') + (o.e > 0 ? ' · leverage ' + fX(o.nd / o.e) : '') + '</small><span class="gbar"><i style="width:' + (o.v / gmax * 100).toFixed(1) + '%"></i></span>' +
+        '<span class="gnames">' + cs.filter((x) => x.m[grp] === k).sort((a, b) => (b.c.fairValue || 0) - (a.c.fairValue || 0)).map((x) => '<a data-rco="' + esc(x.c.name) + '" title="' + esc(x.m.sub || x.m.sector) + '"><i class="d' + x.m.st + '"></i>' + esc(x.c.name) + '</a>').join('') + '</span>' + stDots(o.s) + '</div>').join('') + '</div></div>'
     // all holdings
     const yo = (a, b) => (isNum(a) && isNum(b) && b !== 0 ? fD(a / Math.abs(b) - (b < 0 ? -1 : 1)) : '–')
-    h += rSec('All holdings', 'select one for its report · change against ' + (prev ? esc(prev.p) : 'the previous report'), '<div class="rtab"><table class="rt"><thead><tr><th class="l">Holding</th><th class="l">Sector · region</th><th class="l">Status</th><th>Value</th><th>% NAV</th><th>Revenue</th><th>vs prior</th><th>EBITDA margin</th><th>Net debt / EBITDA</th><th>Covenant</th><th>Headroom</th><th>Interest cover</th><th>Runway</th></tr></thead><tbody>' +
-      cs.slice().sort((a, b) => (b.c.fairValue || 0) - (a.c.fairValue || 0)).map((x) => '<tr class="click" tabindex="0" data-rco="' + esc(x.c.name) + '"><td class="l"><b>' + esc(x.c.name) + '</b><br><small>' + (x.c.ownershipPct != null ? x.c.ownershipPct + ' % stake' : '') + (x.c.acquired ? ' · since ' + esc(x.c.acquired) : '') + '</small></td><td class="l">' + esc(x.m.sector) + '<br><small>' + esc(x.m.region) + (x.c.country ? ' · ' + esc(x.c.country) : '') + '</small></td><td class="l">' + stPill(x.m.st, x.m.why) + '</td><td>' + fM(x.c.fairValue) + '</td><td>' + fP((x.c.fairValue || 0) / nav) + '</td><td>' + fM(x.m.rev) + '</td><td>' + (x.p ? yo(x.m.rev, ((x.p.pnl || {}).revenue)) : '<small>new</small>') + '</td><td>' + fP(x.m.margin) + '</td><td>' + (x.m.lev != null ? fX(x.m.lev) : x.m.nd != null && x.m.nd <= 0 ? '<small>net cash</small>' : '–') + '</td><td>' + fX(x.m.cov) + '</td><td>' + fP(x.m.head) + '</td><td>' + fX(x.m.icov) + '</td><td>' + (x.m.runway != null ? Math.round(x.m.runway) + ' mo' : '–') + '</td></tr>').join('') + '</tbody></table></div>' +
+    const shown = fil ? cs.filter((x) => (fil.t === 'status' ? x.m.st === fil.v : x.m[fil.t] === fil.v)) : cs
+    const chip = fil ? '<div class="rfil">Showing ' + shown.length + ' of ' + cs.length + ': <b>' + esc(fil.t === 'status' ? SP[fil.v][1] : fil.v) + '</b> <button class="tlink" data-rfil="">show all</button></div>' : ''
+    h += '<div id="rhold"></div>' + rSec('All holdings', 'select one for its report · change against ' + (prev ? esc(prev.p) : 'the previous report'), chip + '<div class="rtab"><table class="rt"><thead><tr><th class="l">Holding</th><th class="l">Sector · region</th><th class="l">Status</th><th>Value</th><th>% NAV</th><th>Revenue</th><th>vs prior</th><th>EBITDA margin</th><th>Net debt / EBITDA</th><th>Covenant</th><th>Headroom</th><th>Interest cover</th><th>Runway</th></tr></thead><tbody>' +
+      shown.slice().sort((a, b) => (b.c.fairValue || 0) - (a.c.fairValue || 0)).map((x) => '<tr class="click" tabindex="0" data-rco="' + esc(x.c.name) + '"><td class="l"><b>' + esc(x.c.name) + '</b><br><small>' + (x.c.ownershipPct != null ? x.c.ownershipPct + ' % stake' : '') + (x.c.acquired ? ' · since ' + esc(x.c.acquired) : '') + '</small></td><td class="l"><a class="lk" data-rfil="' + esc('sector|' + x.m.sector) + '">' + esc(x.m.sector) + '</a>' + (x.m.sub ? ' <small>· ' + esc(x.m.sub) + '</small>' : '') + '<br><small><a class="lk" data-rfil="' + esc('region|' + x.m.region) + '">' + esc(x.m.region) + '</a>' + (x.c.country ? ' · ' + esc(x.c.country) : '') + '</small></td><td class="l">' + stPill(x.m.st, x.m.why) + '</td><td>' + fM(x.c.fairValue) + '</td><td>' + fP((x.c.fairValue || 0) / nav) + '</td><td>' + fM(x.m.rev) + '</td><td>' + (x.p ? yo(x.m.rev, ((x.p.pnl || {}).revenue)) : '<small>new</small>') + '</td><td>' + fP(x.m.margin) + '</td><td>' + (x.m.lev != null ? fX(x.m.lev) : x.m.nd != null && x.m.nd <= 0 ? '<small>net cash</small>' : '–') + '</td><td>' + fX(x.m.cov) + '</td><td>' + fP(x.m.head) + '</td><td>' + fX(x.m.icov) + '</td><td>' + (x.m.runway != null ? Math.round(x.m.runway) + ' mo' : '–') + '</td></tr>').join('') + '</tbody></table></div>' +
       '<p class="note">Company figures are GP-reported in the recorded report file (hash-anchored, not checked on-chain); % of NAV uses the live on-chain NAV. Status: covenant headroom (green from 20 %), otherwise net debt / EBITDA (green up to 3.5×), for loss-making companies the cash runway (green from 18 months); the GP can set it in the file with a note.</p>')
     return h
   }
@@ -1561,7 +1569,7 @@
     const L = qs[qs.length - 1], c = L.j.companies.find((x) => x.name === name), m = coM(c), P0 = qs.length > 1 ? qs[qs.length - 2].j.companies.find((x) => x.name === name) : null
     const all = qs.map((q) => { const cc = q.j.companies.find((x) => x.name === name); return { q, c: cc, m: coM(cc) } })
     const nav = navF(d), moic = nz(c.cost) ? c.fairValue / c.cost : null, inLast = P.ok[P.ok.length - 1] === L
-    let h = back + '<div class="op"><div class="op-h"><div><span class="op-k">' + esc(f.symbol) + ' · ' + esc(m.sector) + ' · ' + esc(m.region) + (c.country ? ' · ' + esc(c.country) : '') + '</span><h2>' + esc(name) + '</h2><p>' +
+    let h = back + '<div class="op"><div class="op-h"><div><span class="op-k">' + esc(f.symbol) + ' · ' + esc(m.sector) + (m.sub ? ' · ' + esc(m.sub) : '') + ' · ' + esc(m.region) + (c.country ? ' · ' + esc(c.country) : '') + '</span><h2>' + esc(name) + '</h2><p>' +
       (c.ownershipPct != null ? c.ownershipPct + ' % stake' : 'stake not stated') + (c.acquired ? ' · acquired ' + esc(c.acquired) : '') + ' · ' + stPill(m.st, m.why) + ' <small class="fa">' + esc(m.why) + '</small>' + (inLast ? '' : ' · <span class="pill warn">no longer in the latest report</span>') + '</p></div>' +
       '<div class="op-v"><span>Fair value ' + esc(L.p) + '</span><b>' + f0(c.fairValue) + '</b><small>' + fP(c.fairValue / nav) + ' of NAV · cost ' + f0(c.cost) + '</small></div></div>'
     h += rTiles([['Multiple on cost', fX(moic), P0 ? 'fair value ' + fD(c.fairValue / P0.fairValue - 1) + ' vs ' + esc(qs[qs.length - 2].p) : 'first report'], ['Revenue LTM', fM(m.rev), P0 && isNum((P0.pnl || {}).revenue) && m.rev != null ? fD(m.rev / P0.pnl.revenue - 1) + ' vs prior' : ''], ['EBITDA margin', fP(m.margin), 'EBITDA ' + fM(m.e)],
@@ -1605,8 +1613,8 @@
     h += rSec('Investment limits', 'green below 85 % of the limit, amber up to the limit, red above', '<div class="rtab"><table class="rt"><thead><tr><th class="l">Rule</th><th>Value</th><th>Limit</th><th class="l">Detail</th><th class="l">Status</th></tr></thead><tbody>' +
       rules.map((r) => '<tr><td class="l">' + esc(r[0]) + '</td><td>' + fr(r, r[1]) + '</td><td>' + (r[4] === 'min' ? '≥ ' : '≤ ') + fr(r, r[2]) + '</td><td class="l">' + esc(r[3]) + '</td><td class="l">' + stPill(light(r)) + '</td></tr>').join('') + '</tbody></table></div>' +
       '<p class="note">Monitoring limits, computed each time from the latest report (' + esc(last.p) + ') and the live NAV. The contract itself enforces at most 25 % of net assets per deployment and 20 % per revaluation period; these limits are guidance for the GP and holders.</p>')
-    const bars = (title, arr, lim) => '<div class="rconc"><h3>' + esc(title) + '</h3>' + arr.map(([k, v]) => '<div><span>' + esc(k) + '</span><span class="gbar"><i style="width:' + Math.min(100, v / nav * 100 / (lim ? lim * 1.25 : 1)).toFixed(1) + '%;' + (lim && v / nav > lim ? 'background:var(--bad)' : '') + '"></i>' + (lim ? '<b style="left:' + (100 / 1.25).toFixed(1) + '%"></b>' : '') + '</span><span class="num">' + fP(v / nav) + '</span></div>').join('') + '</div>'
-    h += rSec('Where the money is', 'in % of NAV · the line marks the limit', '<div class="rconcs">' + bars('By holding', holdV, LIM.single) + bars('By sector', sect, LIM.sector) + bars('By region', reg, LIM.region) + bars('By status', stat) + '</div>')
+    const bars = (title, arr, lim, kind) => '<div class="rconc"><h3>' + esc(title) + '</h3>' + arr.map(([k, v]) => '<div class="clk" ' + (kind === 'co' ? 'data-rco="' + esc(k) + '"' : 'data-rfil="' + esc(kind + '|' + (kind === 'status' ? ({ green: 'g', amber: 'a', red: 'r' })[k] : k)) + '"') + '><span>' + esc(k) + '</span><span class="gbar"><i style="width:' + Math.min(100, v / nav * 100 / (lim ? lim * 1.25 : 1)).toFixed(1) + '%;' + (lim && v / nav > lim ? 'background:var(--bad)' : '') + '"></i>' + (lim ? '<b style="left:' + (100 / 1.25).toFixed(1) + '%"></b>' : '') + '</span><span class="num">' + fP(v / nav) + '</span></div>').join('') + '</div>'
+    h += rSec('Where the money is', 'in % of NAV · the line marks the limit', '<div class="rconcs">' + bars('By holding', holdV, LIM.single, 'co') + bars('By sector', sect, LIM.sector, 'sector') + bars('By region', reg, LIM.region, 'region') + bars('By status', stat, null, 'status') + '</div>')
     h += rSec('Risk by holding', esc(last.p), '<div class="rtab"><table class="rt"><thead><tr><th class="l">Holding</th><th>% NAV</th><th class="l">Status</th><th>Net debt / EBITDA</th><th>Covenant headroom</th><th>Interest cover</th><th>Runway</th><th>Gross debt</th><th>Due by ' + (Y + 2) + '</th></tr></thead><tbody>' +
       cs.map((x) => '<tr class="click" tabindex="0" data-rco="' + esc(x.c.name) + '"><td class="l"><b>' + esc(x.c.name) + '</b></td><td>' + fP((x.c.fairValue || 0) / nav) + '</td><td class="l">' + stPill(x.m.st, x.m.why) + '</td><td>' + fX(x.m.lev) + '</td><td>' + fP(x.m.head) + '</td><td>' + fX(x.m.icov) + '</td><td>' + (x.m.runway != null ? Math.round(x.m.runway) + ' mo' : '–') + '</td><td>' + fM(x.m.gross) + '</td><td>' + fM(x.m.mats ? Object.entries(x.m.mats).filter(([y]) => +y <= Y + 2).reduce((b, [, v]) => b + (nz(v) || 0), 0) : null) + '</td></tr>').join('') + '</tbody></table></div>')
     const risks = (last.j.fundLevel || {}).risks
@@ -3929,13 +3937,23 @@
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-deck]'); if (!b) return
     const k = b.dataset.deck; if (k === 'print') { printDeck(); return } state.deck = k === 'open'; if (state.deck) state.deckIx = undefined; renderReports(); window.scrollTo(0, 0) })
   document.addEventListener('click', (e) => {
+    const fl = e.target.closest && e.target.closest('[data-rfil],[data-rco]')
+    if (fl && fl.hasAttribute('data-rfil')) {
+      const v = fl.getAttribute('data-rfil'), k = v.indexOf('|')
+      const nf = v ? { t: v.slice(0, k), v: v.slice(k + 1) } : null
+      state.rfil = nf && state.rfil && state.rfil.t === nf.t && state.rfil.v === nf.v ? null : nf
+      if (nf && (nf.t === 'sector' || nf.t === 'region')) state.rgrp = nf.t
+      state.rsub = 'portfolio'; state.rco = null; renderReports()
+      const el = $('rhold'); if (el && state.rfil) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90)
+      return
+    }
     const t = e.target.closest && e.target.closest('[data-rsub],[data-rgrp],[data-rco]'); if (!t) return
     if (t.dataset.rsub) { state.rsub = t.dataset.rsub; state.rco = null } else if (t.dataset.rgrp) state.rgrp = t.dataset.rgrp
     else { state.rco = t.dataset.rco || null; state.rcoFund = cur() ? cur().fund : null; if (state.rco) state.rsub = 'portfolio' }
     renderReports(); if (t.dataset.rco !== undefined) { const el = $('rsub'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90) }
   })
-  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-rco]')) e.target.click() })
-  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-rfund]'); if (!b) return; const i = Number(b.dataset.rfund); if (i !== state.selected) { state.rco = null; selectFund(i) } })
+  document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-rco],[data-rfil]')) e.target.click() })
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-rfund]'); if (!b) return; const i = Number(b.dataset.rfund); if (i !== state.selected) { state.rco = null; state.rfil = null; selectFund(i) } })
   // Chart hover: a floating box with every value at the hovered quarter or year.
   const ctip = document.createElement('div'); ctip.className = 'ctip'; ctip.hidden = true; document.body.appendChild(ctip)
   let ctipOn = null

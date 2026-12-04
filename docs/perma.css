@@ -802,3 +802,12 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .rtiles .tiph { cursor: help; } .rtiles .tiph:hover { background: var(--panel2); } .rtiles .tiph .k::after { content: ' ⓘ'; color: var(--faint); }
 .rfunds { margin-bottom: 4px; overflow-x: auto; } .rfunds button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 46px; flex: 1 0 auto; } .rfunds button b { font-family: var(--display); font-size: 14px; } .rfunds button small { font-size: 11px; font-weight: 500; color: var(--faint); }
 .rfunds button[aria-pressed="true"] b { color: var(--accent); }
+
+/* Clickable portfolio: cards, status numbers, filters */
+.gcard.clk { cursor: pointer; transition: border-color .12s, background .12s; } .gcard.clk:hover { border-color: var(--accent-line); background: var(--panel2); } .gcard.on { border-color: var(--accent); background: var(--accent-soft); }
+.gnames { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 2px; } .gnames a { font-size: 12.5px; color: var(--ink); cursor: pointer; display: flex; align-items: center; gap: 6px; text-decoration: none; } .gnames a:hover { color: var(--accent); text-decoration: underline; }
+.gnames i { width: 7px; height: 7px; border-radius: 50%; flex: none; } .gnames i.dg { background: var(--ok); } .gnames i.da { background: #F2C94C; } .gnames i.dr { background: var(--bad); }
+.stdots b.clk { cursor: pointer; padding: 0 2px; border-radius: 4px; } .stdots b.clk:hover { background: var(--panel2); text-decoration: underline; }
+.rfil { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 2px 0 6px; } .rfil b { color: var(--accent); }
+a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1px dotted var(--faint); } a.lk:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.rconc > div.clk { cursor: pointer; border-radius: 6px; } .rconc > div.clk:hover span:first-child { color: var(--accent); text-decoration: underline; }
