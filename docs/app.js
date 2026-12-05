@@ -2112,7 +2112,7 @@
     const t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
     const pts = pfSeries(t0, t1, 160); if (!pts) return ''
     const ys = pts.map((p) => (mode === 'profit' ? p.v - p.dep : p.v))
-    const W = 900, H = 300, L = 4, R = 62, T = 10, B = 30, iw = W - L - R, ih = H - T - B
+    const W = 1100, H = 260, L = 4, R = 62, T = 10, B = 30, iw = W - L - R, ih = H - T - B
     let mn = Math.min(...ys), mx = Math.max(...ys); if (mx - mn < 1) { mx += 1; mn -= 1 } const pd = (mx - mn) * 0.08; mn -= pd; mx += pd
     const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn)
     const line = ys.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
@@ -2145,38 +2145,6 @@
   function pfHoverEnd(svg) {
     ;['#pfxl', '#pfxd'].forEach((q) => { const el = svg.querySelector(q); if (el) el.setAttribute('visibility', 'hidden') })
     const [v, t] = String(svg.dataset.last || '|').split('|'), rv = $('pfrv'), rd = $('pfrd'); if (rv) rv.textContent = v; if (rd) rd.textContent = t
-  }
-  // Market vs NAV: the gap between what the pool pays and what the funds' assets are worth, for the tokens held, over time
-  function pfSpread(nowP, divs) {
-    const h = state.pfh; if (!h) return ''
-    const first = h.xf.filter((x) => x.asset >= 0).map((x) => h.ts[x.block]).filter(Boolean)[0]; if (!first) return ''
-    const rg = PF_RANGES[state.pfr2] ? state.pfr2 : '90D', t1 = state.chainTime || now(), t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
-    const pts = pfSeries(t0, t1, 120); if (!pts) return ''
-    const ys = pts.map((p) => (p.tn > 0 ? (p.tm / p.tn - 1) * 100 : null))
-    const ok = ys.filter((v) => v != null); if (!ok.length) return ''
-    const W = 900, H = 220, L = 8, R = 60, T = 14, B = 28, iw = W - L - R, ih = H - T - B
-    let mx = Math.max(0.5, ...ok), mn = Math.min(-0.5, ...ok); const pd = (mx - mn) * 0.12; mx += pd; mn -= pd
-    const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn), y0 = y(0)
-    let g = ''
-    for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 6) + '" y="' + (yy + 4).toFixed(1) + '">' + (v >= 0 ? '+' : '') + v.toFixed(1) + '%</text>' }
-    const fmtD = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), fmtT = (t) => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-    for (let k = 0; k <= 4; k++) { const i = Math.round((pts.length - 1) * k / 4); g += '<text class="lb" x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 4 ? 'end' : 'middle') + '">' + fmtD(pts[i].t) + '</text>' }
-    const bw = Math.max(1.5, iw / pts.length - 1)
-    const bars = ys.map((v, i) => (v == null ? '' : '<rect x="' + (x(i) - bw / 2).toFixed(1) + '" y="' + Math.min(y(v), y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(0.8, Math.abs(y(v) - y0)).toFixed(1) + '" fill="' + (v >= 0 ? '#1D9E75' : '#D85A30') + '" fill-opacity=".85"/>')).join('')
-    const hits = pts.map((p, i) => { const w = iw / (pts.length - 1)
-      const tip = esc(JSON.stringify({ t: fmtT(p.t), r: [[ys[i] >= 0 ? '#1D9E75' : '#D85A30', ys[i] >= 0 ? 'Premium to NAV' : 'Discount to NAV', ys[i] == null ? '–' : (ys[i] >= 0 ? '+' : '') + ys[i].toFixed(2) + '%'], ['#378ADD', 'Tokens at market', '$' + cmp(p.tm)], ['#9DBEFF', 'Tokens at NAV', '$' + cmp(p.tn)], ['#888780', 'Spread in $', (p.tm - p.tn >= 0 ? '+' : '−') + '$' + cmp(Math.abs(p.tm - p.tn))]] }))
-      return '<rect class="pfhit" x="' + (x(i) - w / 2).toFixed(1) + '" y="' + T + '" width="' + w.toFixed(1) + '" height="' + ih + '" data-ctip="' + tip + '"/>' }).join('')
-    const lp = pts[pts.length - 1], lv = ys[ys.length - 1] == null ? 0 : ys[ys.length - 1]
-    const per = state.funds.map((f, i) => ({ f, sp: f.nav > 0n && f.price > 0n ? num(f.price) / num(f.nav) - 1 : null, held: lp.bal[i] > 0 })).filter((x0) => x0.held)
-    // the factsheet line: return at NAV, return at market, discount
-    const fs = nowP && nowP.cost > 0 ? (() => { const rN = (nowP.tn + divs) / nowP.cost - 1, rM = (nowP.tm + divs) / nowP.cost - 1, dc = nowP.tn ? nowP.tm / nowP.tn - 1 : null
-      const k = (l, v, sub) => '<div><span>' + l + '</span><b class="' + (v >= 0 ? 'up' : 'dn') + '">' + pcs(v, 1) + '</b><small>' + sub + '</small></div>'
-      return '<div class="pffs">' + k('Return at NAV', rN, (nowP.tn + divs - nowP.cost >= 0 ? '+' : '−') + '$' + cmp(Math.abs(nowP.tn + divs - nowP.cost)) + ' on $' + cmp(nowP.cost) + ' paid') + k('Return at market', rM, (nowP.tm + divs - nowP.cost >= 0 ? '+' : '−') + '$' + cmp(Math.abs(nowP.tm + divs - nowP.cost)) + ' at today\'s price') + (dc == null ? '' : k(dc >= 0 ? 'Premium' : 'Discount', dc, (nowP.tm - nowP.tn >= 0 ? '+' : '−') + '$' + cmp(Math.abs(nowP.tm - nowP.tn)) + ' market against NAV')) + '</div>' })() : ''
-    return '<section class="tp pfcard"><div class="pfch"><h2>Market vs NAV</h2><small>your fund tokens · NAV from the GP\'s valuations, market from the pool</small></div>' + fs +
-      '<div class="pfbar"><span class="pfread" style="font-size:12.5px;font-weight:400;color:var(--muted)">' + (fs ? 'Premium or discount over time' : (lv >= 0 ? 'Premium ' : 'Discount ') + (lv >= 0 ? '+' : '') + lv.toFixed(2) + '%') + '</span>' +
-      '<div class="seg sm">' + Object.keys(PF_RANGES).map((k) => '<button data-pfr2="' + k + '" aria-pressed="' + (rg === k) + '">' + k + '</button>').join('') + '</div></div>' +
-      '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Premium or discount of the tokens to NAV over time">' + g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="var(--muted)" stroke-width="1"/>' + bars + hits + '</svg>' +
-      (per.length ? '<div class="pfspr">' + per.map((x0) => '<span><b>' + esc(x0.f.symbol) + '</b> ' + (x0.sp == null ? '–' : '<em class="' + (x0.sp >= 0 ? 'up' : 'dn') + '">' + pcs(x0.sp) + '</em>') + ' <small>' + num(x0.f.price).toFixed(4) + ' vs NAV ' + num(x0.f.nav).toFixed(4) + '</small></span>').join('') + '</div>' : '') + '</section>'
   }
   const PF_COL = ['#C5F442', '#9DBEFF', '#FF7A45', '#86DC8E', '#F2C94C', '#C9A0FF']
   function pfDonut(parts) {
@@ -2212,44 +2180,33 @@
     if (cur2) { const [p0, p1] = cur2, d0 = (p1.v - p1.dep) - (p0.v - p0.dep); today = (d0 >= 0 ? '+' : '−') + money2(Math.abs(d0)).replace('−', '') + ' today (' + (p0.v ? pcs(d0 / p0.v) : '–') + ')'
       const pr = p1.v - p1.dep + divs; prof = (pr >= 0 ? '+' : '−') + money2(Math.abs(pr)); profSub = p1.dep > 0 ? pcs(pr / p1.dep) + ' on ' + money2(p1.dep).replace(/\.\d\d$/, '') + ' deposited' : 'no deposits found'
       const u = p1.tm - p1.cost; unr = (u >= 0 ? '+' : '−') + money2(Math.abs(u)); unrSub = 'value ' + money2(p1.tm).replace(/\.\d\d$/, '') + ' · cost ' + money2(p1.cost).replace(/\.\d\d$/, '') }
-    const stat = (k, v, sub, cls, scls) => '<div class="pfs"><span>' + k + '</span><b class="num' + (cls ? ' ' + cls : '') + '">' + v + '</b>' + (sub ? '<small class="num' + (scls ? ' ' + scls : '') + '">' + sub + '</small>' : '') + '</div>'
-    h += '<section class="pfgrid"><div class="pfcol tp">' + stat('Account value', money2(total), today || 'cash plus tokens at the market price', '', today.startsWith('−') ? 'dn' : today ? 'up' : '') +
-      stat('Total profit', prof || '…', profSub || 'from the history', prof.startsWith('+') ? 'up' : prof.startsWith('−') ? 'dn' : '') + stat('Unrealised on tokens', unr || '…', unrSub || 'tokens at market against cost', unr.startsWith('+') ? 'up' : unr.startsWith('−') ? 'dn' : '') +
-      stat('Payouts received', money2(divs), 'dividends collected') + stat('Cash (mUSDC)', money2(cash), 'available to trade') + '</div>' +
-      '<div class="tp pfchart">' + pfChart() + '</div></section>'
-    h += pfSpread(nowP, divs)
-    // allocation and look-through
-    const alloc = fundV.map((x, k) => [x.f.symbol + ' ' + x.f.name, x.mv, PF_COL[x.i % PF_COL.length]]).concat([['mUSDC Cash', cash, '#5B6254']])
-    const at = alloc.reduce((a, p) => a + p[1], 0) || 1
+    // the page: KPIs, the account chart, allocation next to the holdings
+    const kpi = (k, v, sub, cls, scls) => '<div class="pfk"><span>' + k + '</span><b class="num' + (cls ? ' ' + cls : '') + '">' + v + '</b><small class="num' + (scls ? ' ' + scls : '') + '">' + (sub || '&nbsp;') + '</small></div>'
+    const sgn = (x) => (x.startsWith('+') ? 'up' : x.startsWith('−') ? 'dn' : '')
+    h += '<section class="tp pfkpis">' +
+      kpi('Account value', money2(total), today || 'cash plus tokens at market', '', sgn(today)) +
+      kpi('Total profit', prof || '…', profSub || 'from the history', sgn(prof)) +
+      kpi('Unrealised on tokens', unr || '…', unrSub || 'tokens at market against cost', sgn(unr)) +
+      kpi('Tokens at market', money2(vm), vn ? pcs(vm / vn - 1) + ' vs NAV ' + money2(vn).replace(/\.\d\d$/, '') : held + ' funds', '', vm >= vn ? 'up' : 'dn') +
+      kpi('Payouts received', money2(divs), 'dividends collected') +
+      kpi('Cash (mUSDC)', money2(cash), 'available to trade') + '</section>'
+    h += '<section class="tp pfchart">' + pfChart() + '</section>'
+    const alloc = fundV.map((x) => [x.f.symbol + ' ' + x.f.name, x.mv, PF_COL[x.i % PF_COL.length]]).concat([['mUSDC Cash', cash, '#5B6254']])
+    const at = alloc.reduce((a1, q) => a1 + q[1], 0) || 1
     const allocH = '<div class="tp pfcard"><div class="pfch"><h2>Allocation</h2><small>by fund, at market</small></div><div class="pfalloc">' + pfDonut(alloc) + '<div class="pfleg">' +
-      alloc.map(([l, v, c]) => { const [a0, ...r] = l.split(' '); return '<div><i style="background:' + c + '"></i><span><b>' + esc(a0) + '</b>' + esc(r.join(' ')) + '</span><em>' + (v / at * 100).toFixed(1) + ' %</em><em>$' + cmp(v) + '</em></div>' }).join('') + '</div></div></div>'
-    let comp = 0, vcash = 0, pool = 0, cos = {}, shareNav = 0, missing = 0, unrep = 0
-    for (const x of fundV) {
-      const d = x.i === state.selected ? state.detail : state.fcache && state.fcache[x.i] ? state.fcache[x.i].detail : null
-      if (!d || !(d.outstandingSupply > 0n)) { missing++; continue }
-      const sh = x.all / num(d.outstandingSupply)
-      comp += num(d.investedValue) * sh; vcash += num(d.vaultCash) * sh; pool += num(d.polCash) * sh; shareNav += num(d.netAssets) * sh
-      const list = (state.reports || {})[x.f.fund] || [], last = list[list.length - 1], fl = last ? repFile(last) : null
-      // companies at the fair value of the latest recorded report; what the contract values above that is not yet in a report
-      if (fl && fl.data && Array.isArray(fl.data.companies)) { let inRep = 0
-        fl.data.companies.forEach((c) => { const k = c.name; cos[k] = cos[k] || { name: k, sym: x.f.symbol, i: x.i, v: 0 }; cos[k].v += (c.fairValue || 0) * sh; inRep += (c.fairValue || 0) * sh })
-        unrep += num(d.investedValue) * sh - inRep } else unrep += num(d.investedValue) * sh
-    }
-    const lt = [['Portfolio companies at fair value', comp, '#C5F442'], ['Fund liquidity in the pool', pool, '#9DBEFF'], ['Cash waiting to be invested', vcash, '#F2C94C']], ltt = lt.reduce((a, p) => a + p[1], 0) || 1
-    const top = Object.values(cos).sort((a, b) => b.v - a.v)
-    const backH = '<div class="tp pfcard"><div class="pfch"><h2>What backs your tokens</h2><small>look-through at NAV, pro rata</small></div>' +
-      (fundV.length ? '<div class="pfstack">' + lt.map(([, v, c]) => (v > 0 ? '<i style="width:' + (v / ltt * 100).toFixed(2) + '%;background:' + c + '"></i>' : '')).join('') + '</div><div class="pflt">' +
-        lt.map(([l, v, c]) => '<div><i style="background:' + c + '"></i><span>' + esc(l) + '</span><em>$' + cmp(v) + '</em><em>' + (v / ltt * 100).toFixed(1) + ' %</em></div>').join('') +
-        '<div class="tot"><span>Your share of NAV</span><em>$' + cmp(shareNav) + '</em><em class="' + (vm >= shareNav ? 'up' : 'dn') + '">' + (shareNav ? pcs(vm / shareNav - 1) + ' market vs NAV' : '') + '</em></div></div>' +
-        (top.length ? '<div class="pfch sm"><h3>Largest look-through exposures</h3><small>' + top.length + ' compan' + (top.length === 1 ? 'y' : 'ies') + ' · from the latest reports</small></div><div class="pfcos">' +
-          top.slice(0, 8).map((c) => '<button data-pfco="' + c.i + '|' + esc(c.name) + '"><span class="fsym">' + esc(c.sym.replace(/^p/, '').slice(0, 1)) + '</span><span class="grow">' + esc(c.name) + '</span><em>$' + cmp(c.v) + '</em><em class="mut">' + (shareNav ? (c.v / shareNav * 100).toFixed(1) : '–') + ' %</em></button>').join('') + '</div>' + (Math.abs(unrep) >= 1 ? '<p class="note">' + (unrep > 0 ? '$' + cmp(unrep) + ' of the portfolio value on-chain is not yet in a published report (investments made or revalued since the last report).' : 'The published reports value the companies $' + cmp(-unrep) + ' above today\'s on-chain portfolio value.') + '</p>' : '') : '') +
-        (missing ? '<p class="note">' + missing + ' fund(s) still loading.</p>' : '')
-        : '<p class="note">No fund tokens in this wallet yet.</p>') + '</div>'
-    h += '<section class="pfgrid2">' + allocH + backH + '</section>'
-    h += '<section class="tp pftabs"><div class="ttabs"><button aria-pressed="true">Holdings</button></div><div class="pftb">' +
-      (held ? '<table class="tt"><thead><tr><th class="l">Fund</th><th>Balance</th><th>Locked</th><th>Price</th><th>Value at market</th><th>NAV</th><th>Value at NAV</th><th>Paid</th><th>Return at market</th><th>Return at NAV</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
-        : '<p class="note pfpad">No fund tokens in this wallet yet. Get test mUSDC below, then buy in a primary sale or in a pool.</p>') + '</div></section>' +
-      '<p class="note">From every transfer of mUSDC and fund tokens to and from this wallet. Paid = the mUSDC that left the wallet in the same transaction as the tokens came in, reduced pro rata when tokens leave. Returns are on that cost; cash, test mUSDC and deployments to this wallet are left out.</p>'
+      alloc.map(([l, v, c]) => { const [a1, ...r] = l.split(' '); return '<div><i style="background:' + c + '"></i><span><b>' + esc(a1) + '</b>' + esc(r.join(' ')) + '</span><em>' + (v / at * 100).toFixed(1) + ' %</em><em>$' + cmp(v) + '</em></div>' }).join('') + '</div></div></div>'
+    // holdings: one row per fund, what a broker shows plus the fund's own value (NAV)
+    const hrows = fundV.map((x) => { const c0 = nowP ? nowP.costF[x.i] : null, pl = c0 != null ? x.mv - c0 : null, r = c0 > 0 ? x.mv / c0 - 1 : null, gap = x.nav ? x.mv / x.nav - 1 : null, b = m.by[x.i], f = x.f
+      const cl = (v) => (v == null ? '' : v >= 0 ? 'up' : 'dn')
+      return '<tr class="click" data-fund="' + x.i + '"><td class="l"><span class="fsym" style="background:' + PF_COL[x.i % PF_COL.length] + '22;color:' + PF_COL[x.i % PF_COL.length] + '">' + esc(f.symbol.replace(/^p/, '').slice(0, 1)) + '</span><b>' + esc(f.symbol) + '</b> <small>' + esc(f.name) + (b.isGP ? ' · GP' : '') + '</small></td>' +
+        '<td>' + amt(b.token + b.escrowed) + (b.escrowed > 0n ? '<br><small>' + amt(b.escrowed) + ' locked</small>' : '') + '</td><td>' + (f.price > 0n ? num(f.price).toFixed(4) : '1.0000') + '</td><td><b>$' + cmp(x.mv) + '</b></td>' +
+        '<td>' + (c0 != null ? '$' + cmp(c0) : '…') + '</td><td class="' + cl(pl) + '">' + (pl == null ? '–' : (pl >= 0 ? '+' : '−') + '$' + cmp(Math.abs(pl))) + '</td><td class="' + cl(r) + '">' + (r == null ? '–' : pcs(r)) + '</td>' +
+        '<td>' + num(f.nav).toFixed(4) + '<br><small class="' + cl(gap) + '">' + (gap == null ? '' : pcs(gap) + ' price vs NAV') + '</small></td></tr>' }).join('')
+    const holdH = '<div class="tp pfcard pfhold"><div class="pfch"><h2>Holdings</h2><small>' + held + ' fund' + (held === 1 ? '' : 's') + ' · click a row to trade</small></div>' +
+      (held ? '<div class="pftb"><table class="tt"><thead><tr><th class="l">Fund</th><th>Tokens</th><th>Price</th><th>Value</th><th>Cost</th><th>P&amp;L</th><th>Return</th><th>NAV</th></tr></thead><tbody>' + hrows + '</tbody></table></div>'
+        : '<p class="note">No fund tokens in this wallet yet. Get test mUSDC below, then buy in a primary sale or in a pool.</p>') + '</div>'
+    h += '<section class="pfrow">' + allocH + holdH + '</section>' +
+      '<p class="note">Values at the last traded price in each fund\'s pool. Cost: the mUSDC paid for the tokens, from the wallet\'s on-chain transfers. NAV: the fund\'s net assets per token, from the GP\'s valuations.</p>'
     PUT('pf').h = h
   }
 
