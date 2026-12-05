@@ -3465,9 +3465,10 @@
   }
   const fmtLeft = (s) => s <= 0 ? 'expired' : s < 3600 ? Math.ceil(s / 60) + ' min left' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min left'
   function tkForm(btn, act) {
-    const f = (id, label, val, unit) => '<label class="tkf"><small>' + label + '</small><span class="field"><input id="' + id + '" inputmode="decimal" autocomplete="off" value="' + val + '"><span class="unit">' + unit + '</span></span></label>'
-    return '<div class="tkform">' + f('tk-h', 'Session length', '24', 'hours') + f('tk-cap', 'Volume cap', '1000000', 'mUSDC') +
-      f('tk-prem', 'Buy at most', '10', '% above NAV') + f('tk-disc', 'Sell at least', '20', '% below NAV') + '</div>' +
+    const f = (id, label, val, unit, pre) => '<label class="tkf"><small>' + label + '</small><span class="field"><input id="' + id + '" inputmode="decimal" autocomplete="off" value="' + val + '"><span class="unit">' + unit + '</span></span>' +
+      '<span class="tkpre">' + pre.map(([v, l]) => '<button type="button" data-tkp="' + id + '|' + v + '"' + (String(v) === String(val) ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</span></label>'
+    return '<div class="tkform">' + f('tk-h', 'Session length', '24', 'hours', [[1, '1h'], [8, '8h'], [24, '24h'], [168, '7d']]) + f('tk-cap', 'Volume cap', '1000000', 'mUSDC', [[10000, '10k'], [100000, '100k'], [1000000, '1M'], [5000000, '5M']]) +
+      f('tk-prem', 'Buy at most', '10', '% above NAV', [[2, '2%'], [5, '5%'], [10, '10%'], [25, '25%']]) + f('tk-disc', 'Sell at least', '20', '% below NAV', [[5, '5%'], [10, '10%'], [20, '20%'], [50, '50%']]) + '</div>' +
       '<button class="btn" data-tk="' + act + '"' + ((state.mm || {}).signer ? '' : ' disabled') + '>' + btn + '</button>' +
       '<p class="note">One MetaMask confirmation. It also sends ' + esc(CFG.tkGas || '0.002') + ' ETH to the session key for gas.</p>'
   }
@@ -4342,6 +4343,13 @@
   const setPfTool = (k) => { const box = $('pftools'); if (!box) return; box.dataset.tool = k; try { localStorage.setItem('perma.pftool', k) } catch (e) { }
     box.querySelectorAll('[data-pftool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pftool === k))); const sel = box.querySelector('.pftoolsel2'); if (sel) sel.value = k }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-pftool]'); if (b) setPfTool(b.dataset.pftool) })
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-tkp]'); if (!b) return; e.preventDefault()
+    const [id, v] = b.dataset.tkp.split('|'), inp = $(id); if (inp) { inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true })) }
+    b.parentNode.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)) })
+  // small status next to each tool: fast trading on or off, how many transactions this browser sent
+  const pfToolBadges = () => { const tk = $('pft-tk-st'), lg = $('pft-log-st'); if (tk) { const on = CFG.tradingAccounts && state.tk && state.tk.acct && sessActive(); tk.textContent = on ? 'on' : 'off'; tk.className = 'pftb2 ' + (on ? 'on' : '') }
+    if (lg) { const n = ($('txlog') || { children: [] }).children.length; lg.textContent = n ? String(n) : '' } }
+  setInterval(() => { try { pfToolBadges() } catch (e) { } }, 2000)
   document.addEventListener('change', (e) => { if (e.target && e.target.classList && e.target.classList.contains('pftoolsel2')) setPfTool(e.target.value) })
   try { const k0 = localStorage.getItem('perma.pftool'); if (k0) setTimeout(() => setPfTool(k0), 0) } catch (e) { }
   document.addEventListener('pointermove', (e) => { const sv = e.target.closest && e.target.closest('svg.pfmain'); if (sv) { pfHover(sv, e.clientX); state.pfHov = sv } else if (state.pfHov) { pfHoverEnd(state.pfHov); state.pfHov = null } })
