@@ -852,3 +852,12 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 .pfread b { font-family: var(--mono); font-size: 17px; font-weight: 600; } .pfread #pfrd { font-family: var(--mono); color: var(--muted); }
 .pfs b.up { color: var(--up); } .pfs b.dn { color: var(--dn); } .pfs:first-child small.num { color: var(--faint); }
 .pfmain .pfx { stroke: var(--muted); stroke-dasharray: 3 3; }
+
+.pfhead1 { margin: 0; font-size: 14px; line-height: 1.55; } .pfhead1 b { font-family: var(--mono); font-weight: 600; } .pfhead1 b.up { color: var(--up); } .pfhead1 b.dn { color: var(--dn); }
+.pfzs { display: grid; gap: 10px; }
+.pfzr { display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(0, 1.6fr) 92px; gap: 14px; align-items: center; font-size: 12.5px; }
+.pfzr span:first-child { display: flex; flex-direction: column; gap: 1px; } .pfzr span:first-child small { color: var(--faint); font-size: 11.5px; line-height: 1.35; }
+.pfzr em { font-style: normal; text-align: right; font-family: var(--mono); font-size: 13px; } .pfzr em.up { color: var(--up); } .pfzr em.dn { color: var(--dn); }
+.pfzr.tot { border-top: 1px solid var(--line); padding-top: 10px; } .pfzr.tot em { font-weight: 700; }
+.pfz { position: relative; height: 16px; } .pfz b { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); }
+.pfz i { position: absolute; top: 0; bottom: 0; border-radius: 3px; } .pfz i.u { background: #1D9E75; } .pfz i.d { background: #D85A30; } .pfz i.m { background: #5DCAA5; }

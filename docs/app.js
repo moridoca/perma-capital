@@ -2174,36 +2174,28 @@
       '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Premium or discount of the tokens to NAV over time">' + g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="var(--muted)" stroke-width="1"/>' + bars + hits + '</svg>' +
       (per.length ? '<div class="pfspr">' + per.map((x0) => '<span><b>' + esc(x0.f.symbol) + '</b> ' + (x0.sp == null ? '–' : '<em class="' + (x0.sp >= 0 ? 'up' : 'dn') + '">' + pcs(x0.sp) + '</em>') + ' <small>' + num(x0.f.price).toFixed(4) + ' vs NAV ' + num(x0.f.nav).toFixed(4) + '</small></span>').join('') + '</div>' : '') + '</div>'
   }
-  // Where the profit comes from: a waterfall from what was paid to today's value, and the same split per fund
+  // Where the profit comes from: one sentence, then the gain split into what the assets gained (NAV) and what the market pays
+  // against that, drawn from zero; then the same per fund.
   function pfWaterfall(nowP, divs) {
     if (!nowP || !(nowP.cost > 0)) return ''
-    const funds = state.funds, steps = [['Paid', nowP.cost, 'total'], ['Revaluation', nowP.tn - nowP.cost, 'step'], ['Market gap', nowP.tm - nowP.tn, 'step'], ['Payouts', divs, 'step'], ['Value today', nowP.tm + divs, 'total']]
-    const W = 600, H = 260, L = 58, R = 10, T = 26, B = 40, iw = W - L - R, ih = H - T - B
-    let run = 0; const segs = steps.map(([l, v, k]) => { let a0, b0; if (k === 'total') { a0 = 0; b0 = v; run = v } else { a0 = run; b0 = run + v; run = b0 } return { l, v, k, a0, b0 } })
-    const vals = segs.flatMap((s0) => (s0.k === 'total' ? [s0.b0] : [s0.a0, s0.b0])), hi = Math.max(...vals), lo = Math.min(...vals)
-    // the axis starts below the smallest value so the steps are visible; the totals are cut (said in the note)
-    let mn = Math.max(0, lo - (hi - lo || hi * 0.02) * 1.2), mx = hi + (hi - mn) * 0.15
-    const y = (v) => T + ih * (mx - Math.max(mn, v)) / (mx - mn), n = segs.length, gw = iw / n, bw = Math.min(70, gw * 0.6)
-    let g = ''
-    for (let k = 0; k <= 3; k++) { const v = mn + (mx - mn) * k / 3, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (L - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end">' + fM(v) + '</text>' }
-    let bars = ''
-    segs.forEach((s0, i) => {
-      const cx = L + gw * i + gw / 2, top = y(Math.max(s0.a0, s0.b0)), bot = s0.k === 'total' ? T + ih : y(Math.min(s0.a0, s0.b0))
-      const col = s0.k === 'total' ? '#888780' : s0.v >= 0 ? '#1D9E75' : '#D85A30'
-      bars += '<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1.5, bot - top).toFixed(1) + '" rx="3" fill="' + col + '"/>'
-      if (i < n - 1) { const yy = y(s0.b0); bars += '<line x1="' + (cx + bw / 2).toFixed(1) + '" x2="' + (cx + gw - bw / 2).toFixed(1) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="var(--muted)" stroke-dasharray="3 3"/>' }
-      const lab = s0.k === 'total' ? '$' + cmp(s0.v) : (s0.v >= 0 ? '+' : '−') + '$' + cmp(Math.abs(s0.v))
-      bars += '<text x="' + cx.toFixed(1) + '" y="' + (top - 7).toFixed(1) + '" text-anchor="middle" class="pfwv' + (s0.k === 'total' ? '' : s0.v >= 0 ? ' up' : ' dn') + '">' + lab + '</text><text class="lb" x="' + cx.toFixed(1) + '" y="' + (H - 14) + '" text-anchor="middle">' + esc(s0.l) + '</text>'
-    })
-    const pr = nowP.tm + divs - nowP.cost
-    const rows = funds.map((f, i) => { const bal = nowP.bal[i], c0 = nowP.costF[i]; if (!(bal > 0)) return ''
+    const sg = (v) => (v >= 0 ? '+' : '−') + '$' + cmp(Math.abs(v))
+    const gN = nowP.tn - nowP.cost, gap = nowP.tm - nowP.tn, gM = nowP.tm - nowP.cost + divs
+    const rowsC = [['Gain in value (NAV)', gN, 'what the companies in your funds gained since you bought, from the GP\'s valuations'], ['Market discount', gap, gap < 0 ? 'the pool pays less than NAV today' : 'the pool pays more than NAV today']]
+      .concat(divs > 0 ? [['Payouts', divs, 'dividends you collected']] : [])
+    const mx = Math.max(...rowsC.map((r) => Math.abs(r[1])), Math.abs(gM)) || 1
+    // bars diverge from a zero line in the middle
+    const bar = (v, cls) => '<span class="pfz"><i class="' + cls + '" style="' + (v >= 0 ? 'left:50%' : 'right:50%') + ';width:' + (Math.abs(v) / mx * 50).toFixed(2) + '%"></i><b></b></span>'
+    const head = gN >= 0 && gap < 0 && gM >= 0 ? 'Your tokens gained <b class="up">' + sg(gN) + '</b> in value. The market pays <b class="dn">' + sg(gap).replace('−', '') + '</b> less than that today, so at market price you are up <b class="' + (gM >= 0 ? 'up' : 'dn') + '">' + sg(gM) + '</b>.'
+      : 'At NAV your tokens are ' + (gN >= 0 ? 'up' : 'down') + ' <b class="' + (gN >= 0 ? 'up' : 'dn') + '">' + sg(gN) + '</b>; at market price ' + (gM >= 0 ? 'up' : 'down') + ' <b class="' + (gM >= 0 ? 'up' : 'dn') + '">' + sg(gM) + '</b>' + (divs > 0 ? ', payouts included' : '') + '.'
+    const lines = rowsC.map(([l, v, d]) => '<div class="pfzr"><span><b>' + l + '</b><small>' + d + '</small></span>' + bar(v, v >= 0 ? 'u' : 'd') + '<em class="' + (v >= 0 ? 'up' : 'dn') + '">' + sg(v) + '</em></div>').join('') +
+      '<div class="pfzr tot"><span><b>Gain at market price</b><small>what you would have if you sold at today\'s pool price</small></span>' + bar(gM, gM >= 0 ? 'm' : 'd') + '<em class="' + (gM >= 0 ? 'up' : 'dn') + '">' + sg(gM) + '</em></div>'
+    const rows = state.funds.map((f, i) => { const bal = nowP.bal[i], c0 = nowP.costF[i]; if (!(bal > 0)) return ''
       const vn = bal * num(f.nav), vm = bal * (f.price > 0n ? num(f.price) : 1), d0 = ((state.scan[i] || {}).events || []).filter((e) => e.name === 'DividendClaimed' && String(e.args[0]).toLowerCase() === state.account.toLowerCase()).reduce((a0, e) => a0 + num(e.args[1]), 0)
-      const sg = (v) => '<td class="' + (v > 0.5 ? 'up' : v < -0.5 ? 'dn' : '') + '">' + (v >= 0 ? '+' : '−') + '$' + cmp(Math.abs(v)) + '</td>'
-      return '<tr><td class="l"><b>' + esc(f.symbol) + '</b> <small>' + esc(f.name) + '</small></td><td>$' + cmp(c0) + '</td>' + sg(vn - c0) + sg(vm - vn) + sg(d0) + sg(vm + d0 - c0) + '<td>' + (c0 > 0 ? pcs((vm + d0) / c0 - 1) : '–') + '</td></tr>' }).join('')
-    return '<div class="tp pfcard"><div class="pfch"><h2>Where the profit comes from</h2><small>your fund tokens only · ' + (pr >= 0 ? '+' : '−') + '$' + cmp(Math.abs(pr)) + ' (' + pcs(pr / nowP.cost) + ')</small></div>' +
-      '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Waterfall from what was paid to today\'s value">' + g + bars + '</svg>' +
-      '<div class="pftb"><table class="tt"><thead><tr><th class="l">Fund</th><th>Paid</th><th>Revaluations</th><th>Market vs NAV</th><th>Payouts</th><th>Profit</th><th>Return</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="note">Revaluations: the funds\' NAV against the price you paid, from the GP\'s valuations of the companies. Market vs NAV: what the pool pays above or below NAV today. Payouts: dividends collected. The axis starts below the smallest value so the steps are visible.</p></div>'
+      const td = (v) => '<td class="' + (v > 0.5 ? 'up' : v < -0.5 ? 'dn' : '') + '">' + sg(v) + '</td>'
+      return '<tr><td class="l"><b>' + esc(f.symbol) + '</b> <small>' + esc(f.name) + '</small></td><td>$' + cmp(c0) + '</td>' + td(vn - c0) + '<td>' + (c0 > 0 ? pcs(vn / c0 - 1) : '–') + '</td>' + td(vm - vn) + td(vm + d0 - c0) + '<td>' + (c0 > 0 ? pcs((vm + d0) / c0 - 1) : '–') + '</td></tr>' }).join('')
+    return '<div class="tp pfcard"><div class="pfch"><h2>Where the profit comes from</h2><small>your fund tokens · paid $' + cmp(nowP.cost) + '</small></div>' +
+      '<p class="pfhead1">' + head + '</p><div class="pfzs">' + lines + '</div>' +
+      '<div class="pftb"><table class="tt"><thead><tr><th class="l">Fund</th><th>Paid</th><th>Gain in value (NAV)</th><th>%</th><th>Market discount</th><th>Gain at market</th><th>%</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>'
   }
   const PF_COL = ['#C5F442', '#9DBEFF', '#FF7A45', '#86DC8E', '#F2C94C', '#C9A0FF']
   function pfDonut(parts) {
