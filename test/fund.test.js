@@ -182,11 +182,13 @@ const reverts = async (p, text) => {
   ok('the fund has no function that takes its liquidity out; the GP cannot call the pool contract directly');
   await reverts(fund.mintManagementFee(), 'fee not due yet')
   await warp(YEAR)
+  const gpBal0 = await token.balanceOf(gp.address)
   await send(fund.connect(eve).mintManagementFee())
-  assert.strictEqual(await token.balanceOf(await fund.vesting()), U(20000))
+  assert.strictEqual(await token.balanceOf(gp.address), gpBal0 + U(20000), 'fee straight to the GP wallet')
+  assert.strictEqual(await token.balanceOf(await fund.vesting()), 0n, 'nothing locked')
   const ov = await umbrella.overview(0)
   assert.strictEqual(ov[3], pAddr); assert.strictEqual(ov[6], await fund.marketPrice())
-  ok('after a year anyone mints the 2% fee (20,000 tokens) into vesting; the umbrella overview reports the pool and its price $' + f6(ov[6]) + ' next to NAV $' + f6(ov[5]))
+  ok('after a year anyone mints the 2% fee (20,000 tokens) straight to the GP wallet, no lock-up; the umbrella overview reports the pool and its price $' + f6(ov[6]) + ' next to NAV $' + f6(ov[5]))
   // ---------- security audit #1: queued capital deployment with a one-third veto; rolling mark limit ----------
   {
     const T = '0x000000000000000000000000000000000000dEaD'
@@ -221,11 +223,11 @@ const reverts = async (p, text) => {
     ok('audit #1 M-01: valuations move the portfolio value by at most 20% of net assets per voting period, summed over the period')
   }
   {
-    const t0 = await fund.feeTranchesMinted(), v0 = await token.balanceOf(await fund.vesting())
+    const t0 = await fund.feeTranchesMinted(), v0 = await token.balanceOf(gp.address)
     for (let i = 0; i < 11; i++) { await warp(YEAR); await send(fund.mintManagementFee()) }
     assert.strictEqual(await fund.feeTranchesMinted(), t0 + 11n)
     assert(t0 + 11n > 10n, 'past the old cap of 10')
-    assert.strictEqual(await token.balanceOf(await fund.vesting()), v0 + U(20000) * 11n)
+    assert.strictEqual(await token.balanceOf(gp.address), v0 + U(20000) * 11n)
     assert(!ART.SubFund.abi.some((x) => x.name === 'FEE_YEARS_CAP'), 'no fee cap')
     await reverts(fund.mintManagementFee(), 'fee not due yet')
     ok('the fee has no end date: the 12th tranche mints like the first, still one per year')
