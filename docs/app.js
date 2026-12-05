@@ -590,6 +590,71 @@
     return c
   }
   const rbRow = (c) => { const r = {}; for (const [k] of RB_COLS) r[k] = c[k] !== undefined ? c[k] : (c.pnl || {})[k] !== undefined ? c.pnl[k] : (c.balanceSheet || {})[k] !== undefined ? c.balanceSheet[k] : (c.kpis || {})[k] !== undefined ? c.kpis[k] : ''; return r }
+  // Imported detail (statements, history, debt, status …) under the form's flat fields: the form wins where both have a value.
+  function rbMerge(x, c) {
+    if (!x) return c
+    const o = JSON.parse(JSON.stringify(x))
+    for (const k of Object.keys(c)) { if (['pnl', 'balanceSheet', 'kpis'].includes(k)) o[k] = Object.assign({}, o[k] || {}, c[k]); else o[k] = c[k] }
+    return o
+  }
+  // A report file -> builder draft (rows for the form, everything else kept as detail).
+  function rbDraftOf(j) {
+    const fl = j.fundLevel || {}, extra = {}
+    ;(j.companies || []).forEach((c) => { if (c && c.name) extra[c.name] = c })
+    return { period: j.period || '', asOf: j.asOf || '', audited: !!j.audited, example: !!j.example, commentary: fl.commentary || '', highlights: (fl.highlights || []).join('\n'), outlook: fl.outlook || '',
+      risks: (fl.risks || []).join('\n'), pipeline: (fl.pipeline || []).join('\n'), rows: (j.companies || []).map(rbRow), extra }
+  }
+  // Statements CSV: company, period, beforePERMA, is_*, bs_*, cf_*, note, decisions (separated by |).
+  const RB_ST = () => [['is_', 'income', CO_IS], ['bs_', 'balance', CO_BS], ['cf_', 'cashflow', CO_CF]]
+  const rbStHead = () => ['company', 'period', 'beforePERMA'].concat(...RB_ST().map(([p, , rows]) => rows.map((r) => p + r[1])), ['note', 'decisions'])
+  function rbStatements(text, extra, rows) {
+    const L = text.split(/\r?\n/).filter((l) => l.trim()); if (L.length < 2) return 0
+    const split = (l) => { const o = []; let c0 = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { c0 += '"'; i++ } else if (ch === '"') q = false; else c0 += ch } else if (ch === '"') q = true; else if (ch === ',' || ch === ';' || ch === '\t') { o.push(c0); c0 = '' } else c0 += ch } o.push(c0); return o.map((x) => x.trim()) }
+    const head = split(L[0]); let n = 0
+    for (const l of L.slice(1)) {
+      const v = split(l), r = {}; head.forEach((h, i) => { r[h] = v[i] === undefined ? '' : v[i] })
+      const name = r.company, per = (r.period || '').toUpperCase(); if (!name || !/^\d{4}-Q[1-4]$/.test(per)) continue
+      const q = { period: per, beforePERMA: /^(1|true|yes|y|x)$/i.test(r.beforePERMA || '') }
+      for (const [p, key, list] of RB_ST()) { const o = {}; list.forEach(([, f]) => { const x = rbNum(r[p + f]); if (x !== null && !isNaN(x)) o[f] = x }); if (Object.keys(o).length) q[key] = o }
+      if (r.note) q.note = r.note
+      if (r.decisions) q.decisions = r.decisions.split('|').map((x) => x.trim()).filter(Boolean)
+      const c = extra[name] || (extra[name] = { name })
+      const st = c.statements || (c.statements = { note: 'Quarterly statements from management accounts, unaudited', quarters: [] })
+      st.quarters = st.quarters.filter((x) => x.period !== per).concat([q]).sort((a, b) => (a.period < b.period ? -1 : 1))
+      // quarters before PERMA also feed the company history (the grey columns)
+      if (q.beforePERMA && q.income) {
+        const h = c.history || (c.history = { note: 'From the seller\'s accounts', quarters: [] }), b = q.balance || {}
+        const hq = { period: per, revenue: q.income.revenue, ebitda: q.income.ebitda, ebit: q.income.ebit, netIncome: q.income.netIncome, netDebt: isNum(b.bankDebt) && isNum(b.cash) ? b.bankDebt - b.cash : undefined, cash: b.cash, equity: b.equity, totalAssets: b.totalAssets }
+        h.quarters = h.quarters.filter((x) => x.period !== per).concat([JSON.parse(JSON.stringify(hq))]).sort((a, b2) => (a.period < b2.period ? -1 : 1))
+      }
+      if (!rows.some((x) => String(x.name || '').trim() === name)) rows.push({ name })
+      n++
+    }
+    return n
+  }
+  async function rbImport(files) {
+    const f = cur(); if (!f) return
+    const dr = rbRead(), msgs = []; let here = false
+    for (const file of files) {
+      const text = await file.text()
+      if (/\.json$/i.test(file.name) || text.trim().startsWith('{')) {
+        let j; try { j = JSON.parse(text) } catch (e) { msgs.push(file.name + ': not valid JSON'); continue }
+        if (!j || !Array.isArray(j.companies)) { msgs.push(file.name + ': not a perma-report/1 file'); continue }
+        const tgt = state.funds.find((x) => String(x.symbol).toLowerCase() === String(j.fund || '').toLowerCase()) || f
+        const draft = rbDraftOf(j)
+        try { localStorage.setItem('perma.rb.' + CFG.chainId + '.' + tgt.fund.toLowerCase(), JSON.stringify(draft)) } catch (e) { }
+        const chk = checkReport(j, tgt === f ? repCtx(j.period) : undefined)
+        msgs.push(file.name + ' → ' + tgt.symbol + ' ' + (j.period || '') + ': ' + j.companies.length + ' companies' + (chk.err.length ? ', ' + chk.err.length + ' problem(s)' : ''))
+        if (tgt === f) { here = true; Object.assign(dr, draft) }
+      } else {
+        const head = (text.split(/\r?\n/)[0] || '').toLowerCase()
+        if (head.includes('company') && head.includes('period')) { const n = rbStatements(text, dr.extra, dr.rows); msgs.push(file.name + ': ' + n + ' statement quarter(s) for ' + f.symbol); here = true }
+        else { const rows = rbCsv(text); dr.rows = dr.rows.concat(rows); msgs.push(file.name + ': ' + rows.length + ' compan' + (rows.length === 1 ? 'y' : 'ies')); here = true }
+      }
+    }
+    if (here) { try { localStorage.setItem(rbKey(), JSON.stringify(dr)) } catch (e) { } const box = $('rbuild'); if (box) { box.outerHTML = rbHtml(); rbRefresh(false) } }
+    log('Import: ' + msgs.join(' · '))
+  }
   function rbCompanyHtml(r, i) {
     return '<details class="rbco" open><summary><b data-rbname>' + esc(r.name || 'Company ' + (i + 1)) + '</b><button type="button" class="btn ghost sm" data-rb="del">Remove</button></summary><div class="rbgrid">' +
       RB_COLS.map(([k, l, t]) => '<label class="ufield sm"><span>' + l + '</span><input data-rbf="' + k + '"' + (t === 'n' ? ' inputmode="decimal"' : '') + ' value="' + esc(r[k] === undefined ? '' : String(r[k])) + '" autocomplete="off"></label>').join('') + '</div></details>'
@@ -598,6 +663,7 @@
     const f = cur(); if (!f) return ''
     let dr = null; try { dr = JSON.parse(localStorage.getItem(rbKey()) || 'null') } catch (e) { dr = null }
     const d = dr || { period: nextQ(((state.reports || {})[f.fund] || []).slice(-1).map((r) => r.period)[0]) || dueQ(), asOf: '', audited: false, commentary: '', rows: [] }
+    state.rbExtra = d.extra || {}; state.rbExample = !!d.example
     return '<div class="card" id="rbuild"><h3>Report builder</h3><p class="lead">Fill in the companies (or paste a CSV), check the result, download the file. Then put it in docs/reports or on IPFS and record it with Publish a report below. The draft is kept in this browser.</p>' +
       '<div class="uminmax"><label class="ufield sm"><span>Period</span><input data-rbm="period" value="' + esc(d.period || '') + '" placeholder="2026-Q4"></label><label class="ufield sm"><span>As of (YYYY-MM-DD)</span><input data-rbm="asOf" value="' + esc(d.asOf || '') + '" placeholder="2026-12-31"></label></div>' +
       '<label class="rbchk"><input type="checkbox" data-rbm="audited"' + (d.audited ? ' checked' : '') + '> Figures audited (publish the auditor\'s opinion as a file of its own)</label>' +
@@ -605,7 +671,8 @@
       '<label class="ufield"><span>Highlights, one per line (shown in the investor presentation)</span><textarea data-rbm="highlights" rows="3" placeholder="Closed the acquisition of …&#10;EBITDA up 11% on the quarter">' + esc(d.highlights || '') + '</textarea></label>' +
       '<label class="ufield"><span>Pipeline and deal ideas, one per line</span><textarea data-rbm="pipeline" rows="3" placeholder="HVAC installer near Fulda, EBITDA about 90k (LOI)">' + esc(d.pipeline || '') + '</textarea></label>' +
       '<div class="uminmax"><label class="ufield"><span>Outlook</span><textarea data-rbm="outlook" rows="3" placeholder="Next quarter: …">' + esc(d.outlook || '') + '</textarea></label><label class="ufield"><span>Risks, one per line</span><textarea data-rbm="risks" rows="3" placeholder="Customer concentration at …">' + esc(d.risks || '') + '</textarea></label></div>' +
-      '<div class="rbbar"><button type="button" class="btn soft sm" data-rb="add">+ Company</button><button type="button" class="btn soft sm" data-rb="last">Start from the latest report</button><button type="button" class="btn soft sm" data-rb="csv">Paste CSV</button><button type="button" class="btn ghost sm" data-rb="tpl">CSV template</button><button type="button" class="btn ghost sm" data-rb="clear">Clear draft</button></div>' +
+      '<div class="rbbar"><button type="button" class="btn soft sm" data-rb="add">+ Company</button><button type="button" class="btn soft sm" data-rb="last">Start from the latest report</button><button type="button" class="btn soft sm" data-rb="csv">Paste CSV</button><button type="button" class="btn sm" data-rb="imp">Import files</button><input type="file" id="rbfile" multiple accept=".json,.csv,application/json,text/csv" hidden><button type="button" class="btn ghost sm" data-rb="tpl">CSV template</button><button type="button" class="btn ghost sm" data-rb="tpls">Statements template</button><button type="button" class="btn ghost sm" data-rb="clear">Clear draft</button></div>' +
+      '<p class="note">Import files: one or more report files (perma-report/1 JSON, each goes to the draft of its own sub-fund), a company CSV, or a statements CSV (one row per company and quarter: income statement, balance sheet, cash flow, note, decisions). Rich data in the files (statements, history, debt, status) is kept.' + (d.extra && Object.keys(d.extra).length ? ' <b>' + Object.keys(d.extra).length + ' companies carry imported detail.</b>' : '') + '</p>' +
       '<div id="rbcsv" hidden><textarea rows="5" placeholder="' + RB_COLS.map((c) => c[0]).join(',') + '"></textarea><button type="button" class="btn sm" data-rb="csvgo">Import rows</button></div>' +
       '<div id="rbcos">' + (d.rows || []).map(rbCompanyHtml).join('') + '</div><div id="rbout"></div>' +
       '<div class="rbbar"><button type="button" class="btn sm" data-rb="dl">Download JSON</button><button type="button" class="btn soft sm" data-rb="copy">Copy JSON</button><button type="button" class="btn soft sm" data-rb="use">Fill Publish a report</button></div></div>'
@@ -614,12 +681,12 @@
     const box = $('rbuild'); if (!box) return null
     const m = (k) => box.querySelector('[data-rbm="' + k + '"]')
     const rows = [...box.querySelectorAll('.rbco')].map((el) => { const r = {}; el.querySelectorAll('[data-rbf]').forEach((x) => { r[x.dataset.rbf] = x.value }); return r })
-    return { period: m('period').value.trim(), asOf: m('asOf').value.trim(), audited: m('audited').checked, commentary: m('commentary').value, highlights: m('highlights').value, outlook: m('outlook').value, risks: m('risks').value, pipeline: m('pipeline').value, rows }
+    return { period: m('period').value.trim(), asOf: m('asOf').value.trim(), audited: m('audited').checked, commentary: m('commentary').value, highlights: m('highlights').value, outlook: m('outlook').value, risks: m('risks').value, pipeline: m('pipeline').value, rows, extra: state.rbExtra || {}, example: !!state.rbExample }
   }
   function rbReport(dr) {
-    const f = cur(), cos = dr.rows.filter((r) => Object.values(r).some((x) => String(x).trim() !== '')).map(rbCompany)
+    const f = cur(), cos = dr.rows.filter((r) => Object.values(r).some((x) => String(x).trim() !== '')).map((r) => rbMerge((dr.extra || {})[String(r.name || '').trim()], rbCompany(r)))
     const pv = cos.reduce((a, c) => a + (isNum(c.fairValue) ? c.fairValue : 0), 0)
-    return { schema: 'perma-report/1', fund: f ? f.symbol : '', period: dr.period, asOf: dr.asOf, currency: 'mUSDC', preparedBy: 'GP', audited: !!dr.audited, example: false,
+    return { schema: 'perma-report/1', fund: f ? f.symbol : '', period: dr.period, asOf: dr.asOf, currency: 'mUSDC', preparedBy: 'GP', audited: !!dr.audited, example: !!dr.example,
       portfolioValue: Math.round(pv * 1e6) / 1e6, companies: cos,
       fundLevel: { commentary: dr.commentary, highlights: lines(dr.highlights), outlook: (dr.outlook || '').trim(), risks: lines(dr.risks), pipeline: lines(dr.pipeline) } }
   }
@@ -667,10 +734,13 @@
       const f = cur(), list = (state.reports || {})[f.fund] || [], last = list[list.length - 1], lf = last ? repFile(last) : null
       if (!lf || !lf.data || !Array.isArray(lf.data.companies)) { log(last ? 'The latest report is still loading or could not be read.' : 'No report has been recorded for this sub-fund yet.', true); return }
       cos.innerHTML = lf.data.companies.map((c, i) => rbCompanyHtml(rbRow(c), i)).join('')
+      state.rbExtra = {}; lf.data.companies.forEach((c) => { if (c && c.name) state.rbExtra[c.name] = c })
       box.querySelector('[data-rbm="period"]').value = nextQ(lf.data.period || last.period) || ''
       const fl0 = lf.data.fundLevel || {}; if (Array.isArray(fl0.risks)) box.querySelector('[data-rbm="risks"]').value = fl0.risks.join('\n'); if (Array.isArray(fl0.pipeline)) box.querySelector('[data-rbm="pipeline"]').value = fl0.pipeline.join('\n')
       log('Report builder: started from ' + (lf.data.period || last.period) + '. Update the figures for the new period.')
-    } else if (act === 'clear') { try { localStorage.removeItem(rbKey()) } catch (e) { } cos.innerHTML = ''; box.querySelectorAll('[data-rbm]').forEach((x) => { if (x.type === 'checkbox') x.checked = false; else if (x.dataset.rbm !== 'period') x.value = '' }) }
+    } else if (act === 'clear') { try { localStorage.removeItem(rbKey()) } catch (e) { } state.rbExtra = {}; state.rbExample = false; cos.innerHTML = ''; box.querySelectorAll('[data-rbm]').forEach((x) => { if (x.type === 'checkbox') x.checked = false; else if (x.dataset.rbm !== 'period') x.value = '' }) }
+    else if (act === 'imp') { $('rbfile').click(); return }
+    else if (act === 'tpls') { const blob = new Blob([rbStHead().join(',') + '\n'], { type: 'text/csv' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'perma-report-statements.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000) }
     else if (act === 'tpl') { const blob = new Blob([RB_COLS.map((c) => c[0]).join(',') + '\n'], { type: 'text/csv' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'perma-report-companies.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000) }
     const res = rbRefresh(true); if (!res) return
     if (act === 'dl' || act === 'copy' || act === 'use') {
@@ -4010,6 +4080,7 @@
     updateActions()
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#rbuild [data-rb]'); if (b) { e.preventDefault(); rbClick(b) } })
+  document.addEventListener('change', (e) => { if (e.target && e.target.id === 'rbfile' && e.target.files && e.target.files.length) { const fs = [...e.target.files]; e.target.value = ''; rbImport(fs).catch((x) => log('Import failed: ' + (x.message || x), true)) } })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-deck]'); if (!b) return
     const k = b.dataset.deck; if (k === 'print') { printDeck(); return } state.deck = k === 'open'; if (state.deck) state.deckIx = undefined; renderReports(); window.scrollTo(0, 0) })
   document.addEventListener('click', (e) => {

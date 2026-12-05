@@ -60,3 +60,13 @@ published as a file of its own. A correction is a new report for the same period
 
 `portfolioValue` should equal the sum of the companies' `fairValue`; the dashboard flags a difference.
 `pbuy-2026-q4-example.json` is made-up example data for the local test chain.
+
+## Mass import
+
+Funds › Manager › Report builder › **Import files** takes several files at once:
+
+- **Report files** (`perma-report/1` JSON): each file goes into the draft of the sub-fund named in its `fund` field, so the files of all sub-funds can be loaded in one go. Everything in the file is kept, including statements, history, debt and status; the form shows the flat fields and wins where you change them.
+- **Company CSV** (`CSV template`): one row per company with the flat fields.
+- **Statements CSV** (`Statements template`): one row per company and quarter. Columns `company, period, beforePERMA`, then `is_*` (income statement, LTM), `bs_*` (balance sheet at quarter end), `cf_*` (cash flow of the quarter), `note` and `decisions` (separated by `|`). Quarters marked `beforePERMA` also fill the company history (the grey columns).
+
+Each sub-fund's report is still published on its own (one transaction per sub-fund).
