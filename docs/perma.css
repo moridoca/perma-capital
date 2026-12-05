@@ -881,3 +881,17 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 @media (max-width: 1100px) { .pfkpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .pfk:nth-child(4) { border-left: 0; } .pfk:nth-child(n+4) { border-top: 1px solid var(--line); } }
 @media (min-width: 1000px) { .pfrow { grid-template-columns: minmax(320px, 1fr) minmax(0, 2fr); } }
 .pfhold .tt td .fsym { place-items: center; font: 600 11px var(--mono); border-radius: 6px; }
+
+/* Portfolio tools: one card with a selector */
+.pftools { padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
+.pftoolhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; } .pftoolhead h2 { font-family: var(--display); font-size: 16px; margin: 0; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.pftoolsel2 { display: none; }
+@media (max-width: 700px) { .pftoolsel { display: none; } .pftoolsel2 { display: block; width: 100%; } }
+.pftoolbody > * { display: none; }
+.pftools[data-tool="tk"] .pftool-tk, .pftools[data-tool="log"] .pftool-log { display: block; }
+.pftools[data-tool="mint"] .pftool-act, .pftools[data-tool="lpprovide"] .pftool-act { display: block; }
+.pftools[data-tool="mint"] .pftool-act .act:not([data-a="mint"]), .pftools[data-tool="lpprovide"] .pftool-act .act:not([data-a="lpprovide"]) { display: none; }
+.pftoolbody .card { border: 0; background: transparent; padding: 0; box-shadow: none; max-width: 640px; }
+.pftoolbody .card h3 { display: none; }
+.pftool-log .lead { margin: 0 0 8px; }
+.pftoolsel button { white-space: nowrap; }

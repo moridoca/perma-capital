@@ -19,7 +19,7 @@
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 600; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-600-normal.woff2') format('woff2'); }
 </style>
-<link rel="stylesheet" href="perma.css?v=26">
+<link rel="stylesheet" href="perma.css?v=27">
 <style>
 /* Additions to the PERMA design system for the live Sepolia dashboard. */
 html { -webkit-text-size-adjust: 100%; }
@@ -137,11 +137,19 @@ main > section, .view { display: flex; flex-direction: column; gap: 22px; min-wi
     <!-- Portfolio -->
     <section data-view="portfolio" hidden>
       <div id="pf" class="view"></div>
-      <div id="tk" class="tkwrap"></div>
-      <div class="rgrid">
-        <div id="act-pf" class="sec" style="gap:14px"></div>
-        <div class="sec"><div class="sechead"><h2>Sent from this browser</h2></div><div class="card"><div id="txlog"></div></div></div>
-      </div>
+      <section class="tp pftools" id="pftools" data-tool="tk">
+        <div class="pftoolhead"><h2>Tools</h2>
+          <div class="seg sm pftoolsel" role="tablist">
+            <button data-pftool="tk" aria-pressed="true">Fast trading</button><button data-pftool="mint" aria-pressed="false">Get test mUSDC</button><button data-pftool="lpprovide" aria-pressed="false">Provide liquidity</button><button data-pftool="log" aria-pressed="false">Activity</button>
+          </div>
+          <select class="pftoolsel2" aria-label="Tool"><option value="tk">Fast trading</option><option value="mint">Get test mUSDC</option><option value="lpprovide">Provide liquidity</option><option value="log">Activity</option></select>
+        </div>
+        <div class="pftoolbody">
+          <div id="tk" class="tkwrap pftool-tk"></div>
+          <div id="act-pf" class="pftool-act"></div>
+          <div class="pftool-log"><p class="lead">Transactions sent from this browser, newest first.</p><div id="txlog"></div></div>
+        </div>
+      </section>
     </section>
 
     <!-- Govern -->
@@ -159,6 +167,6 @@ main > section, .view { display: flex; flex-direction: column; gap: 22px; min-wi
 
 <script src="vendor/ethers.umd.min.js"></script>
 <script src="config.js?v=16"></script>
-<script src="app.js?v=48"></script>
+<script src="app.js?v=49"></script>
 </body>
 </html>
