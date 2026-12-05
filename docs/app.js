@@ -2103,37 +2103,90 @@
   function pfChart() {
     const h = state.pfh
     if (!h) return '<div class="pfnone">' + (state.pfhBusy ? 'Reading the wallet\'s history from the chain…' : state.pfhErr ? 'History could not be read: ' + esc(state.pfhErr) : 'Loading…') + '</div>'
-    const first = h.xf.filter((x) => x.asset >= 0).map((x) => h.ts[x.block]).filter(Boolean)[0]
-    if (!first) return '<div class="pfnone">No fund tokens in this wallet yet: the chart starts with the first token bought.</div>'
-    const rg = PF_RANGES[state.pfr] ? state.pfr : '90D', mode = ['both', 'market', 'nav'].includes(state.pfm) ? state.pfm : 'both', t1 = state.chainTime || now()
+    const first = h.xf.length ? h.ts[h.xf[0].block] : null
+    if (!first) return '<div class="pfnone">No transfers of mUSDC or fund tokens in this wallet yet.</div>'
+    const rg = PF_RANGES[state.pfr] ? state.pfr : '90D', mode = state.pfm === 'profit' ? 'profit' : 'value', t1 = state.chainTime || now()
     const t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
     const pts = pfSeries(t0, t1, 120); if (!pts) return ''
-    const lines = [['market', 'Value at market', '#378ADD', pts.map((p) => p.tm), ''], ['nav', 'Value at NAV', '#1D9E75', pts.map((p) => p.tn), ''], ['cost', 'Paid for the tokens', '#888780', pts.map((p) => p.cost), '4 4']]
-      .filter((l) => l[0] === 'cost' || mode === 'both' || l[0] === mode)
-    const all = lines.flatMap((l) => l[3])
-    const W = 900, H = 300, L = 8, R = 70, T = 14, B = 28, iw = W - L - R, ih = H - T - B
-    let mn = Math.min(...all), mx = Math.max(...all); if (mx - mn < 1) { mx += 1; mn -= 1 } const pd = (mx - mn) * 0.1; mn -= pd; mx += pd
+    const ys = pts.map((p) => (mode === 'profit' ? p.v - p.dep : p.v))
+    const W = 900, H = 300, L = 8, R = 64, T = 14, B = 28, iw = W - L - R, ih = H - T - B
+    let mn = Math.min(...ys), mx = Math.max(...ys); if (mx - mn < 1) { mx += 1; mn -= 1 } const pd = (mx - mn) * 0.08; mn -= pd; mx += pd
     const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn)
+    const line = ys.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
+    const up = ys[ys.length - 1] >= ys[0], col = up ? 'var(--up)' : 'var(--dn)'
     let g = ''
     for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 6) + '" y="' + (yy + 4).toFixed(1) + '">' + fM(v) + '</text>' }
     const fmtD = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), fmtT = (t) => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
     for (let k = 0; k <= 4; k++) { const i = Math.round((pts.length - 1) * k / 4); g += '<text class="lb" x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 4 ? 'end' : 'middle') + '">' + fmtD(pts[i].t) + '</text>' }
-    const path = (ys) => ys.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
-    // the gap between market and NAV, shaded, when both are shown
-    let gap = ''
-    if (mode === 'both') { const top = pts.map((p, i) => x(i).toFixed(1) + ' ' + y(p.tn).toFixed(1)), bot = pts.map((p, i) => x(i).toFixed(1) + ' ' + y(p.tm).toFixed(1)).reverse(); gap = '<path d="M' + top.join(' L') + ' L' + bot.join(' L') + ' Z" fill="#D85A30" fill-opacity=".10"/>' }
-    const body = lines.map((l) => '<path d="' + path(l[3]) + '" fill="none" stroke="' + l[2] + '" stroke-width="2"' + (l[4] ? ' stroke-dasharray="' + l[4] + '"' : '') + '/>').join('')
-    const lp = pts[pts.length - 1]
-    const ends = lines.map((l) => '<circle cx="' + x(pts.length - 1).toFixed(1) + '" cy="' + y(l[3][l[3].length - 1]).toFixed(1) + '" r="4" fill="' + l[2] + '"/>').join('')
     const hits = pts.map((p, i) => { const w = iw / (pts.length - 1)
-      const tip = esc(JSON.stringify({ t: fmtT(p.t), r: [['#378ADD', 'Value at market', '$' + cmp(p.tm)], ['#1D9E75', 'Value at NAV', '$' + cmp(p.tn)], ['#888780', 'Paid', '$' + cmp(p.cost)], ['#D85A30', 'Market vs NAV', p.tn ? pcs(p.tm / p.tn - 1) : '–']] }))
+      const tip = esc(JSON.stringify({ t: fmtT(p.t), r: [[col, mode === 'profit' ? 'Profit' : 'Account value', '$' + cmp(ys[i])], ['#9DBEFF', 'Tokens at market', '$' + cmp(p.toks)], ['#777D72', 'Cash', '$' + cmp(p.cash)], ['#C9A0FF', 'Net deposits', '$' + cmp(p.dep)]] }))
       return '<rect class="pfhit" x="' + (x(i) - w / 2).toFixed(1) + '" y="' + T + '" width="' + w.toFixed(1) + '" height="' + ih + '" data-ctip="' + tip + '"/>' }).join('')
-    const gm = lp.tm - lp.cost, gn = lp.tn - lp.cost
-    const leg = '<div class="rleg">' + lines.map((l) => '<span><i style="background:' + l[2] + '"></i>' + l[1] + ' $' + cmp(l[3][l[3].length - 1]) + '</span>').join('') + (mode === 'both' ? '<span><i style="background:#D85A30;opacity:.35"></i>Discount ' + (lp.tn ? pcs(lp.tm / lp.tn - 1) : '–') + '</span>' : '') + '</div>'
-    return '<div class="pfbar"><div class="seg sm">' + [['both', 'Market and NAV'], ['market', 'Market'], ['nav', 'NAV']].map(([k, l]) => '<button data-pfm="' + k + '" aria-pressed="' + (mode === k) + '">' + l + '</button>').join('') + '</div>' +
-      '<span class="pfread">' + (mode === 'nav' ? 'At NAV ' : 'At market ') + (mode === 'nav' ? (gn >= 0 ? '+' : '−') + '$' + cmp(Math.abs(gn)) : (gm >= 0 ? '+' : '−') + '$' + cmp(Math.abs(gm))) + '<small>on $' + cmp(lp.cost) + ' paid' + (mode === 'both' ? ' · at NAV ' + (gn >= 0 ? '+' : '−') + '$' + cmp(Math.abs(gn)) : '') + '</small></span>' +
-      '<div class="seg sm">' + Object.keys(PF_RANGES).map((k) => '<button data-pfr="' + k + '" aria-pressed="' + (rg === k) + '">' + k + '</button>').join('') + '</div></div>' + leg +
-      '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Value of the fund tokens at market and at NAV against what was paid">' + g + gap + body + ends + hits + '</svg>'
+    const ch = ys[ys.length - 1] - ys[0]
+    return '<div class="pfbar"><div class="seg sm">' + [['value', 'Account value'], ['profit', 'Profit']].map(([k, l]) => '<button data-pfm="' + k + '" aria-pressed="' + (mode === k) + '">' + l + '</button>').join('') + '</div>' +
+      '<span class="pfread">$' + cmp(ys[ys.length - 1]) + '<small class="' + (ch >= 0 ? 'up' : 'dn') + '">' + (ch >= 0 ? '+' : '−') + '$' + cmp(Math.abs(ch)) + ' in ' + (rg === 'All' ? 'total' : rg) + '</small></span>' +
+      '<div class="seg sm">' + Object.keys(PF_RANGES).map((k) => '<button data-pfr="' + k + '" aria-pressed="' + (rg === k) + '">' + k + '</button>').join('') + '</div></div>' +
+      '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (mode === 'profit' ? 'Profit' : 'Account value') + ' over time">' + g +
+      '<defs><linearGradient id="pfgr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="' + col + '" stop-opacity=".28"/><stop offset="1" stop-color="' + col + '" stop-opacity="0"/></linearGradient></defs>' +
+      '<path d="' + line + ' L' + x(pts.length - 1).toFixed(1) + ' ' + (T + ih) + ' L' + L + ' ' + (T + ih) + ' Z" fill="url(#pfgr)"/><path d="' + line + '" fill="none" stroke="' + col + '" stroke-width="2"/>' + hits + '</svg>'
+  }
+  // Market vs NAV: the gap between what the pool pays and what the funds' assets are worth, for the tokens held, over time
+  function pfSpread() {
+    const h = state.pfh; if (!h) return ''
+    const first = h.xf.filter((x) => x.asset >= 0).map((x) => h.ts[x.block]).filter(Boolean)[0]; if (!first) return ''
+    const rg = PF_RANGES[state.pfr2] ? state.pfr2 : '90D', t1 = state.chainTime || now(), t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
+    const pts = pfSeries(t0, t1, 120); if (!pts) return ''
+    const ys = pts.map((p) => (p.tn > 0 ? (p.tm / p.tn - 1) * 100 : null))
+    const ok = ys.filter((v) => v != null); if (!ok.length) return ''
+    const W = 600, H = 230, L = 8, R = 58, T = 14, B = 28, iw = W - L - R, ih = H - T - B
+    let mx = Math.max(0.5, ...ok), mn = Math.min(-0.5, ...ok); const pd = (mx - mn) * 0.12; mx += pd; mn -= pd
+    const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn), y0 = y(0)
+    let g = ''
+    for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 6) + '" y="' + (yy + 4).toFixed(1) + '">' + (v >= 0 ? '+' : '') + v.toFixed(1) + '%</text>' }
+    const fmtD = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), fmtT = (t) => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    for (let k = 0; k <= 4; k++) { const i = Math.round((pts.length - 1) * k / 4); g += '<text class="lb" x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 4 ? 'end' : 'middle') + '">' + fmtD(pts[i].t) + '</text>' }
+    const bw = Math.max(1.5, iw / pts.length - 1)
+    const bars = ys.map((v, i) => (v == null ? '' : '<rect x="' + (x(i) - bw / 2).toFixed(1) + '" y="' + Math.min(y(v), y0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(0.8, Math.abs(y(v) - y0)).toFixed(1) + '" fill="' + (v >= 0 ? '#1D9E75' : '#D85A30') + '" fill-opacity=".85"/>')).join('')
+    const hits = pts.map((p, i) => { const w = iw / (pts.length - 1)
+      const tip = esc(JSON.stringify({ t: fmtT(p.t), r: [[ys[i] >= 0 ? '#1D9E75' : '#D85A30', ys[i] >= 0 ? 'Premium to NAV' : 'Discount to NAV', ys[i] == null ? '–' : (ys[i] >= 0 ? '+' : '') + ys[i].toFixed(2) + '%'], ['#378ADD', 'Tokens at market', '$' + cmp(p.tm)], ['#9DBEFF', 'Tokens at NAV', '$' + cmp(p.tn)], ['#888780', 'Spread in $', (p.tm - p.tn >= 0 ? '+' : '−') + '$' + cmp(Math.abs(p.tm - p.tn))]] }))
+      return '<rect class="pfhit" x="' + (x(i) - w / 2).toFixed(1) + '" y="' + T + '" width="' + w.toFixed(1) + '" height="' + ih + '" data-ctip="' + tip + '"/>' }).join('')
+    const lp = pts[pts.length - 1], lv = ys[ys.length - 1] == null ? 0 : ys[ys.length - 1]
+    const per = state.funds.map((f, i) => ({ f, sp: f.nav > 0n && f.price > 0n ? num(f.price) / num(f.nav) - 1 : null, held: lp.bal[i] > 0 })).filter((x0) => x0.held)
+    return '<div class="tp pfcard"><div class="pfch"><h2>Market vs NAV</h2><small>premium or discount of your tokens, value-weighted</small></div>' +
+      '<div class="pfbar"><span class="pfread">' + (lv >= 0 ? 'Premium ' : 'Discount ') + (lv >= 0 ? '+' : '') + lv.toFixed(2) + '%<small class="' + (lp.tm >= lp.tn ? 'up' : 'dn') + '">' + (lp.tm - lp.tn >= 0 ? '+' : '−') + '$' + cmp(Math.abs(lp.tm - lp.tn)) + ' market against NAV</small></span>' +
+      '<div class="seg sm">' + Object.keys(PF_RANGES).map((k) => '<button data-pfr2="' + k + '" aria-pressed="' + (rg === k) + '">' + k + '</button>').join('') + '</div></div>' +
+      '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Premium or discount of the tokens to NAV over time">' + g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="var(--muted)" stroke-width="1"/>' + bars + hits + '</svg>' +
+      (per.length ? '<div class="pfspr">' + per.map((x0) => '<span><b>' + esc(x0.f.symbol) + '</b> ' + (x0.sp == null ? '–' : '<em class="' + (x0.sp >= 0 ? 'up' : 'dn') + '">' + pcs(x0.sp) + '</em>') + ' <small>' + num(x0.f.price).toFixed(4) + ' vs NAV ' + num(x0.f.nav).toFixed(4) + '</small></span>').join('') + '</div>' : '') + '</div>'
+  }
+  // Where the profit comes from: a waterfall from what was paid to today's value, and the same split per fund
+  function pfWaterfall(nowP, divs) {
+    if (!nowP || !(nowP.cost > 0)) return ''
+    const funds = state.funds, steps = [['Paid', nowP.cost, 'total'], ['Revaluation', nowP.tn - nowP.cost, 'step'], ['Market gap', nowP.tm - nowP.tn, 'step'], ['Payouts', divs, 'step'], ['Value today', nowP.tm + divs, 'total']]
+    const W = 600, H = 260, L = 58, R = 10, T = 26, B = 40, iw = W - L - R, ih = H - T - B
+    let run = 0; const segs = steps.map(([l, v, k]) => { let a0, b0; if (k === 'total') { a0 = 0; b0 = v; run = v } else { a0 = run; b0 = run + v; run = b0 } return { l, v, k, a0, b0 } })
+    const vals = segs.flatMap((s0) => (s0.k === 'total' ? [s0.b0] : [s0.a0, s0.b0])), hi = Math.max(...vals), lo = Math.min(...vals)
+    // the axis starts below the smallest value so the steps are visible; the totals are cut (said in the note)
+    let mn = Math.max(0, lo - (hi - lo || hi * 0.02) * 1.2), mx = hi + (hi - mn) * 0.15
+    const y = (v) => T + ih * (mx - Math.max(mn, v)) / (mx - mn), n = segs.length, gw = iw / n, bw = Math.min(70, gw * 0.6)
+    let g = ''
+    for (let k = 0; k <= 3; k++) { const v = mn + (mx - mn) * k / 3, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (L - 8) + '" y="' + (yy + 4).toFixed(1) + '" text-anchor="end">' + fM(v) + '</text>' }
+    let bars = ''
+    segs.forEach((s0, i) => {
+      const cx = L + gw * i + gw / 2, top = y(Math.max(s0.a0, s0.b0)), bot = s0.k === 'total' ? T + ih : y(Math.min(s0.a0, s0.b0))
+      const col = s0.k === 'total' ? '#888780' : s0.v >= 0 ? '#1D9E75' : '#D85A30'
+      bars += '<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1.5, bot - top).toFixed(1) + '" rx="3" fill="' + col + '"/>'
+      if (i < n - 1) { const yy = y(s0.b0); bars += '<line x1="' + (cx + bw / 2).toFixed(1) + '" x2="' + (cx + gw - bw / 2).toFixed(1) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="var(--muted)" stroke-dasharray="3 3"/>' }
+      const lab = s0.k === 'total' ? '$' + cmp(s0.v) : (s0.v >= 0 ? '+' : '−') + '$' + cmp(Math.abs(s0.v))
+      bars += '<text x="' + cx.toFixed(1) + '" y="' + (top - 7).toFixed(1) + '" text-anchor="middle" class="pfwv' + (s0.k === 'total' ? '' : s0.v >= 0 ? ' up' : ' dn') + '">' + lab + '</text><text class="lb" x="' + cx.toFixed(1) + '" y="' + (H - 14) + '" text-anchor="middle">' + esc(s0.l) + '</text>'
+    })
+    const pr = nowP.tm + divs - nowP.cost
+    const rows = funds.map((f, i) => { const bal = nowP.bal[i], c0 = nowP.costF[i]; if (!(bal > 0)) return ''
+      const vn = bal * num(f.nav), vm = bal * (f.price > 0n ? num(f.price) : 1), d0 = ((state.scan[i] || {}).events || []).filter((e) => e.name === 'DividendClaimed' && String(e.args[0]).toLowerCase() === state.account.toLowerCase()).reduce((a0, e) => a0 + num(e.args[1]), 0)
+      const sg = (v) => '<td class="' + (v > 0.5 ? 'up' : v < -0.5 ? 'dn' : '') + '">' + (v >= 0 ? '+' : '−') + '$' + cmp(Math.abs(v)) + '</td>'
+      return '<tr><td class="l"><b>' + esc(f.symbol) + '</b> <small>' + esc(f.name) + '</small></td><td>$' + cmp(c0) + '</td>' + sg(vn - c0) + sg(vm - vn) + sg(d0) + sg(vm + d0 - c0) + '<td>' + (c0 > 0 ? pcs((vm + d0) / c0 - 1) : '–') + '</td></tr>' }).join('')
+    return '<div class="tp pfcard"><div class="pfch"><h2>Where the profit comes from</h2><small>your fund tokens only · ' + (pr >= 0 ? '+' : '−') + '$' + cmp(Math.abs(pr)) + ' (' + pcs(pr / nowP.cost) + ')</small></div>' +
+      '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Waterfall from what was paid to today\'s value">' + g + bars + '</svg>' +
+      '<div class="pftb"><table class="tt"><thead><tr><th class="l">Fund</th><th>Paid</th><th>Revaluations</th><th>Market vs NAV</th><th>Payouts</th><th>Profit</th><th>Return</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<p class="note">Revaluations: the funds\' NAV against the price you paid, from the GP\'s valuations of the companies. Market vs NAV: what the pool pays above or below NAV today. Payouts: dividends collected. The axis starts below the smallest value so the steps are visible.</p></div>'
   }
   const PF_COL = ['#C5F442', '#9DBEFF', '#FF7A45', '#86DC8E', '#F2C94C', '#C9A0FF']
   function pfDonut(parts) {
@@ -2172,19 +2225,7 @@
       stat('Profit on tokens', prof || '…', profSub || 'from the history') + stat('Tokens at market', '$' + cmp(vm), vn ? pcs(vm / vn - 1) + ' market vs NAV · ' + held + (held === 1 ? ' fund' : ' funds') : '–') +
       stat('Payouts received', '$' + cmp(divs), 'dividends collected') + stat('Cash (mUSDC)', '$' + cmp(cash), 'available to trade') + '</div>' +
       '<div class="tp pfchart">' + pfChart() + '</div></section>'
-    // where the profit comes from: paid -> revaluations (NAV) -> market vs NAV -> payouts
-    if (nowP && nowP.cost > 0) {
-      const steps = [['Paid for the tokens', nowP.cost, 'b'], ['Revaluations and NAV change', nowP.tn - nowP.cost, 'c'], ['Market price vs NAV', nowP.tm - nowP.tn, 'c'], ['Payouts received', divs, 'c'], ['Value at market plus payouts', nowP.tm + divs, 'b']]
-      const mx = Math.max(...steps.map((x0) => Math.abs(x0[1])), nowP.tn, nowP.tm + divs) || 1, mn0 = Math.min(nowP.cost, nowP.tn, nowP.tm) * 0.98, span = mx - mn0 || 1
-      let run = 0
-      const rowsB = steps.map(([l, v, t]) => { let lo, w
-        if (t === 'b') { lo = mn0; w = v - mn0; run = v } else { lo = v >= 0 ? run : run + v; w = Math.abs(v); run += v }
-        const cls = t === 'b' ? 'b' : v >= 0 ? 'u' : 'd'
-        return '<div class="pfbr"><span>' + l + '</span><span class="pfbt"><i class="' + cls + '" style="left:' + ((lo - mn0) / span * 100).toFixed(2) + '%;width:' + Math.max(0.4, w / span * 100).toFixed(2) + '%"></i></span><em class="' + (t === 'b' ? '' : v >= 0 ? 'up' : 'dn') + '">' + (t === 'b' ? '$' + cmp(v) : (v >= 0 ? '+' : '−') + '$' + cmp(Math.abs(v))) + '</em></div>' }).join('')
-      const pr = nowP.tm + divs - nowP.cost
-      h += '<section class="tp pfcard"><div class="pfch"><h2>Where the profit comes from</h2><small>tokens only, cash left out · ' + (pr >= 0 ? '+' : '−') + '$' + cmp(Math.abs(pr)) + ' (' + pcs(pr / nowP.cost) + ')</small></div><div class="pfbridge">' + rowsB + '</div>' +
-        '<p class="note">Revaluations: what the funds\' companies gained or lost in value since you bought (NAV against your price). Market vs NAV: what the pool pays above or below NAV today. Payouts: dividends collected. Fee tokens and tokens received without paying count at a cost of zero.</p></section>'
-    }
+    h += '<section class="pfgrid2">' + pfSpread() + pfWaterfall(nowP, divs) + '</section>'
     // allocation and look-through
     const alloc = fundV.map((x, k) => [x.f.symbol + ' ' + x.f.name, x.mv, PF_COL[x.i % PF_COL.length]]).concat([['mUSDC Cash', cash, '#5B6254']])
     const at = alloc.reduce((a, p) => a + p[1], 0) || 1
@@ -4349,8 +4390,8 @@
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#rbuild [data-rb]'); if (b) { e.preventDefault(); rbClick(b) } })
   document.addEventListener('click', (e) => {
-    const t = e.target.closest && e.target.closest('[data-pfr],[data-pfm],[data-pfco]'); if (!t) return
-    if (t.dataset.pfr) state.pfr = t.dataset.pfr; else if (t.dataset.pfm) state.pfm = t.dataset.pfm
+    const t = e.target.closest && e.target.closest('[data-pfr],[data-pfr2],[data-pfm],[data-pfco]'); if (!t) return
+    if (t.dataset.pfr) state.pfr = t.dataset.pfr; else if (t.dataset.pfr2) state.pfr2 = t.dataset.pfr2; else if (t.dataset.pfm) state.pfm = t.dataset.pfm
     else { const [i, nm] = t.dataset.pfco.split('|'); state.rco = nm; state.rcot = 'onepager'; state.rsub = 'portfolio'; state.rcoFund = state.funds[+i] ? state.funds[+i].fund : null; if (+i !== state.selected) selectFund(+i); setTab('reports'); renderReports(); return }
     renderPortfolio()
   })
