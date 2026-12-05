@@ -220,5 +220,15 @@ const reverts = async (p, text) => {
     await send(fund.markInvestments(inv / 2n, 'new period'))
     ok('audit #1 M-01: valuations move the portfolio value by at most 20% of net assets per voting period, summed over the period')
   }
+  {
+    const t0 = await fund.feeTranchesMinted(), v0 = await token.balanceOf(await fund.vesting())
+    for (let i = 0; i < 11; i++) { await warp(YEAR); await send(fund.mintManagementFee()) }
+    assert.strictEqual(await fund.feeTranchesMinted(), t0 + 11n)
+    assert(t0 + 11n > 10n, 'past the old cap of 10')
+    assert.strictEqual(await token.balanceOf(await fund.vesting()), v0 + U(20000) * 11n)
+    assert(!ART.SubFund.abi.some((x) => x.name === 'FEE_YEARS_CAP'), 'no fee cap')
+    await reverts(fund.mintManagementFee(), 'fee not due yet')
+    ok('the fee has no end date: the 12th tranche mints like the first, still one per year')
+  }
   console.log('# ' + n + ' checks passed')
 })().catch((e) => { console.error(e); process.exit(1) })

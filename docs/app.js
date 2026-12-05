@@ -26,7 +26,7 @@
       'function sold() view returns (uint256)',
       'function initialSupply() view returns (uint256)',
       'function investedValue() view returns (uint256)',
-      'function feeTranchesMinted() view returns (uint256)',
+      'function feeTranchesMinted() view returns (uint256)', 'function FEE_YEARS_CAP() view returns (uint256)',
       'function lastFeeMint() view returns (uint256)',
       'function surplus() view returns (uint256)',
       'function buybackApproved() view returns (uint256)',
@@ -414,6 +414,8 @@
     }))
   }
 
+  // tranches minted, with the cap only where the deployed contract still has one
+  const trN = (d) => String(d.feeTranchesMinted) + (d.feeCap != null ? ' of ' + d.feeCap : ' · no end date')
   const FUND_KEYS = ['gp', 'saleClosed', 'sold', 'initialSupply', 'investedValue', 'feeTranchesMinted', 'lastFeeMint',
     'surplus', 'buybackApproved', 'dividendApproved', 'dividendsUnclaimed', 'issueKind', 'freeCash', 'issuanceApproved', 'issueProposalId', 'issueProposed', 'issueDeadline', 'issueYes', 'issuanceVoteActive', 'pendingGP', 'issuable', 'vaultCash', 'netAssets',
     'outstandingSupply', 'navPerToken', 'marketPrice', 'premiumBps', 'feePerYear',
@@ -438,6 +440,9 @@
     ])
     const d = {}
     FUND_KEYS.forEach((k, i) => { d[k] = res[i] })
+    // contracts deployed before the perpetual fee still stop after FEE_YEARS_CAP tranches; newer ones have no cap
+    if (state.feeCap === undefined || state.feeCapFund !== f.fund) { state.feeCap = await fund.FEE_YEARS_CAP().catch(() => null); state.feeCapFund = f.fund }
+    d.feeCap = state.feeCap
     const n = FUND_KEYS.length
     d.polTokens = res[n][0]; d.polCash = res[n][1]
     d.totalSupply = res[n + 1]; d.symbol = res[n + 2]
@@ -1102,7 +1107,7 @@
       h = '<table class="tt kv"><tbody>' + r('Vault cash', amt(d.vaultCash) + ' mUSDC') + r('Fund-owned liquidity in the pool', amt(d.polTokens) + ' ' + esc(d.symbol) + ' + ' + amt(d.polCash) + ' mUSDC at today\'s price, cannot be withdrawn') +
         r('Invested value', amt(d.investedValue) + ' mUSDC <span class="pill warn">GP-reported</span>') + r('Pool fees held', amt(d.surplus) + ' mUSDC from the pool fees the fund\'s liquidity earns, inside vault cash; pays for buybacks and dividends only') +
         r('Approved issuance', d.issuanceApproved > 0n ? amt(d.issuanceApproved) + ' ' + esc(d.symbol) + ' approved; the GP offers them in the pool just above the price, only while it is at or above NAV' : d.issuanceVoteActive ? 'vote running on ' + esc(voteWhat(d)) : 'none: holders have approved no new tokens') +
-        r('Fee tranches minted', d.feeTranchesMinted + ' of 10') + '</tbody></table><p class="note">The rules and the buttons that anyone can press are under Funds › Rules.</p>'
+        r('Fee tranches minted', trN(d)) + '</tbody></table><p class="note">The rules and the buttons that anyone can press are under Funds › Rules.</p>'
     } else {
       h = '<table class="tt"><thead><tr><th class="l">Fund</th><th>Price</th><th>Vs NAV</th><th>NAV</th><th>Net assets</th><th class="l">Status</th><th></th></tr></thead><tbody>' +
         state.funds.map((x, i) => '<tr><td class="l"><b>' + esc(x.symbol) + '</b> <small>' + esc(x.name) + '</small></td><td>' + (x.price > 0n ? num(x.price).toFixed(4) : '–') + '</td><td class="' + (Number(x.premiumBps) < 0 ? 'dn' : 'up') + '">' +
@@ -1194,9 +1199,9 @@
     if (k === 'fee') {
       if (!d.saleClosed) return ['idle', 'Starts when the sale closes']
       const due = Number(d.lastFeeMint) + state.year - t
-      const capped = d.feeTranchesMinted >= 10n
-      return [!capped && due <= 0 ? 'off' : 'ok', 'Tranches minted: <span class="num">' + d.feeTranchesMinted + ' of 10</span> (' + amt(d.feePerYear) + ' ' + s + ' each) · ' +
-        (capped ? 'lifetime cap reached' : due > 0 ? 'next due in ' + dur(due) : '<span class="pill warn">due now</span>') +
+      const capped = d.feeCap != null && d.feeTranchesMinted >= d.feeCap
+      return [!capped && due <= 0 ? 'off' : 'ok', 'Tranches minted: <span class="num">' + trN(d) + '</span> (' + amt(d.feePerYear) + ' ' + s + ' each) · ' +
+        (capped ? 'cap of this deployment reached' : due > 0 ? 'next due in ' + dur(due) : '<span class="pill warn">due now</span>') +
         '<br>Locked in vesting: <span class="num">' + amt(d.unvested) + '</span> · claimable by GP: <span class="num">' + amt(d.claimable) + '</span> · demo year: ' + dur(state.year)]
     }
     if (k === 'gov') {
@@ -1774,7 +1779,7 @@
       tile('Market price', open ? usd(d.marketPrice) : '–', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'market not open') +
       tile('Invested value', amt(d.investedValue), '<span class="pill warn">GP-reported</span>') +
       tile('Vault cash', amt(d.vaultCash), 'mUSDC, on-chain') + tile('Value created', sg(gain), 'reported value + proceeds − cost') +
-      tile('Pool fees', amt(poolFees), 'earned by the fund\'s liquidity') + tile('Fee tokens minted', amt(feeTok), d.feeTranchesMinted + ' of 10 tranches') + '</div>'
+      tile('Pool fees', amt(poolFees), 'earned by the fund\'s liquidity') + tile('Fee tokens minted', amt(feeTok), trN(d) + ' tranches') + '</div>'
 
     const sub = ['overview', 'portfolio', 'risk', 'returns'].includes(state.rsub) ? state.rsub : 'overview'
     if (state.rco && state.rcoFund !== f.fund) state.rco = null
@@ -1829,7 +1834,7 @@
 
     const share = d.totalSupply > 0n ? Number((feeTok * 10000n) / d.totalSupply) / 100 : 0
     h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Manager fee</h2><small>' + s + '</small></div><div class="rtab"><table class="fin"><tbody>' +
-      fr('Tranches minted', d.feeTranchesMinted + ' of 10') + fr('Fee tokens minted', amt(feeTok), '', share.toFixed(2) + '% of total supply') +
+      fr('Tranches minted', trN(d)) + fr('Fee tokens minted', amt(feeTok), '', share.toFixed(2) + '% of total supply') +
       fr('Locked in vesting', amt(d.unvested)) + fr('Vested, not yet claimed', amt(d.claimable)) + fr('Claimed by the GP', amt(feeClaimed)) + '</tbody></table></div></div>'
     if (m) {
       const all = m.token + m.escrowed
@@ -3446,7 +3451,7 @@
       steps: async (c) => [['Collecting the fund\'s pool fees into the surplus pot', c.fund, 'collectFees', []]] },
     { id: 'fee', inline: true, title: 'Mint the yearly management fee', btn: 'Mint fee tranche', fields: [],
       show: (d) => d.saleClosed,
-      why: (d) => !d.saleClosed ? 'Starts when the sale closes.' : d.feeTranchesMinted >= 10n ? 'Lifetime cap of 10 tranches reached.' :
+      why: (d) => !d.saleClosed ? 'Starts when the sale closes.' : d.feeCap != null && d.feeTranchesMinted >= d.feeCap ? 'This deployment stops after ' + d.feeCap + ' tranches.' :
         Number(d.lastFeeMint) + state.year > now() ? 'Not due yet: ' + dur(Number(d.lastFeeMint) + state.year - now()) + '.' : '',
       steps: async (c) => [['Minting the management fee', c.fund, 'mintManagementFee', []]] },
     { id: 'deploy', tab: 'gp', gp: true, title: 'Announce a deployment', lead: 'Queue vault cash for an investment: at most 25% of net assets, one at a time. It leaves after one voting period unless holders with more than a third of eligible supply veto it, and is booked at cost.', btn: 'Announce deployment',

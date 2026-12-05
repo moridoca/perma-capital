@@ -39,7 +39,7 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 | Pool fee | 0.30% of every trade, to whoever provides the liquidity it went through; the fund's share goes into the surplus pot | POOL_FEE, collectFees |
 | Total supply at launch | 9,500,000 sold plus the fund's 5% in the pool | initialSupply |
 | Management fee | 2% of initial supply per year, paid in new tokens (190,000) | mintManagementFee |
-| Fee lifetime cap | 10 tranches (1,900,000 tokens), then never again | FEE_YEARS_CAP |
+| Fee duration | perpetual: one tranche per year for as long as the fund exists. Fixed in tokens, so it shrinks as a share when the fund issues new tokens | mintManagementFee |
 | Fee lock-up | each tranche unlocks one year after minting | GPVesting |
 | Surplus pot | the pool fees the fund's liquidity earns, collected by anyone (mUSDC into the pot, fee tokens burned); part of vault cash and of NAV, but the GP cannot invest it | surplus, collectFees, freeCash |
 | Buyback | only from the surplus pot, only the amount holders approved, carried out by the GP in the pool, only while the pool is below NAV, at most NAV per token on average; tokens are burned | proposeSurplusUse, buyback |
