@@ -37,7 +37,8 @@ interface IComponentDeployer {
 ///             offered in the pool just above the market and only while the market
 ///             is at or above NAV per token: never sold below either
 ///           - management fee paid in tokens: 2% of initial supply per year,
-///             for as long as the fund exists (no end date), each tranche locked for one year
+///             for as long as the fund exists (no end date), paid straight to the
+///             GP wallet with no lock-up
 ///           - a surplus pot (the fees the fund's liquidity earns) that pays for
 ///             buybacks and dividends; both only when the GP proposes them and
 ///             holders approve. A buyback pays at most NAV per token on average
@@ -407,15 +408,16 @@ contract SubFund {
     }
 
     /// @notice Anyone can trigger the yearly fee mint once it is due.
-    ///         Tokens go to the vesting contract, not to the GP wallet.
+    ///         The tokens go straight to the GP wallet, with no lock-up: the GP
+    ///         may hold or sell them. (The vesting contract stays deployed but
+    ///         receives nothing.)
     function mintManagementFee() external {
         require(saleClosed, "Fund: sale open");
         require(block.timestamp >= lastFeeMint + YEAR, "Fund: fee not due yet");
         lastFeeMint += YEAR;
         feeTranchesMinted += 1;
         uint256 amount = feePerYear();
-        token.mint(address(vesting), amount);
-        vesting.notifyTranche(amount);
+        token.mint(gp, amount);
         emit ManagementFeeMinted(feeTranchesMinted, amount);
         _emitNAV();
     }

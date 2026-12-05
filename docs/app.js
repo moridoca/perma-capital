@@ -1202,7 +1202,7 @@
       const capped = d.feeCap != null && d.feeTranchesMinted >= d.feeCap
       return [!capped && due <= 0 ? 'off' : 'ok', 'Tranches minted: <span class="num">' + trN(d) + '</span> (' + amt(d.feePerYear) + ' ' + s + ' each) · ' +
         (capped ? 'cap of this deployment reached' : due > 0 ? 'next due in ' + dur(due) : '<span class="pill warn">due now</span>') +
-        '<br>Locked in vesting: <span class="num">' + amt(d.unvested) + '</span> · claimable by GP: <span class="num">' + amt(d.claimable) + '</span> · demo year: ' + dur(state.year)]
+        (d.feeCap == null ? '<br>Paid straight to the GP wallet, no lock-up' : '<br>Locked in vesting: <span class="num">' + amt(d.unvested) + '</span> · claimable by GP: <span class="num">' + amt(d.claimable) + '</span>') + ' · demo year: ' + dur(state.year)]
     }
     if (k === 'gov') {
       return /^0x0+$/.test(d.pendingGP) ? ['ok', 'GP ' + link(d.gp)] : ['off', 'GP ' + link(d.gp) + ' · <span class="pill live">key change</span> to ' + link(d.pendingGP) + ' waits for acceptance from the new wallet']
@@ -1236,7 +1236,7 @@
       case 'CapitalDeployed': return 'GP deployed ' + amt(a[1]) + ' mUSDC: “' + a[2] + '”'
       case 'ProceedsReturned': return 'Proceeds of ' + amt(a[1]) + ' mUSDC returned to the vault; remaining portfolio value ' + amt(a[2])
       case 'InvestmentsMarked': return 'GP revalued the portfolio ' + amt(a[0]) + ' → ' + amt(a[1]) + ': “' + a[2] + '”'
-      case 'ManagementFeeMinted': return 'Management fee tranche ' + a[0] + ': ' + amt(a[1]) + ' ' + s + ' minted into vesting'
+      case 'ManagementFeeMinted': return 'Management fee tranche ' + a[0] + ': ' + amt(a[1]) + ' ' + s + (state.detail && state.detail.feeCap == null ? ' minted to the GP wallet' : ' minted into vesting')
       case 'DividendPaid': return 'Dividend paid: ' + amt(a[0]) + ' mUSDC to the tokens in wallets'
       case 'DividendClaimed': return 'Dividend collected by ' + short(a[0]) + ': ' + amt(a[1]) + ' mUSDC'
       case 'BuybackExecuted': return 'Buyback by ' + short(a[0]) + ': ' + amt(a[1]) + ' mUSDC spent, ' + amt(a[2]) + ' ' + s + ' burned, price now ' + usd(a[3])
@@ -1835,7 +1835,7 @@
     const share = d.totalSupply > 0n ? Number((feeTok * 10000n) / d.totalSupply) / 100 : 0
     h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Manager fee</h2><small>' + s + '</small></div><div class="rtab"><table class="fin"><tbody>' +
       fr('Tranches minted', trN(d)) + fr('Fee tokens minted', amt(feeTok), '', share.toFixed(2) + '% of total supply') +
-      fr('Locked in vesting', amt(d.unvested)) + fr('Vested, not yet claimed', amt(d.claimable)) + fr('Claimed by the GP', amt(feeClaimed)) + '</tbody></table></div></div>'
+      (d.feeCap == null ? fr('Paid to', 'GP wallet', '', 'no lock-up, the GP may hold or sell') : fr('Locked in vesting', amt(d.unvested)) + fr('Vested, not yet claimed', amt(d.claimable)) + fr('Claimed by the GP', amt(feeClaimed))) + '</tbody></table></div></div>'
     if (m) {
       const all = m.token + m.escrowed
       const own = d.outstandingSupply > 0n ? Number((all * 1000000n) / d.outstandingSupply) / 10000 : 0
@@ -3490,7 +3490,7 @@
       fields: [F.usdc('a'), F.usdc('rest', 'remaining portfolio value')],
       why: () => '',
       steps: async (c, v) => [await approval(c, c.usdc, c.f.fund, v.a, 'mUSDC'), ['Returning proceeds', c.fund, 'returnProceeds', [v.a, v.rest]]] },
-    { id: 'claim', tab: 'gp', gp: true, title: 'Claim vested fee tokens', lead: 'Fee tokens unlock one year after they were minted.', btn: 'Claim', ghost: true, fields: [],
+    { id: 'claim', tab: 'gp', gp: true, title: 'Claim vested fee tokens', lead: 'Fee tokens unlock one year after they were minted.', btn: 'Claim', ghost: true, fields: [], show: (d) => d.feeCap != null,
       why: (d) => need(d.claimable > 0n, 'Nothing has vested yet.'),
       steps: async (c) => [['Claiming vested fee tokens', c.vesting, 'claim', []]] },
     { id: 'ivote', tab: 'govern', title: 'Holder vote: vote yes', lead: 'Approve what the GP asked for: new tokens, a buyback or a dividend. Your tokens are locked in the fund until the vote ends.', btn: 'Lock tokens and vote yes',
