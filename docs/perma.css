@@ -848,3 +848,7 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 
 .pfwv { font-family: var(--mono); font-size: 13px; fill: var(--ink); } .pfwv.up { fill: var(--up); } .pfwv.dn { fill: var(--dn); }
 .pfspr { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12.5px; } .pfspr em { font-style: normal; font-family: var(--mono); } .pfspr em.up { color: var(--up); } .pfspr em.dn { color: var(--dn); } .pfspr small { color: var(--faint); font-family: var(--mono); }
+
+.pfread b { font-family: var(--mono); font-size: 17px; font-weight: 600; } .pfread #pfrd { font-family: var(--mono); color: var(--muted); }
+.pfs b.up { color: var(--up); } .pfs b.dn { color: var(--dn); } .pfs:first-child small.num { color: var(--faint); }
+.pfmain .pfx { stroke: var(--muted); stroke-dasharray: 3 3; }

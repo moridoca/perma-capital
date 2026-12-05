@@ -2100,6 +2100,9 @@
     return res
   }
   const PF_RANGES = { '7D': 7 * 86400, '30D': 30 * 86400, '90D': 90 * 86400, 'All': Infinity }
+  // The account chart, drawn like the PERMA Testnet design: one line, a soft fill, the reading at the top follows the pointer.
+  const money2 = (v) => (v < 0 ? '−' : '') + '$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const dLong = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
   function pfChart() {
     const h = state.pfh
     if (!h) return '<div class="pfnone">' + (state.pfhBusy ? 'Reading the wallet\'s history from the chain…' : state.pfhErr ? 'History could not be read: ' + esc(state.pfhErr) : 'Loading…') + '</div>'
@@ -2107,27 +2110,41 @@
     if (!first) return '<div class="pfnone">No transfers of mUSDC or fund tokens in this wallet yet.</div>'
     const rg = PF_RANGES[state.pfr] ? state.pfr : '90D', mode = state.pfm === 'profit' ? 'profit' : 'value', t1 = state.chainTime || now()
     const t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
-    const pts = pfSeries(t0, t1, 120); if (!pts) return ''
+    const pts = pfSeries(t0, t1, 160); if (!pts) return ''
     const ys = pts.map((p) => (mode === 'profit' ? p.v - p.dep : p.v))
-    const W = 900, H = 300, L = 8, R = 64, T = 14, B = 28, iw = W - L - R, ih = H - T - B
+    const W = 900, H = 300, L = 4, R = 62, T = 10, B = 30, iw = W - L - R, ih = H - T - B
     let mn = Math.min(...ys), mx = Math.max(...ys); if (mx - mn < 1) { mx += 1; mn -= 1 } const pd = (mx - mn) * 0.08; mn -= pd; mx += pd
     const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn)
     const line = ys.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
-    const up = ys[ys.length - 1] >= ys[0], col = up ? 'var(--up)' : 'var(--dn)'
+    const col = '#5DCAA5'
     let g = ''
-    for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 6) + '" y="' + (yy + 4).toFixed(1) + '">' + fM(v) + '</text>' }
-    const fmtD = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), fmtT = (t) => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 8) + '" y="' + (yy + 4).toFixed(1) + '">' + fM(v) + '</text>' }
+    const fmtD = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
     for (let k = 0; k <= 4; k++) { const i = Math.round((pts.length - 1) * k / 4); g += '<text class="lb" x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 4 ? 'end' : 'middle') + '">' + fmtD(pts[i].t) + '</text>' }
-    const hits = pts.map((p, i) => { const w = iw / (pts.length - 1)
-      const tip = esc(JSON.stringify({ t: fmtT(p.t), r: [[col, mode === 'profit' ? 'Profit' : 'Account value', '$' + cmp(ys[i])], ['#9DBEFF', 'Tokens at market', '$' + cmp(p.toks)], ['#777D72', 'Cash', '$' + cmp(p.cash)], ['#C9A0FF', 'Net deposits', '$' + cmp(p.dep)]] }))
-      return '<rect class="pfhit" x="' + (x(i) - w / 2).toFixed(1) + '" y="' + T + '" width="' + w.toFixed(1) + '" height="' + ih + '" data-ctip="' + tip + '"/>' }).join('')
-    const ch = ys[ys.length - 1] - ys[0]
+    // the points for the pointer: x in viewBox units, the value and the time
+    const data = esc(JSON.stringify({ L, iw, T, ih, W, mn, mx, v: ys.map((v) => Math.round(v * 100) / 100), t: pts.map((p) => p.t) }))
+    const lv = ys[ys.length - 1]
     return '<div class="pfbar"><div class="seg sm">' + [['value', 'Account value'], ['profit', 'Profit']].map(([k, l]) => '<button data-pfm="' + k + '" aria-pressed="' + (mode === k) + '">' + l + '</button>').join('') + '</div>' +
-      '<span class="pfread">$' + cmp(ys[ys.length - 1]) + '<small class="' + (ch >= 0 ? 'up' : 'dn') + '">' + (ch >= 0 ? '+' : '−') + '$' + cmp(Math.abs(ch)) + ' in ' + (rg === 'All' ? 'total' : rg) + '</small></span>' +
+      '<span class="pfread"><b id="pfrv">' + money2(lv) + '</b><small id="pfrd">' + esc(dLong(pts[pts.length - 1].t)) + '</small></span>' +
       '<div class="seg sm">' + Object.keys(PF_RANGES).map((k) => '<button data-pfr="' + k + '" aria-pressed="' + (rg === k) + '">' + k + '</button>').join('') + '</div></div>' +
-      '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (mode === 'profit' ? 'Profit' : 'Account value') + ' over time">' + g +
-      '<defs><linearGradient id="pfgr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="' + col + '" stop-opacity=".28"/><stop offset="1" stop-color="' + col + '" stop-opacity="0"/></linearGradient></defs>' +
-      '<path d="' + line + ' L' + x(pts.length - 1).toFixed(1) + ' ' + (T + ih) + ' L' + L + ' ' + (T + ih) + ' Z" fill="url(#pfgr)"/><path d="' + line + '" fill="none" stroke="' + col + '" stroke-width="2"/>' + hits + '</svg>'
+      '<svg class="pfsvg pfmain" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (mode === 'profit' ? 'Profit' : 'Account value') + ' over time" data-pfv="' + data + '" data-last="' + esc(money2(lv) + '|' + dLong(pts[pts.length - 1].t)) + '">' + g +
+      '<path d="' + line + ' L' + x(pts.length - 1).toFixed(1) + ' ' + (T + ih) + ' L' + L + ' ' + (T + ih) + ' Z" fill="' + col + '" fill-opacity=".10"/><path d="' + line + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linejoin="round"/>' +
+      '<line class="pfx" id="pfxl" x1="0" x2="0" y1="' + T + '" y2="' + (T + ih) + '" visibility="hidden"/><circle id="pfxd" r="4.5" fill="' + col + '" visibility="hidden"/>' +
+      '<rect x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '" fill="transparent" class="pfhit"/></svg>'
+  }
+  function pfHover(svg, clientX) {
+    let d; try { d = JSON.parse(svg.dataset.pfv) } catch (e) { return }
+    const r = svg.getBoundingClientRect(), vx = (clientX - r.left) / r.width * d.W, n = d.v.length
+    const i = Math.max(0, Math.min(n - 1, Math.round((vx - d.L) / d.iw * (n - 1))))
+    const px = d.L + d.iw * i / (n - 1), py = d.T + d.ih * (d.mx - d.v[i]) / (d.mx - d.mn)
+    const l = svg.querySelector('#pfxl'), c = svg.querySelector('#pfxd')
+    if (l) { l.setAttribute('x1', px); l.setAttribute('x2', px); l.setAttribute('visibility', 'visible') }
+    if (c) { c.setAttribute('cx', px); c.setAttribute('cy', py); c.setAttribute('visibility', 'visible') }
+    const rv = $('pfrv'), rd = $('pfrd'); if (rv) rv.textContent = money2(d.v[i]); if (rd) rd.textContent = dLong(d.t[i])
+  }
+  function pfHoverEnd(svg) {
+    ;['#pfxl', '#pfxd'].forEach((q) => { const el = svg.querySelector(q); if (el) el.setAttribute('visibility', 'hidden') })
+    const [v, t] = String(svg.dataset.last || '|').split('|'), rv = $('pfrv'), rd = $('pfrd'); if (rv) rv.textContent = v; if (rd) rd.textContent = t
   }
   // Market vs NAV: the gap between what the pool pays and what the funds' assets are worth, for the tokens held, over time
   function pfSpread() {
@@ -2218,12 +2235,14 @@
     // today and profit from the history, once loaded
     let today = '', prof = '', profSub = ''
     const divs = state.funds.reduce((a0, f, i) => a0 + ((state.scan[i] || {}).events || []).filter((e) => e.name === 'DividendClaimed' && String(e.args[0]).toLowerCase() === state.account.toLowerCase()).reduce((b0, e) => b0 + num(e.args[1]), 0), 0)
-    if (cur2) { const [p0, p1] = cur2, d0 = (p1.tm - p1.cost) - (p0.tm - p0.cost); today = (d0 >= 0 ? '+' : '−') + '$' + cmp(Math.abs(d0)) + ' today on tokens (' + (p0.tm ? pcs(d0 / p0.tm) : '–') + ')'
-      const pr = p1.tm - p1.cost + divs; prof = (pr >= 0 ? '+' : '−') + '$' + cmp(Math.abs(pr)); profSub = p1.cost > 0 ? pcs(pr / p1.cost) + ' on $' + cmp(p1.cost) + ' paid · at NAV ' + pcs((p1.tn - p1.cost + divs) / p1.cost) : 'nothing paid for tokens yet' }
-    const stat = (k, v, sub, cls) => '<div class="pfs"><span>' + k + '</span><b class="num' + (cls ? ' ' + cls : '') + '">' + v + '</b>' + (sub ? '<small class="num">' + sub + '</small>' : '') + '</div>'
-    h += '<section class="pfgrid"><div class="pfcol tp">' + stat('Account value', '$' + cmp(total), today || 'cash plus tokens at the market price') +
-      stat('Profit on tokens', prof || '…', profSub || 'from the history') + stat('Tokens at market', '$' + cmp(vm), vn ? pcs(vm / vn - 1) + ' market vs NAV · ' + held + (held === 1 ? ' fund' : ' funds') : '–') +
-      stat('Payouts received', '$' + cmp(divs), 'dividends collected') + stat('Cash (mUSDC)', '$' + cmp(cash), 'available to trade') + '</div>' +
+    let unr = '', unrSub = ''
+    if (cur2) { const [p0, p1] = cur2, d0 = (p1.v - p1.dep) - (p0.v - p0.dep); today = (d0 >= 0 ? '+' : '−') + money2(Math.abs(d0)).replace('−', '') + ' today (' + (p0.v ? pcs(d0 / p0.v) : '–') + ')'
+      const pr = p1.v - p1.dep + divs; prof = (pr >= 0 ? '+' : '−') + money2(Math.abs(pr)); profSub = p1.dep > 0 ? pcs(pr / p1.dep) + ' on ' + money2(p1.dep).replace(/\.\d\d$/, '') + ' deposited' : 'no deposits found'
+      const u = p1.tm - p1.cost; unr = (u >= 0 ? '+' : '−') + money2(Math.abs(u)); unrSub = 'value ' + money2(p1.tm).replace(/\.\d\d$/, '') + ' · cost ' + money2(p1.cost).replace(/\.\d\d$/, '') }
+    const stat = (k, v, sub, cls, scls) => '<div class="pfs"><span>' + k + '</span><b class="num' + (cls ? ' ' + cls : '') + '">' + v + '</b>' + (sub ? '<small class="num' + (scls ? ' ' + scls : '') + '">' + sub + '</small>' : '') + '</div>'
+    h += '<section class="pfgrid"><div class="pfcol tp">' + stat('Account value', money2(total), today || 'cash plus tokens at the market price', '', today.startsWith('−') ? 'dn' : today ? 'up' : '') +
+      stat('Total profit', prof || '…', profSub || 'from the history', prof.startsWith('+') ? 'up' : prof.startsWith('−') ? 'dn' : '') + stat('Unrealised on tokens', unr || '…', unrSub || 'tokens at market against cost', unr.startsWith('+') ? 'up' : unr.startsWith('−') ? 'dn' : '') +
+      stat('Payouts received', money2(divs), 'dividends collected') + stat('Cash (mUSDC)', money2(cash), 'available to trade') + '</div>' +
       '<div class="tp pfchart">' + pfChart() + '</div></section>'
     h += '<section class="pfgrid2">' + pfSpread() + pfWaterfall(nowP, divs) + '</section>'
     // allocation and look-through
@@ -4389,6 +4408,7 @@
     updateActions()
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#rbuild [data-rb]'); if (b) { e.preventDefault(); rbClick(b) } })
+  document.addEventListener('pointermove', (e) => { const sv = e.target.closest && e.target.closest('svg.pfmain'); if (sv) { pfHover(sv, e.clientX); state.pfHov = sv } else if (state.pfHov) { pfHoverEnd(state.pfHov); state.pfHov = null } })
   document.addEventListener('click', (e) => {
     const t = e.target.closest && e.target.closest('[data-pfr],[data-pfr2],[data-pfm],[data-pfco]'); if (!t) return
     if (t.dataset.pfr) state.pfr = t.dataset.pfr; else if (t.dataset.pfr2) state.pfr2 = t.dataset.pfr2; else if (t.dataset.pfm) state.pfm = t.dataset.pfm
