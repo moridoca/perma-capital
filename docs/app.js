@@ -2147,14 +2147,14 @@
     const [v, t] = String(svg.dataset.last || '|').split('|'), rv = $('pfrv'), rd = $('pfrd'); if (rv) rv.textContent = v; if (rd) rd.textContent = t
   }
   // Market vs NAV: the gap between what the pool pays and what the funds' assets are worth, for the tokens held, over time
-  function pfSpread() {
+  function pfSpread(nowP, divs) {
     const h = state.pfh; if (!h) return ''
     const first = h.xf.filter((x) => x.asset >= 0).map((x) => h.ts[x.block]).filter(Boolean)[0]; if (!first) return ''
     const rg = PF_RANGES[state.pfr2] ? state.pfr2 : '90D', t1 = state.chainTime || now(), t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
     const pts = pfSeries(t0, t1, 120); if (!pts) return ''
     const ys = pts.map((p) => (p.tn > 0 ? (p.tm / p.tn - 1) * 100 : null))
     const ok = ys.filter((v) => v != null); if (!ok.length) return ''
-    const W = 600, H = 230, L = 8, R = 58, T = 14, B = 28, iw = W - L - R, ih = H - T - B
+    const W = 900, H = 220, L = 8, R = 60, T = 14, B = 28, iw = W - L - R, ih = H - T - B
     let mx = Math.max(0.5, ...ok), mn = Math.min(-0.5, ...ok); const pd = (mx - mn) * 0.12; mx += pd; mn -= pd
     const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn), y0 = y(0)
     let g = ''
@@ -2168,48 +2168,15 @@
       return '<rect class="pfhit" x="' + (x(i) - w / 2).toFixed(1) + '" y="' + T + '" width="' + w.toFixed(1) + '" height="' + ih + '" data-ctip="' + tip + '"/>' }).join('')
     const lp = pts[pts.length - 1], lv = ys[ys.length - 1] == null ? 0 : ys[ys.length - 1]
     const per = state.funds.map((f, i) => ({ f, sp: f.nav > 0n && f.price > 0n ? num(f.price) / num(f.nav) - 1 : null, held: lp.bal[i] > 0 })).filter((x0) => x0.held)
-    return '<div class="tp pfcard"><div class="pfch"><h2>Market vs NAV</h2><small>premium or discount of your tokens, value-weighted</small></div>' +
+    // the factsheet line: return at NAV, return at market, discount
+    const fs = nowP && nowP.cost > 0 ? (() => { const rN = (nowP.tn + divs) / nowP.cost - 1, rM = (nowP.tm + divs) / nowP.cost - 1, dc = nowP.tn ? nowP.tm / nowP.tn - 1 : null
+      const k = (l, v, sub) => '<div><span>' + l + '</span><b class="' + (v >= 0 ? 'up' : 'dn') + '">' + pcs(v, 1) + '</b><small>' + sub + '</small></div>'
+      return '<div class="pffs">' + k('Return at NAV', rN, (nowP.tn + divs - nowP.cost >= 0 ? '+' : '−') + '$' + cmp(Math.abs(nowP.tn + divs - nowP.cost)) + ' on $' + cmp(nowP.cost) + ' paid') + k('Return at market', rM, (nowP.tm + divs - nowP.cost >= 0 ? '+' : '−') + '$' + cmp(Math.abs(nowP.tm + divs - nowP.cost)) + ' at today\'s price') + (dc == null ? '' : k(dc >= 0 ? 'Premium' : 'Discount', dc, (nowP.tm - nowP.tn >= 0 ? '+' : '−') + '$' + cmp(Math.abs(nowP.tm - nowP.tn)) + ' market against NAV')) + '</div>' })() : ''
+    return '<section class="tp pfcard"><div class="pfch"><h2>Market vs NAV</h2><small>your fund tokens · NAV from the GP\'s valuations, market from the pool</small></div>' + fs +
       '<div class="pfbar"><span class="pfread">' + (lv >= 0 ? 'Premium ' : 'Discount ') + (lv >= 0 ? '+' : '') + lv.toFixed(2) + '%<small class="' + (lp.tm >= lp.tn ? 'up' : 'dn') + '">' + (lp.tm - lp.tn >= 0 ? '+' : '−') + '$' + cmp(Math.abs(lp.tm - lp.tn)) + ' market against NAV</small></span>' +
       '<div class="seg sm">' + Object.keys(PF_RANGES).map((k) => '<button data-pfr2="' + k + '" aria-pressed="' + (rg === k) + '">' + k + '</button>').join('') + '</div></div>' +
       '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Premium or discount of the tokens to NAV over time">' + g + '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '" stroke="var(--muted)" stroke-width="1"/>' + bars + hits + '</svg>' +
-      (per.length ? '<div class="pfspr">' + per.map((x0) => '<span><b>' + esc(x0.f.symbol) + '</b> ' + (x0.sp == null ? '–' : '<em class="' + (x0.sp >= 0 ? 'up' : 'dn') + '">' + pcs(x0.sp) + '</em>') + ' <small>' + num(x0.f.price).toFixed(4) + ' vs NAV ' + num(x0.f.nav).toFixed(4) + '</small></span>').join('') + '</div>' : '') + '</div>'
-  }
-  // Where the profit comes from: one chart. Each bar starts at what was paid (the zero line): the real value (NAV) is the
-  // paid amount plus the revaluation; today's value (market) is the real value less the market gap (discount).
-  function pfWaterfall(nowP, divs) {
-    if (!nowP || !(nowP.cost > 0)) return ''
-    const sg = (v) => (v >= 0 ? '+' : '−') + '$' + cmp(Math.abs(v))
-    const rows = [{ name: 'All your funds', paid: nowP.cost, nav: nowP.tn, mkt: nowP.tm, div: divs, tot: true }]
-      .concat(state.funds.map((f, i) => { const bal = nowP.bal[i]; if (!(bal > 0)) return null
-        return { name: f.symbol, sub: f.name, paid: nowP.costF[i], nav: bal * num(f.nav), mkt: bal * (f.price > 0n ? num(f.price) : 1), div: ((state.scan[i] || {}).events || []).filter((e) => e.name === 'DividendClaimed' && String(e.args[0]).toLowerCase() === state.account.toLowerCase()).reduce((a0, e) => a0 + num(e.args[1]), 0) } }).filter(Boolean))
-    // one scale for every row: gains and losses against what was paid
-    const ext = Math.max(1, ...rows.flatMap((r) => [Math.abs(r.nav - r.paid), Math.abs(r.mkt + r.div - r.paid)]))
-    const W = 900, L = 190, R = 170, z = L + (W - L - R) * 0.12, span = (W - L - R) * 0.5, sx = (v) => z + v / ext * span
-    const RH = 64, H = 34 + rows.length * RH + 8
-    let svg = '<line x1="' + z.toFixed(1) + '" x2="' + z.toFixed(1) + '" y1="24" y2="' + (H - 6) + '" stroke="var(--muted)" stroke-width="1"/>' +
-      '<text class="lb" x="' + z.toFixed(1) + '" y="16" text-anchor="middle">paid</text>' +
-      '<text class="lb" x="' + (W - R + 10) + '" y="16">real value · today</text>'
-    rows.forEach((r, k) => {
-      const y0 = 30 + k * RH, gN = r.nav - r.paid, gM = r.mkt + r.div - r.paid, gap = r.mkt - r.nav
-      const bar = (y, v, cls, h) => { const x1 = Math.min(sx(0), sx(v)), w = Math.max(1.5, Math.abs(sx(v) - sx(0))); return '<rect x="' + x1.toFixed(1) + '" y="' + y + '" width="' + w.toFixed(1) + '" height="' + h + '" rx="3" class="' + cls + '"/>' }
-      // real value row
-      svg += '<text class="pfwl" x="0" y="' + (y0 + 14) + '">' + esc(r.name) + '</text>' + (r.sub ? '<text class="lb" x="0" y="' + (y0 + 30) + '">' + esc(r.sub) + '</text>' : '<text class="lb" x="0" y="' + (y0 + 30) + '">paid $' + cmp(r.paid) + '</text>')
-      svg += '<text class="lb" x="' + (L - 10) + '" y="' + (y0 + 12) + '" text-anchor="end">Real value</text>' + bar(y0 + 2, gN, gN >= 0 ? 'pfwu' : 'pfwd', 14) +
-        '<text class="pfwv ' + (gN >= 0 ? 'up' : 'dn') + '" x="' + (sx(gN) + (gN >= 0 ? 6 : -6)).toFixed(1) + '" y="' + (y0 + 13) + '" text-anchor="' + (gN >= 0 ? 'start' : 'end') + '">' + sg(gN) + ' revaluation</text>' +
-        '<text class="pfwv" x="' + (W - R + 10) + '" y="' + (y0 + 13) + '">$' + cmp(r.nav) + '</text>'
-      // today row: the market value, and the market gap drawn as a hatched span up to the real value
-      svg += '<text class="lb" x="' + (L - 10) + '" y="' + (y0 + 36) + '" text-anchor="end">Value today</text>' + bar(y0 + 26, gM, gM >= 0 ? 'pfwm' : 'pfwd', 14)
-      if (Math.abs(gap) >= 0.5) { const xa = Math.min(sx(gM), sx(gN)), w = Math.abs(sx(gN) - sx(gM)); svg += '<rect x="' + xa.toFixed(1) + '" y="' + (y0 + 26) + '" width="' + w.toFixed(1) + '" height="14" rx="3" fill="url(#pfhatch)" stroke="#D85A30" stroke-width="1"/>' +
-        '<text class="pfwv ' + (gap >= 0 ? 'up' : 'dn') + '" x="' + (Math.max(sx(gM), sx(gN)) + 6).toFixed(1) + '" y="' + (y0 + 37) + '">' + sg(gap) + ' market gap</text>' }
-      svg += '<text class="pfwv ' + (gM >= 0 ? 'up' : 'dn') + '" x="' + (W - R + 10) + '" y="' + (y0 + 37) + '">$' + cmp(r.mkt) + ' <tspan class="lb">(' + sg(gM) + ')</tspan></text>'
-      if (k < rows.length - 1) svg += '<line class="g" x1="0" x2="' + W + '" y1="' + (y0 + RH - 12) + '" y2="' + (y0 + RH - 12) + '"/>'
-    })
-    const t = rows[0], gN = t.nav - t.paid, gap = t.mkt - t.nav, gM = t.mkt + t.div - t.paid
-    const head = 'You paid <b>$' + cmp(t.paid) + '</b>. The real value of your tokens (NAV) is <b>$' + cmp(t.nav) + '</b>, <b class="' + (gN >= 0 ? 'up' : 'dn') + '">' + sg(gN) + '</b> from revaluations. ' +
-      'The market pays <b>$' + cmp(t.mkt) + '</b> today, a market gap of <b class="' + (gap >= 0 ? 'up' : 'dn') + '">' + sg(gap) + '</b>, so you are <b class="' + (gM >= 0 ? 'up' : 'dn') + '">' + sg(gM) + '</b> at today\'s price' + (t.div > 0 ? ', payouts included' : '') + '.'
-    return '<div class="tp pfcard"><div class="pfch"><h2>Where the profit comes from</h2><small>your fund tokens · bars start at what you paid</small></div><p class="pfhead1">' + head + '</p>' +
-      '<svg class="pfsvg pfw" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Real value and value today of your tokens against what you paid"><defs><pattern id="pfhatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#D85A30" fill-opacity=".12"/><line x1="0" y1="0" x2="0" y2="6" stroke="#D85A30" stroke-width="2" stroke-opacity=".6"/></pattern></defs>' + svg + '</svg>' +
-      '<p class="note">Real value: NAV per token, from the GP\'s valuations of the companies, times your tokens. Value today: the pool price times your tokens. Market gap (discount): what the market pays less than the real value; it closes when the price moves to NAV.</p></div>'
+      (per.length ? '<div class="pfspr">' + per.map((x0) => '<span><b>' + esc(x0.f.symbol) + '</b> ' + (x0.sp == null ? '–' : '<em class="' + (x0.sp >= 0 ? 'up' : 'dn') + '">' + pcs(x0.sp) + '</em>') + ' <small>' + num(x0.f.price).toFixed(4) + ' vs NAV ' + num(x0.f.nav).toFixed(4) + '</small></span>').join('') + '</div>' : '') + '</section>'
   }
   const PF_COL = ['#C5F442', '#9DBEFF', '#FF7A45', '#86DC8E', '#F2C94C', '#C9A0FF']
   function pfDonut(parts) {
@@ -2250,7 +2217,7 @@
       stat('Total profit', prof || '…', profSub || 'from the history', prof.startsWith('+') ? 'up' : prof.startsWith('−') ? 'dn' : '') + stat('Unrealised on tokens', unr || '…', unrSub || 'tokens at market against cost', unr.startsWith('+') ? 'up' : unr.startsWith('−') ? 'dn' : '') +
       stat('Payouts received', money2(divs), 'dividends collected') + stat('Cash (mUSDC)', money2(cash), 'available to trade') + '</div>' +
       '<div class="tp pfchart">' + pfChart() + '</div></section>'
-    h += pfWaterfall(nowP, divs) + '<section class="pfgrid2">' + pfSpread() + '</section>'
+    h += pfSpread(nowP, divs)
     // allocation and look-through
     const alloc = fundV.map((x, k) => [x.f.symbol + ' ' + x.f.name, x.mv, PF_COL[x.i % PF_COL.length]]).concat([['mUSDC Cash', cash, '#5B6254']])
     const at = alloc.reduce((a, p) => a + p[1], 0) || 1
