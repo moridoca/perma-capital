@@ -845,3 +845,6 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 .pfbr { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) 96px; gap: 12px; align-items: center; font-size: 12.5px; } .pfbr span:first-child { color: var(--muted); } .pfbr em { font-style: normal; text-align: right; font-family: var(--mono); font-size: 12px; } .pfbr em.up { color: var(--up); } .pfbr em.dn { color: var(--dn); }
 .pfbt { position: relative; height: 14px; background: var(--panel2); border-radius: 4px; } .pfbt i { position: absolute; top: 0; bottom: 0; border-radius: 3px; } .pfbt i.b { background: #888780; } .pfbt i.u { background: #1D9E75; } .pfbt i.d { background: #D85A30; }
 .tt td.up { color: var(--up); } .tt td.dn { color: var(--dn); }
+
+.pfwv { font-family: var(--mono); font-size: 13px; fill: var(--ink); } .pfwv.up { fill: var(--up); } .pfwv.dn { fill: var(--dn); }
+.pfspr { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12.5px; } .pfspr em { font-style: normal; font-family: var(--mono); } .pfspr em.up { color: var(--up); } .pfspr em.dn { color: var(--dn); } .pfspr small { color: var(--faint); font-family: var(--mono); }
