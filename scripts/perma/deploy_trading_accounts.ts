@@ -1,4 +1,4 @@
-// Perma Capital - TradingAccountFactory (fast trading with session keys) through MetaMask
+// Perma Capital - TradingAccountFactory (fast trading with session keys, gas-less EIP-712 enable/revoke/orders) through MetaMask
 //
 // How to run:
 //   1. Compile contracts/perma/TradingAccount.sol (optimizer on, 200 runs).
@@ -12,7 +12,7 @@ import { ethers } from 'ethers'
 
 const UMBRELLA: { [chainId: number]: string } = {
   11155111: '0x15690c82c8aabda3F5689157ebF637A4F5c8e672', // Sepolia
-  421614: '0x6a45Fd87609163Fe1BB19a5393ABf974D97ddC00' // Arbitrum Sepolia, deployment of 22 Nov 2026 (deploy_arbitrum_sepolia.ts deploys a factory itself; this replaces it)
+  421614: '0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912' // Arbitrum Sepolia, deployment of 3 Dec 2026 (or use docs/deploy-trading.html)
 }
 const FEES: { [chainId: number]: [string, string] } = { 11155111: ['0.05', '0.1'], 421614: ['0', '0.2'] }
 

@@ -55,7 +55,13 @@ const PORT = Number(process.env.PORT || 8545)
   const repBytes = fs.readFileSync(path.join(__dirname, '..', 'docs', 'reports', 'pbuy-2026-q4-example.json'))
   await send(reports.publish(o.fund, '2026-Q4', 'reports/pbuy-2026-q4-example.json', E.keccak256(repBytes), U(JSON.parse(repBytes).portfolioValue)))
   fs.writeFileSync(path.join(__dirname, 'chain.json'), JSON.stringify({ name: 'local', chain_id: 421614, rpc_url: 'http://127.0.0.1:' + PORT, umbrella: await umbrella.getAddress(), usdc: await usdc.getAddress(),
-    pool_manager: await manager.getAddress(), uniswap: uni, vaults: await vaults.getAddress(), reports: await reports.getAddress(), trading_accounts: await accounts.getAddress(), deploy_block: deployBlock, max_fee_gwei: 3, priority_fee_gwei: 0, log_chunk: 5000,
+    pool_manager: await manager.getAddress(), uniswap: uni, vaults: await vaults.getAddress(), reports: await reports.getAddress(), trading_accounts: await accounts.getAddress(), relay: 'http://127.0.0.1:' + (process.env.RELAY_PORT || 8546), deploy_block: deployBlock, max_fee_gwei: 3, priority_fee_gwei: 0, log_chunk: 5000,
     mnemonic: 'test test test test test test test test test test test junk' }, null, 1))
+  // the relay for gas-less fast trading (relay/server.js), with account 8 as the relayer and a test-mUSDC faucet
+  const RELAY_PORT = Number(process.env.RELAY_PORT || 8546)
+  const relayWallet = new E.Wallet('0xdbda1821b80551c9d65939329250298aa3472ba22feea921c0cf5d620ea67b97', new E.JsonRpcProvider('http://127.0.0.1:' + PORT, 421614, { staticNetwork: true, pollingInterval: 100 }))
+  await send(accts[8].sendTransaction({ to: relayWallet.address, value: E.parseEther('100') }))
+  await require('../relay/server').serve({ wallet: relayWallet, factory: await accounts.getAddress(), chainId: 421614, usdc: await usdc.getAddress(), faucet: true, port: RELAY_PORT })
+  console.log('relay on http://127.0.0.1:' + RELAY_PORT + ' (relayer ' + relayWallet.address + ')')
   console.log('READY on http://127.0.0.1:' + PORT)
 })().catch((e) => { console.error(e); process.exit(1) })
