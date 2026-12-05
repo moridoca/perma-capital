@@ -861,3 +861,7 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 .pfzr.tot { border-top: 1px solid var(--line); padding-top: 10px; } .pfzr.tot em { font-weight: 700; }
 .pfz { position: relative; height: 16px; } .pfz b { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); }
 .pfz i { position: absolute; top: 0; bottom: 0; border-radius: 3px; } .pfz i.u { background: #1D9E75; } .pfz i.d { background: #D85A30; } .pfz i.m { background: #5DCAA5; }
+
+.pfw .pfwl { font-size: 14px; font-weight: 600; fill: var(--ink); } .pfw .lb { font-size: 12px; }
+.pfw .pfwv { font-size: 12.5px; } .pfwu { fill: #1D9E75; } .pfwm { fill: #5DCAA5; } .pfwd { fill: #D85A30; }
+.pfhead1 b { font-family: var(--mono); }
