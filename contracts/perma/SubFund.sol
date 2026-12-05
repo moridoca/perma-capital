@@ -37,7 +37,7 @@ interface IComponentDeployer {
 ///             offered in the pool just above the market and only while the market
 ///             is at or above NAV per token: never sold below either
 ///           - management fee paid in tokens: 2% of initial supply per year,
-///             10-year lifetime cap, each tranche locked for one year
+///             for as long as the fund exists (no end date), each tranche locked for one year
 ///           - a surplus pot (the fees the fund's liquidity earns) that pays for
 ///             buybacks and dividends; both only when the GP proposes them and
 ///             holders approve. A buyback pays at most NAV per token on average
@@ -71,7 +71,6 @@ contract SubFund {
 
     // --- management fee (in tokens, no NAV input needed) ---
     uint256 public constant FEE_BPS_PER_YEAR = 200;   // 2% of initial supply per year
-    uint256 public constant FEE_YEARS_CAP = 10;       // fee minting stops for good after 10 tranches
 
     // --- what a holder vote can be about ---
     uint8 public constant KIND_ISSUANCE = 0; // new tokens, offered in the pool
@@ -411,7 +410,6 @@ contract SubFund {
     ///         Tokens go to the vesting contract, not to the GP wallet.
     function mintManagementFee() external {
         require(saleClosed, "Fund: sale open");
-        require(feeTranchesMinted < FEE_YEARS_CAP, "Fund: lifetime fee cap reached");
         require(block.timestamp >= lastFeeMint + YEAR, "Fund: fee not due yet");
         lastFeeMint += YEAR;
         feeTranchesMinted += 1;
