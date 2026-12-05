@@ -4338,6 +4338,12 @@
     updateActions()
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#rbuild [data-rb]'); if (b) { e.preventDefault(); rbClick(b) } })
+  // Portfolio tools: one card, one tool at a time, chosen with the tabs (or the select on narrow screens)
+  const setPfTool = (k) => { const box = $('pftools'); if (!box) return; box.dataset.tool = k; try { localStorage.setItem('perma.pftool', k) } catch (e) { }
+    box.querySelectorAll('[data-pftool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pftool === k))); const sel = box.querySelector('.pftoolsel2'); if (sel) sel.value = k }
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-pftool]'); if (b) setPfTool(b.dataset.pftool) })
+  document.addEventListener('change', (e) => { if (e.target && e.target.classList && e.target.classList.contains('pftoolsel2')) setPfTool(e.target.value) })
+  try { const k0 = localStorage.getItem('perma.pftool'); if (k0) setTimeout(() => setPfTool(k0), 0) } catch (e) { }
   document.addEventListener('pointermove', (e) => { const sv = e.target.closest && e.target.closest('svg.pfmain'); if (sv) { pfHover(sv, e.clientX); state.pfHov = sv } else if (state.pfHov) { pfHoverEnd(state.pfHov); state.pfHov = null } })
   document.addEventListener('click', (e) => {
     const t = e.target.closest && e.target.closest('[data-pfr],[data-pfr2],[data-pfm],[data-pfco]'); if (!t) return
