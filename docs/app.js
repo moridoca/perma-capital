@@ -2143,7 +2143,7 @@
     const cash = num(m.usdc), total = cash + vm
     // today and profit from the history, once loaded
     let today = '', prof = '', profSub = ''
-    if (state.pfh) { const t1 = state.chainTime || now(), s2 = pfSeries(t1 - 86400, t1, 1); if (s2) { const d0 = s2[1].v - s2[0].v; today = (d0 >= 0 ? '+' : '−') + '$' + cmp(Math.abs(d0)) + ' today (' + (s2[0].v ? pcs(d0 / s2[0].v) : '–') + ')'; const pr = s2[1].v - s2[1].dep; prof = (pr >= 0 ? '+' : '−') + '$' + cmp(Math.abs(pr)); profSub = (s2[1].dep > 0 ? pcs(pr / s2[1].dep) + ' on $' + cmp(s2[1].dep) + ' deposited' : 'no deposits found') } }
+    if (state.pfh) { const t1 = state.chainTime || now(), s2 = pfSeries(t1 - 86400, t1, 1); if (s2) { const d0 = (s2[1].v - s2[1].dep) - (s2[0].v - s2[0].dep), fl = s2[1].dep - s2[0].dep; today = (d0 >= 0 ? '+' : '−') + '$' + cmp(Math.abs(d0)) + ' today (' + (s2[0].v ? pcs(d0 / s2[0].v) : '–') + ')' + (Math.abs(fl) >= 1 ? ' · net deposits ' + (fl >= 0 ? '+' : '−') + '$' + cmp(Math.abs(fl)) : ''); const pr = s2[1].v - s2[1].dep; prof = (pr >= 0 ? '+' : '−') + '$' + cmp(Math.abs(pr)); profSub = (s2[1].dep > 0 ? pcs(pr / s2[1].dep) + ' on $' + cmp(s2[1].dep) + ' deposited' : 'no deposits found') } }
     const stat = (k, v, sub, cls) => '<div class="pfs"><span>' + k + '</span><b class="num' + (cls ? ' ' + cls : '') + '">' + v + '</b>' + (sub ? '<small class="num">' + sub + '</small>' : '') + '</div>'
     const divs = state.funds.reduce((a, f, i) => a + ((state.scan[i] || {}).events || []).filter((e) => e.name === 'DividendClaimed' && String(e.args[0]).toLowerCase() === state.account.toLowerCase()).reduce((b, e) => b + num(e.args[1]), 0), 0)
     h += '<section class="pfgrid"><div class="pfcol tp">' + stat('Account value', '$' + cmp(total), today || 'cash plus tokens at the market price') +
@@ -2155,15 +2155,17 @@
     const at = alloc.reduce((a, p) => a + p[1], 0) || 1
     const allocH = '<div class="tp pfcard"><div class="pfch"><h2>Allocation</h2><small>by fund, at market</small></div><div class="pfalloc">' + pfDonut(alloc) + '<div class="pfleg">' +
       alloc.map(([l, v, c]) => { const [a0, ...r] = l.split(' '); return '<div><i style="background:' + c + '"></i><span><b>' + esc(a0) + '</b>' + esc(r.join(' ')) + '</span><em>' + (v / at * 100).toFixed(1) + ' %</em><em>$' + cmp(v) + '</em></div>' }).join('') + '</div></div></div>'
-    let comp = 0, vcash = 0, pool = 0, cos = {}, shareNav = 0, missing = 0
+    let comp = 0, vcash = 0, pool = 0, cos = {}, shareNav = 0, missing = 0, unrep = 0
     for (const x of fundV) {
       const d = x.i === state.selected ? state.detail : state.fcache && state.fcache[x.i] ? state.fcache[x.i].detail : null
       if (!d || !(d.outstandingSupply > 0n)) { missing++; continue }
       const sh = x.all / num(d.outstandingSupply)
       comp += num(d.investedValue) * sh; vcash += num(d.vaultCash) * sh; pool += num(d.polCash) * sh; shareNav += num(d.netAssets) * sh
       const list = (state.reports || {})[x.f.fund] || [], last = list[list.length - 1], fl = last ? repFile(last) : null
-      if (fl && fl.data && Array.isArray(fl.data.companies)) { const pv = fl.data.portfolioValue || 1, scale = num(d.investedValue) / pv
-        fl.data.companies.forEach((c) => { const k = c.name; cos[k] = cos[k] || { name: k, sym: x.f.symbol, i: x.i, v: 0 }; cos[k].v += (c.fairValue || 0) * scale * sh }) }
+      // companies at the fair value of the latest recorded report; what the contract values above that is not yet in a report
+      if (fl && fl.data && Array.isArray(fl.data.companies)) { let inRep = 0
+        fl.data.companies.forEach((c) => { const k = c.name; cos[k] = cos[k] || { name: k, sym: x.f.symbol, i: x.i, v: 0 }; cos[k].v += (c.fairValue || 0) * sh; inRep += (c.fairValue || 0) * sh })
+        unrep += num(d.investedValue) * sh - inRep } else unrep += num(d.investedValue) * sh
     }
     const lt = [['Portfolio companies at fair value', comp, '#C5F442'], ['Fund liquidity in the pool', pool, '#9DBEFF'], ['Cash waiting to be invested', vcash, '#F2C94C']], ltt = lt.reduce((a, p) => a + p[1], 0) || 1
     const top = Object.values(cos).sort((a, b) => b.v - a.v)
@@ -2172,7 +2174,7 @@
         lt.map(([l, v, c]) => '<div><i style="background:' + c + '"></i><span>' + esc(l) + '</span><em>$' + cmp(v) + '</em><em>' + (v / ltt * 100).toFixed(1) + ' %</em></div>').join('') +
         '<div class="tot"><span>Your share of NAV</span><em>$' + cmp(shareNav) + '</em><em class="' + (vm >= shareNav ? 'up' : 'dn') + '">' + (shareNav ? pcs(vm / shareNav - 1) + ' market vs NAV' : '') + '</em></div></div>' +
         (top.length ? '<div class="pfch sm"><h3>Largest look-through exposures</h3><small>' + top.length + ' compan' + (top.length === 1 ? 'y' : 'ies') + ' · from the latest reports</small></div><div class="pfcos">' +
-          top.slice(0, 8).map((c) => '<button data-pfco="' + c.i + '|' + esc(c.name) + '"><span class="fsym">' + esc(c.sym.replace(/^p/, '').slice(0, 1)) + '</span><span class="grow">' + esc(c.name) + '</span><em>$' + cmp(c.v) + '</em><em class="mut">' + (shareNav ? (c.v / shareNav * 100).toFixed(1) : '–') + ' %</em></button>').join('') + '</div>' : '') +
+          top.slice(0, 8).map((c) => '<button data-pfco="' + c.i + '|' + esc(c.name) + '"><span class="fsym">' + esc(c.sym.replace(/^p/, '').slice(0, 1)) + '</span><span class="grow">' + esc(c.name) + '</span><em>$' + cmp(c.v) + '</em><em class="mut">' + (shareNav ? (c.v / shareNav * 100).toFixed(1) : '–') + ' %</em></button>').join('') + '</div>' + (Math.abs(unrep) >= 1 ? '<p class="note">' + (unrep > 0 ? '$' + cmp(unrep) + ' of the portfolio value on-chain is not yet in a published report (investments made or revalued since the last report).' : 'The published reports value the companies $' + cmp(-unrep) + ' above today\'s on-chain portfolio value.') + '</p>' : '') : '') +
         (missing ? '<p class="note">' + missing + ' fund(s) still loading.</p>' : '')
         : '<p class="note">No fund tokens in this wallet yet.</p>') + '</div>'
     h += '<section class="pfgrid2">' + allocH + backH + '</section>'
