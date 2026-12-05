@@ -2038,26 +2038,148 @@
   }
 
   // ---------- Portfolio ----------
+  // ---------- Portfolio history: the wallet's transfers of mUSDC and fund tokens, valued at each fund's last traded price ----------
+  const T_TRANSFER = E.id('Transfer(address,address,uint256)')
+  async function loadPfHist() {
+    const acct = state.account; if (!acct || state.pfhBusy) return
+    state.pfhBusy = true
+    try {
+      let h = state.pfh && state.pfh.acct === acct ? state.pfh : { acct, next: CFG.deployBlock, xf: [], ts: {} }
+      const funds = state.funds, addrs = [CFG.usdc].concat(funds.map((f) => f.token)), pad = E.zeroPadValue(acct, 32)
+      const bn = await read((p) => p.getBlockNumber())
+      while (h.next <= bn) {
+        const from = h.next, to = Math.min(from + CFG.logChunk - 1, bn)
+        const [inn, out] = await Promise.all([read((p) => p.getLogs({ address: addrs, topics: [T_TRANSFER, null, pad], fromBlock: from, toBlock: to })), read((p) => p.getLogs({ address: addrs, topics: [T_TRANSFER, pad], fromBlock: from, toBlock: to }))])
+        for (const lg of inn.concat(out)) {
+          const a0 = lg.address.toLowerCase(), asset = a0 === CFG.usdc.toLowerCase() ? -1 : funds.findIndex((f) => f.token.toLowerCase() === a0)
+          const fromA = E.getAddress('0x' + lg.topics[1].slice(26)), toA = E.getAddress('0x' + lg.topics[2].slice(26)), v = BigInt(lg.data)
+          const sign = toA.toLowerCase() === acct.toLowerCase() ? 1n : -1n
+          if (fromA.toLowerCase() === toA.toLowerCase()) continue
+          h.xf.push({ asset, d: sign * v, from: fromA, to: toA, block: lg.blockNumber, index: lg.index, tx: lg.transactionHash })
+        }
+        h.next = to + 1
+      }
+      // block times of the transfers
+      const miss = [...new Set(h.xf.filter((x) => h.ts[x.block] === undefined).map((x) => x.block))]
+      for (let i = 0; i < miss.length; i += 10) { const bs = await Promise.all(miss.slice(i, i + 10).map((b) => read((p) => p.getBlock(b)))); bs.forEach((b, k) => { if (b) h.ts[miss[i + k]] = Number(b.timestamp) }) }
+      h.xf.sort((x, y) => x.block - y.block || x.index - y.index)
+      // price history of every fund (the selected one is scanned anyway)
+      for (let i = 0; i < funds.length; i++) { try { await read((p) => scanLogs(p, i, funds[i], bn)) } catch (e) { } }
+      h.at = Date.now(); state.pfh = h
+    } catch (e) { console.warn('PERMA: portfolio history failed:', e); state.pfhErr = String(e.message || e) } finally { state.pfhBusy = false; renderPortfolio() }
+  }
+  // value and net deposits of the wallet at a series of times
+  function pfSeries(t0, t1, n) {
+    const h = state.pfh, funds = state.funds; if (!h) return null
+    const series = funds.map((f, i) => buildSeries(i)), acct = state.account.toLowerCase()
+    // deployments to and proceeds from this wallet are money moving in and out, not profit
+    const ext = new Set(), out = new Set()
+    funds.forEach((f, i) => { const sc = state.scan[i]; (sc ? sc.events : []).forEach((e) => { if (e.name === 'CapitalDeployed' && String(e.args[0]).toLowerCase() === acct) ext.add(e.tx); if (e.name === 'ProceedsReturned') out.add(e.tx) }) })
+    const isDep = (x) => x.asset === -1 && ((x.d > 0n && (x.from === ZERO || ext.has(x.tx))) || (x.d < 0n && (x.to === ZERO || out.has(x.tx))))
+    const px = (i, t) => { const s0 = series[i]; let v = null; for (const pt of s0) { if (pt.t > t) break; v = pt.price } return v == null ? 1 : v }
+    const bal = funds.map(() => 0n); let cash = 0n, dep = 0n, j = 0
+    const out0 = []
+    for (let k = 0; k <= n; k++) {
+      const t = t0 + (t1 - t0) * k / n
+      while (j < h.xf.length && (h.ts[h.xf[j].block] || 0) <= t) { const x = h.xf[j]; if (x.asset === -1) { cash += x.d; if (isDep(x)) dep += x.d } else bal[x.asset] += x.d; j++ }
+      const toks = bal.reduce((a, b0, i) => a + num(b0) * (k === n && funds[i].price > 0n ? num(funds[i].price) : px(i, t)), 0)
+      out0.push({ t, v: num(cash) + toks, dep: num(dep), cash: num(cash), toks })
+    }
+    return out0
+  }
+  const PF_RANGES = { '7D': 7 * 86400, '30D': 30 * 86400, '90D': 90 * 86400, 'All': Infinity }
+  function pfChart() {
+    const h = state.pfh
+    if (!h) return '<div class="pfnone">' + (state.pfhBusy ? 'Reading the wallet\'s history from the chain…' : state.pfhErr ? 'History could not be read: ' + esc(state.pfhErr) : 'Loading…') + '</div>'
+    const first = h.xf.length ? h.ts[h.xf[0].block] : null
+    if (!first) return '<div class="pfnone">No transfers of mUSDC or fund tokens in this wallet yet.</div>'
+    const rg = PF_RANGES[state.pfr] ? state.pfr : '90D', mode = state.pfm === 'profit' ? 'profit' : 'value', t1 = state.chainTime || now()
+    const t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
+    const pts = pfSeries(t0, t1, 120); if (!pts) return ''
+    const ys = pts.map((p) => (mode === 'profit' ? p.v - p.dep : p.v))
+    const W = 900, H = 300, L = 8, R = 64, T = 14, B = 28, iw = W - L - R, ih = H - T - B
+    let mn = Math.min(...ys), mx = Math.max(...ys); if (mx - mn < 1) { mx += 1; mn -= 1 } const pd = (mx - mn) * 0.08; mn -= pd; mx += pd
+    const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn)
+    const line = ys.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
+    const up = ys[ys.length - 1] >= ys[0], col = up ? 'var(--up)' : 'var(--dn)'
+    let g = ''
+    for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 6) + '" y="' + (yy + 4).toFixed(1) + '">' + fM(v) + '</text>' }
+    const fmtD = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), fmtT = (t) => new Date(t * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    for (let k = 0; k <= 4; k++) { const i = Math.round((pts.length - 1) * k / 4); g += '<text class="lb" x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 4 ? 'end' : 'middle') + '">' + fmtD(pts[i].t) + '</text>' }
+    const hits = pts.map((p, i) => { const w = iw / (pts.length - 1)
+      const tip = esc(JSON.stringify({ t: fmtT(p.t), r: [[col, mode === 'profit' ? 'Profit' : 'Account value', '$' + cmp(ys[i])], ['#9DBEFF', 'Tokens at market', '$' + cmp(p.toks)], ['#777D72', 'Cash', '$' + cmp(p.cash)], ['#C9A0FF', 'Net deposits', '$' + cmp(p.dep)]] }))
+      return '<rect class="pfhit" x="' + (x(i) - w / 2).toFixed(1) + '" y="' + T + '" width="' + w.toFixed(1) + '" height="' + ih + '" data-ctip="' + tip + '"/>' }).join('')
+    const ch = ys[ys.length - 1] - ys[0]
+    return '<div class="pfbar"><div class="seg sm">' + [['value', 'Account value'], ['profit', 'Profit']].map(([k, l]) => '<button data-pfm="' + k + '" aria-pressed="' + (mode === k) + '">' + l + '</button>').join('') + '</div>' +
+      '<span class="pfread">$' + cmp(ys[ys.length - 1]) + '<small class="' + (ch >= 0 ? 'up' : 'dn') + '">' + (ch >= 0 ? '+' : '−') + '$' + cmp(Math.abs(ch)) + ' in ' + (rg === 'All' ? 'total' : rg) + '</small></span>' +
+      '<div class="seg sm">' + Object.keys(PF_RANGES).map((k) => '<button data-pfr="' + k + '" aria-pressed="' + (rg === k) + '">' + k + '</button>').join('') + '</div></div>' +
+      '<svg class="pfsvg" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (mode === 'profit' ? 'Profit' : 'Account value') + ' over time">' + g +
+      '<defs><linearGradient id="pfgr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="' + col + '" stop-opacity=".28"/><stop offset="1" stop-color="' + col + '" stop-opacity="0"/></linearGradient></defs>' +
+      '<path d="' + line + ' L' + x(pts.length - 1).toFixed(1) + ' ' + (T + ih) + ' L' + L + ' ' + (T + ih) + ' Z" fill="url(#pfgr)"/><path d="' + line + '" fill="none" stroke="' + col + '" stroke-width="2"/>' + hits + '</svg>'
+  }
+  const PF_COL = ['#C5F442', '#9DBEFF', '#FF7A45', '#86DC8E', '#F2C94C', '#C9A0FF']
+  function pfDonut(parts) {
+    const tot = parts.reduce((a, p) => a + p[1], 0) || 1, R0 = 70, r0 = 52, c = 85; let a0 = -Math.PI / 2, s0 = ''
+    for (const [, v, col] of parts) { if (v <= 0) continue; const a1 = a0 + 2 * Math.PI * v / tot - (parts.filter((p) => p[1] > 0).length > 1 ? 0.02 : 0.0001)
+      const P = (r, a) => (c + r * Math.cos(a)).toFixed(2) + ' ' + (c + r * Math.sin(a)).toFixed(2), lg = a1 - a0 > Math.PI ? 1 : 0
+      s0 += '<path d="M' + P(R0, a0) + ' A' + R0 + ' ' + R0 + ' 0 ' + lg + ' 1 ' + P(R0, a1) + ' L' + P(r0, a1) + ' A' + r0 + ' ' + r0 + ' 0 ' + lg + ' 0 ' + P(r0, a0) + ' Z" fill="' + col + '"/>'; a0 = a1 + (parts.filter((p) => p[1] > 0).length > 1 ? 0.02 : 0) }
+    return '<svg class="pfdonut" viewBox="0 0 170 170">' + s0 + '</svg>'
+  }
   function renderPortfolio() {
     const m = state.me
-    let h = '<section class="pfhead"><div><h1>Portfolio</h1><p class="lead">' + (state.account ? (tkOn() ? 'Trading account ' : 'Wallet ') + link(state.account) + ' · values at the market price' : 'No wallet connected') + '</p></div></section>'
+    let h = '<section class="pfhead"><div><h1>Portfolio</h1><p class="lead">' + (state.account ? (tkOn() ? 'Trading account ' : 'Wallet ') + link(state.account) + ' · values at the last traded price · ' + esc(clock(state.chainTime || now(), true)) : 'No wallet connected') + '</p></div>' +
+      (m ? '<div class="pfact"><button class="btn soft sm" data-tab="trade">Trade</button></div>' : '') + '</section>'
     if (!m) {
       h += '<div class="tp pfnone">' + (window.ethereum ? 'Connect a wallet on ' + esc(CFG.network) + ' to see its holdings.' : 'This browser has no wallet. Reading works without one; holdings need MetaMask.') + '</div>'
-    } else {
-      let vm = 0, vn = 0, held = 0
-      const rows = state.funds.map((f, i) => { const b = m.by[i]; const all = num(b.token + b.escrowed); if (!all) return ''
-        held++; const p = num(f.price) || 1, nv = num(f.nav); vm += all * p; vn += all * nv
-        return '<tr class="click" data-fund="' + i + '"><td class="l"><b>' + esc(f.symbol) + '</b> <small>' + esc(f.name) + '</small></td><td>' + amt(b.token) + '</td><td>' + (b.escrowed > 0n ? amt(b.escrowed) : '–') + '</td><td>' +
-          (f.price > 0n ? num(f.price).toFixed(4) : '1.0000 <small>issue</small>') + '</td><td>$' + cmp(all * p) + '</td><td>' + nv.toFixed(4) + '</td><td>$' + cmp(all * nv) + '</td><td>' + (b.isGP ? '<span class="pill warn">GP</span>' : '') + '</td></tr>' }).join('')
-      const cash = num(m.usdc), total = cash + vm
-      const stat = (k, v, sub) => '<div class="pfs"><span>' + k + '</span><b class="num">' + v + '</b>' + (sub ? '<small class="num">' + sub + '</small>' : '') + '</div>'
-      h += '<section class="pfgrid"><div class="pfcol tp">' + stat('Account value', '$' + cmp(total), 'cash plus tokens at the market price') +
-        stat('Tokens at market', '$' + cmp(vm), held + (held === 1 ? ' fund' : ' funds')) + stat('Tokens at NAV', '$' + cmp(vn), vm ? pcs(vm / vn - 1) + ' market vs NAV' : '–') +
-        stat('Cash (mUSDC)', '$' + cmp(cash), 'test money') + stat('Locked in votes', cmp(m.by.reduce((a, b) => a + num(b.escrowed), 0)), 'tokens') + '</div>' +
-        '<div class="tp pftabs"><div class="ttabs"><button aria-pressed="true">Holdings</button></div><div class="pftb">' +
-        (held ? '<table class="tt"><thead><tr><th class="l">Fund</th><th>Balance</th><th>Locked</th><th>Price</th><th>Value at market</th><th>NAV</th><th>Value at NAV</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
-          : '<p class="note pfpad">No fund tokens in this wallet yet. Get test mUSDC below, then buy in a primary sale or in a pool.</p>') + '</div></div></section>'
+      PUT('pf').h = h; return
     }
+    if (state.account && !state.pfhBusy && (!state.pfh || state.pfh.acct !== state.account || Date.now() - (state.pfh.at || 0) > 60000)) setTimeout(() => loadPfHist(), 0)
+    let vm = 0, vn = 0, held = 0
+    const fundV = []
+    const rows = state.funds.map((f, i) => { const b = m.by[i]; const all = num(b.token + b.escrowed); if (!all) return ''
+      held++; const p = num(f.price) || 1, nv = num(f.nav); vm += all * p; vn += all * nv; fundV.push({ i, f, all, mv: all * p, nav: all * nv })
+      return '<tr class="click" data-fund="' + i + '"><td class="l"><b>' + esc(f.symbol) + '</b> <small>' + esc(f.name) + '</small></td><td>' + amt(b.token) + '</td><td>' + (b.escrowed > 0n ? amt(b.escrowed) : '–') + '</td><td>' +
+        (f.price > 0n ? num(f.price).toFixed(4) : '1.0000 <small>issue</small>') + '</td><td>$' + cmp(all * p) + '</td><td>' + nv.toFixed(4) + '</td><td>$' + cmp(all * nv) + '</td><td>' + (b.isGP ? '<span class="pill warn">GP</span>' : '') + '</td></tr>' }).join('')
+    const cash = num(m.usdc), total = cash + vm
+    // today and profit from the history, once loaded
+    let today = '', prof = '', profSub = ''
+    if (state.pfh) { const t1 = state.chainTime || now(), s2 = pfSeries(t1 - 86400, t1, 1); if (s2) { const d0 = s2[1].v - s2[0].v; today = (d0 >= 0 ? '+' : '−') + '$' + cmp(Math.abs(d0)) + ' today (' + (s2[0].v ? pcs(d0 / s2[0].v) : '–') + ')'; const pr = s2[1].v - s2[1].dep; prof = (pr >= 0 ? '+' : '−') + '$' + cmp(Math.abs(pr)); profSub = (s2[1].dep > 0 ? pcs(pr / s2[1].dep) + ' on $' + cmp(s2[1].dep) + ' deposited' : 'no deposits found') } }
+    const stat = (k, v, sub, cls) => '<div class="pfs"><span>' + k + '</span><b class="num' + (cls ? ' ' + cls : '') + '">' + v + '</b>' + (sub ? '<small class="num">' + sub + '</small>' : '') + '</div>'
+    const divs = state.funds.reduce((a, f, i) => a + ((state.scan[i] || {}).events || []).filter((e) => e.name === 'DividendClaimed' && String(e.args[0]).toLowerCase() === state.account.toLowerCase()).reduce((b, e) => b + num(e.args[1]), 0), 0)
+    h += '<section class="pfgrid"><div class="pfcol tp">' + stat('Account value', '$' + cmp(total), today || 'cash plus tokens at the market price') +
+      stat('Total profit', prof || '…', profSub || 'from the history') + stat('Tokens at market', '$' + cmp(vm), vn ? pcs(vm / vn - 1) + ' market vs NAV · ' + held + (held === 1 ? ' fund' : ' funds') : '–') +
+      stat('Payouts received', '$' + cmp(divs), 'dividends collected') + stat('Cash (mUSDC)', '$' + cmp(cash), 'available to trade') + '</div>' +
+      '<div class="tp pfchart">' + pfChart() + '</div></section>'
+    // allocation and look-through
+    const alloc = fundV.map((x, k) => [x.f.symbol + ' ' + x.f.name, x.mv, PF_COL[x.i % PF_COL.length]]).concat([['mUSDC Cash', cash, '#5B6254']])
+    const at = alloc.reduce((a, p) => a + p[1], 0) || 1
+    const allocH = '<div class="tp pfcard"><div class="pfch"><h2>Allocation</h2><small>by fund, at market</small></div><div class="pfalloc">' + pfDonut(alloc) + '<div class="pfleg">' +
+      alloc.map(([l, v, c]) => { const [a0, ...r] = l.split(' '); return '<div><i style="background:' + c + '"></i><span><b>' + esc(a0) + '</b>' + esc(r.join(' ')) + '</span><em>' + (v / at * 100).toFixed(1) + ' %</em><em>$' + cmp(v) + '</em></div>' }).join('') + '</div></div></div>'
+    let comp = 0, vcash = 0, pool = 0, cos = {}, shareNav = 0, missing = 0
+    for (const x of fundV) {
+      const d = x.i === state.selected ? state.detail : state.fcache && state.fcache[x.i] ? state.fcache[x.i].detail : null
+      if (!d || !(d.outstandingSupply > 0n)) { missing++; continue }
+      const sh = x.all / num(d.outstandingSupply)
+      comp += num(d.investedValue) * sh; vcash += num(d.vaultCash) * sh; pool += num(d.polCash) * sh; shareNav += num(d.netAssets) * sh
+      const list = (state.reports || {})[x.f.fund] || [], last = list[list.length - 1], fl = last ? repFile(last) : null
+      if (fl && fl.data && Array.isArray(fl.data.companies)) { const pv = fl.data.portfolioValue || 1, scale = num(d.investedValue) / pv
+        fl.data.companies.forEach((c) => { const k = c.name; cos[k] = cos[k] || { name: k, sym: x.f.symbol, i: x.i, v: 0 }; cos[k].v += (c.fairValue || 0) * scale * sh }) }
+    }
+    const lt = [['Portfolio companies at fair value', comp, '#C5F442'], ['Fund liquidity in the pool', pool, '#9DBEFF'], ['Cash waiting to be invested', vcash, '#F2C94C']], ltt = lt.reduce((a, p) => a + p[1], 0) || 1
+    const top = Object.values(cos).sort((a, b) => b.v - a.v)
+    const backH = '<div class="tp pfcard"><div class="pfch"><h2>What backs your tokens</h2><small>look-through at NAV, pro rata</small></div>' +
+      (fundV.length ? '<div class="pfstack">' + lt.map(([, v, c]) => (v > 0 ? '<i style="width:' + (v / ltt * 100).toFixed(2) + '%;background:' + c + '"></i>' : '')).join('') + '</div><div class="pflt">' +
+        lt.map(([l, v, c]) => '<div><i style="background:' + c + '"></i><span>' + esc(l) + '</span><em>$' + cmp(v) + '</em><em>' + (v / ltt * 100).toFixed(1) + ' %</em></div>').join('') +
+        '<div class="tot"><span>Your share of NAV</span><em>$' + cmp(shareNav) + '</em><em class="' + (vm >= shareNav ? 'up' : 'dn') + '">' + (shareNav ? pcs(vm / shareNav - 1) + ' market vs NAV' : '') + '</em></div></div>' +
+        (top.length ? '<div class="pfch sm"><h3>Largest look-through exposures</h3><small>' + top.length + ' compan' + (top.length === 1 ? 'y' : 'ies') + ' · from the latest reports</small></div><div class="pfcos">' +
+          top.slice(0, 8).map((c) => '<button data-pfco="' + c.i + '|' + esc(c.name) + '"><span class="fsym">' + esc(c.sym.replace(/^p/, '').slice(0, 1)) + '</span><span class="grow">' + esc(c.name) + '</span><em>$' + cmp(c.v) + '</em><em class="mut">' + (shareNav ? (c.v / shareNav * 100).toFixed(1) : '–') + ' %</em></button>').join('') + '</div>' : '') +
+        (missing ? '<p class="note">' + missing + ' fund(s) still loading.</p>' : '')
+        : '<p class="note">No fund tokens in this wallet yet.</p>') + '</div>'
+    h += '<section class="pfgrid2">' + allocH + backH + '</section>'
+    h += '<section class="tp pftabs"><div class="ttabs"><button aria-pressed="true">Holdings</button></div><div class="pftb">' +
+      (held ? '<table class="tt"><thead><tr><th class="l">Fund</th><th>Balance</th><th>Locked</th><th>Price</th><th>Value at market</th><th>NAV</th><th>Value at NAV</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
+        : '<p class="note pfpad">No fund tokens in this wallet yet. Get test mUSDC below, then buy in a primary sale or in a pool.</p>') + '</div></section>' +
+      '<p class="note">History: every transfer of mUSDC and fund tokens to and from this wallet, valued at each fund\'s last traded price at that time. Net deposits are test mUSDC minted to the wallet and capital deployed to it, less proceeds it returned; profit is account value less net deposits.</p>'
     PUT('pf').h = h
   }
 
@@ -4189,6 +4311,12 @@
     updateActions()
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('#rbuild [data-rb]'); if (b) { e.preventDefault(); rbClick(b) } })
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-pfr],[data-pfm],[data-pfco]'); if (!t) return
+    if (t.dataset.pfr) state.pfr = t.dataset.pfr; else if (t.dataset.pfm) state.pfm = t.dataset.pfm
+    else { const [i, nm] = t.dataset.pfco.split('|'); state.rco = nm; state.rcot = 'onepager'; state.rsub = 'portfolio'; state.rcoFund = state.funds[+i] ? state.funds[+i].fund : null; if (+i !== state.selected) selectFund(+i); setTab('reports'); renderReports(); return }
+    renderPortfolio()
+  })
   document.addEventListener('change', (e) => { if (e.target && e.target.id === 'rbfile' && e.target.files && e.target.files.length) { const fs = [...e.target.files]; e.target.value = ''; rbImport(fs).catch((x) => log('Import failed: ' + (x.message || x), true)) } })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-deck]'); if (!b) return
     const k = b.dataset.deck; if (k === 'print') { printDeck(); return } state.deck = k === 'open'; if (state.deck) state.deckIx = undefined; renderReports(); window.scrollTo(0, 0) })
