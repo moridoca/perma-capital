@@ -840,3 +840,8 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 .pflt .tot em.up { color: var(--up); } .pflt .tot em.dn { color: var(--dn); }
 .pfbar .seg.sm button { font-size: 11.5px; padding: 4px 9px; }
 .pfbar .seg.sm button { white-space: nowrap; }
+
+.pfbridge { display: grid; gap: 6px; }
+.pfbr { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) 96px; gap: 12px; align-items: center; font-size: 12.5px; } .pfbr span:first-child { color: var(--muted); } .pfbr em { font-style: normal; text-align: right; font-family: var(--mono); font-size: 12px; } .pfbr em.up { color: var(--up); } .pfbr em.dn { color: var(--dn); }
+.pfbt { position: relative; height: 14px; background: var(--panel2); border-radius: 4px; } .pfbt i { position: absolute; top: 0; bottom: 0; border-radius: 3px; } .pfbt i.b { background: #888780; } .pfbt i.u { background: #1D9E75; } .pfbt i.d { background: #D85A30; }
+.tt td.up { color: var(--up); } .tt td.dn { color: var(--dn); }
