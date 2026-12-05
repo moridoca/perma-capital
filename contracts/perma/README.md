@@ -19,7 +19,7 @@ Prototype for the Remix VM and testnets. mUSDC is play money.
 | GPVesting.sol | Holds the manager's fee tokens until they vest. |
 | ReportRegistry.sol | Off-chain financials anchored on-chain: the GP records per sub-fund where a report file is (repo, IPFS, URL), the keccak256 hash of its bytes and the portfolio value it states, next to the on-chain investedValue of that moment. Readers detect any later change to the file. Format: docs/reports/README.md. |
 | Vault.sol | Leader-run vaults, as on Hyperliquid: anyone opens one, trades it in the pools, others deposit. Separate from the funds' own liquidity. With VaultFactory. |
-| TradingAccount.sol | Trading account with session keys (fast trading without wallet prompts) and batch(): several trades in one transaction. With TradingAccountFactory. |
+| TradingAccount.sol | Trading account with session keys (fast trading without wallet prompts) and batch(): several trades in one transaction. Gas-less like Hyperliquid's agent wallets: the owner enables and revokes a key with an EIP-712 signature, the key signs orders as EIP-712 messages, a relay submits them (see "Gas-less fast trading" below). With TradingAccountFactory. |
 | Deployers.sol | Helpers that keep every contract under the 24 KB size limit (EIP-170); PoolDeployer creates the FundPool. |
 | MockUSDC.sol | Test stablecoin with a public faucet. |
 | ERC20.sol | Minimal ERC-20 base, 6 decimals. No external imports. |
@@ -162,10 +162,25 @@ Investors approve mUSDC to the SubFund before buy, and mUSDC or the token to
 the FundPool before trading or providing liquidity. Give swaps a gas limit of
 about 1.5 million: nodes estimate the nested PoolManager calls too low.
 
+## Gas-less fast trading (like Hyperliquid's agent wallets)
+
+| Step | Hyperliquid | PERMA |
+|---|---|---|
+| Enable | `approveAgent`, a signed action, no gas | the owner signs `EnableTrading(owner, key, expiry, volumeCap, maxPremiumBps, maxDiscountBps, label, nonce, deadline)`; anyone submits it to `TradingAccountFactory.enableTradingBySig`, which creates the account if needed and starts the session |
+| Trade | the agent key signs actions, sent to Hyperliquid's API | the key signs `Order(kind, fundIndex, amount, minOut, limitPrice, nonce, deadline)`; anyone submits it to `TradingAccount.executeSigned`, checked exactly like a call from the key (active session, volume cap, price limits around NAV) |
+| Nonces | the 100 highest per signer, within a time window | unordered: each nonce once per signer (`usedNonce`), the dashboard uses time in ms plus a random tail; each order is void after its `deadline` (at most one day ahead) |
+| Cancel | cancel action | a signed `CANCEL` order (kind 5) voids a nonce; `cancelNonces` from the key or owner |
+| Revoke | the owner replaces or lets the agent expire | the owner signs `RevokeKey(owner, key, nonce, deadline)` (factory `revokeKeyBySig`) or calls `endSession` |
+| Withdraw | an agent cannot withdraw | a key can only send funds to the owner (`WITHDRAW`, kind 3) |
+| Key storage | browser (sessionStorage or local) | the dashboard keeps the key in sessionStorage ("this tab only") or encrypted in localStorage (AES-GCM, key derived from a free wallet signature) |
+| Gas | none, Hyperliquid's own chain | paid by the relay (relay/), which cannot change, forge or redirect an order; without a relay the key sends its own transactions with a little ETH |
+
+EIP-712 domains: `PERMA Trading` version `1` (factory: EnableTrading, RevokeKey) and `PERMA TradingAccount` version `1` (each account: Order). Kinds: 0 buy in the pool, 1 sell in the pool, 2 buy in the primary sale, 3 withdraw to the owner (fundIndex `type(uint256).max` = mUSDC), 4 end the key's own session, 5 cancel a nonce. Order matching stays in the Uniswap v4 pool: there is no off-chain order book and no operator.
+
 ## Sizes (solc 0.8.26, cancun, optimizer 200 runs)
 
 FundPool 18,959 · SubFund 17,653 · PoolDeployer 20,152 · SubFundDeployer 20,168 ·
-VaultFactory 22,659 · Vault 19,642 · TradingAccountFactory 9,704 · TradingAccount 7,207 ·
+VaultFactory 22,659 · Vault 19,642 · TradingAccountFactory 18,396 · TradingAccount 11,564 ·
 ComponentDeployer 4,191 · UmbrellaFactory 3,142 bytes; all below 24,576.
 
 ## Known limits

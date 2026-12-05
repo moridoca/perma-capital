@@ -1,0 +1,8 @@
+{
+ "name": "perma-relay",
+ "private": true,
+ "description": "Relays gas-less EnableTrading, RevokeKey and Order signatures to the PERMA trading contracts and pays their gas.",
+ "main": "relay.js",
+ "scripts": { "start": "node server.js" },
+ "dependencies": { "ethers": "6.13.4" }
+}

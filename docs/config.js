@@ -19,6 +19,8 @@ window.PERMA_NETWORKS = {
     receiptMs: 200,
     fees: { priorityGwei: '0', maxGwei: '3' },
     tradingAccounts: '0xa513E6E4b8f2a923D98304ec87F64353C4D5C853',
+    // relay/server.js, started by test/serve.js: gas-less enable, signed orders, a test-mUSDC faucet
+    relay: 'http://127.0.0.1:8546',
     vaults: '0x0B306BF915C4d645ff596e518fAf3F9669b97016',
     // Uniswap's v4 periphery, deployed by test/serve.js next to the PoolManager (on public chains: Uniswap's own).
     uniswap: { positionManager: '0x8A791620dd6260079BF849Dc5567aDC3F2FdC318', universalRouter: '0xA51c1fc2f0D1a1b8494Ed1FE312d7C3a78Ed91C0', permit2: '0x2279B7A0a67DB372996a5FaB50D91eAA73d2eBe6', stateView: '0xB7f8BC63BbcaD18155201308C8f3540b07f84F5e', quoter: '0x610178dA211FEF7D417bC0e6FeD39F05609AD788', app: null },
@@ -84,6 +86,9 @@ window.PERMA_NETWORKS = {
     // The cap only has to stay above it; a lower cap means less gas has to sit in the trading key.
     fees: { priorityGwei: '0', maxGwei: '0.2' },
     tradingAccounts: '0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA',
+    // Relay for gas-less fast trading (relay/server.js): empty = none yet, the trading key then sends its own
+    // transactions and needs a little ETH. Needs a TradingAccountFactory with signatures (deploy_trading_accounts.ts).
+    relay: '',
     // VaultFactory; deposits lock for 120 seconds here.
     // Vaults on Uniswap's periphery (positions as NFTs in the PositionManager, trades through the Universal Router),
     // configurable (VaultConfig + hooks), EIP-1167 clones, free ranges (NAV as reference), any fee tier / pool policy;
