@@ -17,7 +17,7 @@ It cannot change, forge or redirect anything: the contracts check every signatur
 themselves, and a key can only ever send funds to the account's owner. The relay only decides whether to spend its gas:
 
 - it relays only to trading accounts made by its own factory (otherwise anyone could burn its gas on any contract)
-- it checks the signature and simulates the call (`eth_call`) first: a refused message costs it nothing (HTTP 422 with the contract's reason)
+- it checks the signature and simulates the call (`eth_call`, alongside the gas estimate) first: a refused message costs it nothing (HTTP 422 with the contract's reason)
 - at most 30 requests a minute per owner or account; one sender queue with locally counted nonces
 
 If the relay is down, nothing is lost: the dashboard says so and the investor trades with MetaMask, revokes with a
