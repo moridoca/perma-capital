@@ -1,40 +1,40 @@
 {
   "network": "arbitrum-sepolia",
   "chainId": 421614,
-  "deployBlock": 334582326,
+  "deployBlock": 335571325,
   "poolManager": "0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317",
   "gp": "0x4541C852aDdC826ea6D4A1fF6d55e855490FaCc7",
   "yearSeconds": 3600,
   "votingSeconds": 180,
   "usdc": "0xfE73526704Be07812131eeC152548b0F47e46841",
-  "components": "0x779c9F84E5D45ac186fc6528a902BB404b4Baa72",
-  "fundDeployer": "0x1B32AD6b04ec368Efe22B18994c83bF7e8C35332",
-  "umbrella": "0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912",
+  "components": "0x73C8cF3CBE27F869A2015791017A94FE43fd2571",
+  "fundDeployer": "0x3D4837f49a0bff29Afeb20f3fb665EEa3BE8F26A",
+  "umbrella": "0x9Bd6afF5B8C87EFE17A732A373cDE0535d4ab2C8",
   "reports": "0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1",
-  "tradingAccounts": "0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA",
-  "vaults": "0x5998Ffb5A45e167DadcA052f2523362677a57ec5",
+  "tradingAccounts": "0xE788831Bd1062Ef8318D06Eb0189Bb51d71A3824",
+  "vaults": "0x12fA79d4eabB60D1AD16eef98C4ed1C19bdFa873",
   "vaultLockSeconds": 120,
   "subFunds": [
     {
       "name": "Perma Buyout",
-      "fund": "0xFa1d15056fe8F16923041cB17fF2EeBfF6BD7CaE",
-      "token": "0x0b170AB02D0741562a8A361d1d290114AB65798d",
-      "pool": "0x944528daF8760C51b424626f39246B1D5dE600c2",
-      "vesting": "0x95225d570D5bECA45C794aa6257E3ef29e01F585"
+      "fund": "0x99C09b3479899b19bdB18f1B5cE5E2b25Bd33430",
+      "token": "0x2F5DAA8910167f83fB1A7dC86a2Fda59C71620b9",
+      "pool": "0xDB6D4ADe25aa99ae39C4B0425330d50465c8B712",
+      "vesting": "0xA05251Ec9e38ba6Ef7Df429bD9b2A1B1584822a0"
     },
     {
       "name": "Perma Growth",
-      "fund": "0x23E6d72c63CB2D322D4f64245A32755156Cd66eE",
-      "token": "0x2Fde980fA0d17EF231Ef43fddB523C024b74E20C",
-      "pool": "0xbB7D5aD895Eb4aA032F96Bef63839aFFf30985e2",
-      "vesting": "0xDEB6373Cd901be257f639657C0a1D01160c6A598"
+      "fund": "0x0530ab9176b5F719C932263FC31bb3275dF6f4B1",
+      "token": "0x33a77C2DB4c50081d8f29A0c5288faCB686B3a48",
+      "pool": "0xC464F574A5d31C91fD8a7636994c78A65C7A30fE",
+      "vesting": "0x640cA06bceDB0f65ADc32Ba04cCf0015aae069AE"
     },
     {
       "name": "Perma Agriculture",
-      "fund": "0x717Afa1b0dF4cadA4E6d312113486Ee365a88b09",
-      "token": "0x001b545688eE077be5351926a507E55294502371",
-      "pool": "0x3e4b947d113AaF8536386771F120A324D1D1A101",
-      "vesting": "0xB489001433BF5F630400fD7345Ff08de01beD2Cc"
+      "fund": "0xBC8076ce4cafdAc906d4644C1D4b223d8355acBd",
+      "token": "0xcB2411deD91aD81a5848724F01b1937eaad560e4",
+      "pool": "0x4FF6a75c342B233742e57b0e97DB2C483698ef79",
+      "vesting": "0x0A579721b586A04089b3d91Ff0e05c7A8549Ea64"
     }
   ],
   "vaultsFixedTerms": "0x97aA64650467703aF2b906F2267a298c15Ecc499",
@@ -55,5 +55,8 @@
     "library": "0x8ad2e2ee14158e85a2c66d1aaf8d2ff827c879b4c896d0a62165be0a13ff5df6",
     "implementation": "0x29ef90f1d5bf8fbfb0c00ca2ddae337a622afd336e208dcfa7e3fbb79782e81b",
     "factory": "0x85dabbc828ef5f0adcd6a3b4ff43dd8263af69c25af9ce50900dbc7d6cd4ba3d"
-  }
+  },
+  "tkBlock": 335571443,
+  "vaultsBlock": 335571468,
+  "note": "6 Dec 2026, docs/deploy-funds.html: current SubFund (management fee without end date, straight to the GP wallet). mUSDC, ReportRegistry and the Vault implementation are those of 3 Dec 2026 (record: arbitrum-sepolia-deployment-2026-12-03-feecap.json)."
 }
