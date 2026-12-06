@@ -322,6 +322,116 @@
     throw lastErr
   }
 
+
+  // ---------- net assets over time ----------
+  // Read from the chain at past blocks (needs an endpoint that keeps old state: the code asks each RPC in turn and
+  // keeps the first that answers for the oldest block). One JSON-RPC batch per endpoint: netAssets, vaultCash,
+  // investedValue, outstandingSupply and the block's time, at ~60 blocks between launch and now.
+  const NAH = {}
+  const rpcBatch = async (url, calls) => {
+    const body = calls.map((c, i) => ({ jsonrpc: '2.0', id: i, method: c[0], params: c[1] }))
+    const r = await withTimeout(fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), 15000)
+    const j = await r.json()
+    if (!Array.isArray(j)) throw new Error((j && j.error && j.error.message) || 'no batch support')
+    const out = []; j.forEach((x) => { out[x.id] = x }); return out
+  }
+  async function naHistory(fund, from, to, n) {
+    const key = fund + '|' + from + '|' + to + '|' + n
+    if (NAH[key] && Date.now() - NAH[key].at < 60000) return NAH[key].v
+    const F = new E.Interface(['function netAssets() view returns (uint256)', 'function vaultCash() view returns (uint256)', 'function investedValue() view returns (uint256)', 'function outstandingSupply() view returns (uint256)'])
+    const fns = ['netAssets', 'vaultCash', 'investedValue', 'outstandingSupply'], data = fns.map((x) => F.encodeFunctionData(x, []))
+    const blocks = [...new Set(Array.from({ length: n }, (_, i) => Math.round(from + (to - from) * i / (n - 1))))]
+    const calls = blocks.flatMap((b) => { const tag = '0x' + b.toString(16); return data.map((d) => ['eth_call', [{ to: fund, data: d }, tag]]).concat([['eth_getBlockByNumber', [tag, false]]]) })
+    let lastErr = null
+    for (const url of CFG.rpcUrls) {
+      try {
+        const res = []
+        for (let i = 0; i < calls.length; i += 100) res.push(...await rpcBatch(url, calls.slice(i, i + 100)))
+        if (res[0] && res[0].error) throw new Error(res[0].error.message || 'no old state')
+        const per = fns.length + 1, pts = []
+        blocks.forEach((b, k) => {
+          const r = res.slice(k * per, k * per + per); if (r.some((x) => !x || x.error || !x.result || x.result === '0x')) return
+          const v = r.slice(0, 4).map((x) => Number(BigInt(x.result)) / 1e6)
+          pts.push({ b, t: Number(BigInt(r[4].result.timestamp)), na: v[0], cash: v[1], inv: v[2], pol: Math.max(0, v[0] - v[1] - v[2]), sup: v[3] })
+        })
+        if (pts.length < 2) throw new Error('too few points')
+        NAH[key] = { at: Date.now(), v: { pts, url } }
+        return NAH[key].v
+      } catch (e) { lastErr = e }
+    }
+    throw lastErr || new Error('no endpoint')
+  }
+  const NA_EV = { CapitalDeployed: ['Capital deployed', 'd'], ProceedsReturned: ['Proceeds returned', 'p'], InvestmentsMarked: ['Revaluation', 'm'], DividendPaid: ['Dividend', 'v'], IssueHarvested: ['New tokens sold', 'i'] }
+  async function openNA(range) {
+    const f = cur(), d = state.detail; if (!f || !d) return
+    state.naRange = range || state.naRange || 'all'
+    let box = $('namodal')
+    if (!box) { box = document.createElement('div'); box.id = 'namodal'; box.className = 'namodal'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Net assets over time'); document.body.appendChild(box) }
+    const sc = state.scan[state.selected], evs = (sc && sc.events) || []
+    const launch = evs.length ? Math.max(0, evs[0].block - 1) : (CFG.deployBlock || 0), head = state.block
+    const now = state.chainTime, ts0 = (sc && sc.ts && evs.length && sc.ts[evs[0].block]) || null
+    const rate = ts0 && now > ts0 ? (head - launch) / (now - ts0) : null
+    const back = { all: null, '30d': 30 * 86400, '7d': 7 * 86400 }[state.naRange]
+    const from = back && rate ? Math.max(launch, Math.round(head - back * rate)) : launch
+    const head0 = '<div class="na-in"><div class="na-h"><div><span class="na-k">' + esc(f.symbol) + ' · net assets</span><h3>' + amt(d.netAssets) + ' <small>mUSDC</small></h3><p id="na-sub">reading the chain…</p></div>' +
+      '<div class="seg na-r">' + [['all', 'Since launch'], ['30d', '30 days'], ['7d', '7 days']].map(([k, l]) => '<button data-narange="' + k + '" aria-pressed="' + (state.naRange === k) + '">' + l + '</button>').join('') + '</div>' +
+      '<button class="na-x" data-naclose="1" aria-label="Close">✕</button></div>'
+    box.innerHTML = '<div class="na-bg" data-naclose="1"></div>' + head0 + '<div class="na-body"><div class="na-load">Reading net assets at past blocks…</div></div></div>'
+    document.body.classList.add('na-open')
+    let H
+    try { H = await naHistory(f.fund, from, head, 60) } catch (e) { H = null }
+    if (!$('namodal')) return
+    const body = box.querySelector('.na-body'), sub = $('na-sub')
+    if (!H) {
+      // fallback: NAV per token from the fund's own NAVUpdated events (they carry their time)
+      const nv = evs.filter((e) => e.name === 'NAVUpdated' && e.block >= from).map((e) => ({ t: Number(e.args[2]), nav: Number(e.args[0]) / 1e6 }))
+      sub.textContent = 'No endpoint here keeps old state, so net assets cannot be read back in time.' + (nv.length > 1 ? ' Shown instead: NAV per token from the fund\'s events.' : '')
+      body.innerHTML = nv.length > 1 ? naSvg(nv.map((p) => ({ t: p.t, na: p.nav, cash: 0, inv: 0, pol: 0, sup: 1 })), [], true) : '<p class="note">No history available.</p>'
+      return
+    }
+    const P = H.pts, a = P[0], z = P[P.length - 1], ch = a.na ? z.na / a.na - 1 : null
+    sub.innerHTML = (ch != null ? '<b class="' + (ch >= 0 ? 'up' : 'dn') + '">' + (ch >= 0 ? '+' : '−') + Math.abs(ch * 100).toFixed(1) + ' %</b> from ' + f0(a.na) + ' on ' : 'since launch on ') + esc(clock(a.t, true)) + ' · ' + P.length + ' points read from the chain'
+    const marks = evs.filter((e) => NA_EV[e.name] && e.block >= a.b && e.block <= z.b).map((e) => {
+      const t = (sc.ts && sc.ts[e.block]) || (a.t + (z.t - a.t) * (e.block - a.b) / ((z.b - a.b) || 1))
+      const amt0 = e.name === 'InvestmentsMarked' ? Number(e.args[1]) / 1e6 : e.name === 'CapitalDeployed' ? Number(e.args[1]) / 1e6 : e.name === 'ProceedsReturned' ? Number(e.args[1]) / 1e6 : e.name === 'DividendPaid' ? Number(e.args[0]) / 1e6 : e.name === 'IssueHarvested' ? Number(e.args[1]) / 1e6 : null
+      return { t, kind: NA_EV[e.name][1], label: NA_EV[e.name][0], amt: amt0 }
+    })
+    body.innerHTML = naSvg(P, marks, false) + (marks.length ? '<div class="na-ev"><h4>Events in this range</h4>' + marks.slice().reverse().slice(0, 8).map((m) => '<div><i class="mk ' + m.kind + '"></i><span>' + esc(clock(Math.round(m.t), true)) + '</span><b>' + esc(m.label) + '</b><em>' + (m.amt != null ? (m.kind === 'm' ? 'to ' : '') + f0(m.amt) : '') + '</em></div>').join('') + '</div>' : '') +
+      '<p class="note">Net assets = vault cash + the fund\'s cash in its pool positions + investments at the GP\'s valuation, each read from the contract at that block. Read from ' + esc(H.url.replace(/^https?:\/\//, '').split('/')[0]) + '.</p>'
+    box._pts = P
+  }
+  // Stacked areas (investments, pool cash, vault cash), the net assets line, NAV per token on its own axis, event marks.
+  function naSvg(P, marks, navOnly) {
+    const W = 920, H = 320, L0 = 70, R0 = navOnly ? 20 : 70, T = 14, B = 34
+    const t0 = P[0].t, t1 = P[P.length - 1].t || t0 + 1, x = (t) => L0 + (W - L0 - R0) * (t - t0) / ((t1 - t0) || 1)
+    const mx = Math.max(...P.map((p) => p.na), 1) * 1.08, y = (v) => T + (H - T - B) * (1 - v / mx)
+    const area = (lo, hi, cls) => '<path class="' + cls + '" d="M' + P.map((p) => x(p.t).toFixed(1) + ',' + y(hi(p)).toFixed(1)).join(' L') + ' L' + P.slice().reverse().map((p) => x(p.t).toFixed(1) + ',' + y(lo(p)).toFixed(1)).join(' L') + 'Z"/>'
+    let s = '<div class="na-chart"><svg id="na-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">'
+    for (let k = 0; k <= 4; k++) { const v = mx * k / 4; s += '<line x1="' + L0 + '" x2="' + (W - R0) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '" class="g"/><text x="' + (L0 - 8) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end" class="ax">' + (navOnly ? '$' + v.toFixed(3) : fM(v)) + '</text>' }
+    const days = (t1 - t0) / 86400
+    for (let k = 0; k <= 4; k++) { const t = t0 + (t1 - t0) * k / 4; const dt = new Date(t * 1000); s += '<text x="' + x(t).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" class="ax">' + (days > 2 ? dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })) + '</text>' }
+    if (!navOnly) {
+      s += area((p) => 0, (p) => p.inv, 'a-inv') + area((p) => p.inv, (p) => p.inv + p.pol, 'a-pol') + area((p) => p.inv + p.pol, (p) => p.na, 'a-cash')
+      for (const m of marks) s += '<line x1="' + x(m.t).toFixed(1) + '" x2="' + x(m.t).toFixed(1) + '" y1="' + T + '" y2="' + (H - B) + '" class="mk ' + m.kind + '"/>'
+      const navs = P.map((p) => (p.sup > 0 ? p.na / p.sup : null)), nv = navs.filter(isNum), nmx = Math.max(...nv, 1) * 1.02, nmn = Math.min(...nv, 1) * 0.98, ny = (v) => T + (H - T - B) * (1 - (v - nmn) / ((nmx - nmn) || 1))
+      if (nv.length > 1) { s += '<polyline class="nav" points="' + P.map((p, i) => (isNum(navs[i]) ? x(p.t).toFixed(1) + ',' + ny(navs[i]).toFixed(1) : '')).filter(Boolean).join(' ') + '"/>'; s += [nmn, (nmn + nmx) / 2, nmx].map((v) => '<text x="' + (W - R0 + 8) + '" y="' + (ny(v) + 4).toFixed(1) + '" class="ax nv">$' + v.toFixed(3) + '</text>').join('') }
+    }
+    s += '<polyline class="na" points="' + P.map((p) => x(p.t).toFixed(1) + ',' + y(p.na).toFixed(1)).join(' ') + '"/><line id="na-cur" class="cur" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" visibility="hidden"/><rect class="hit" x="' + L0 + '" y="' + T + '" width="' + (W - L0 - R0) + '" height="' + (H - T - B) + '"/></svg><div class="na-tip" id="na-tip" hidden></div></div>'
+    s += '<div class="na-leg">' + (navOnly ? '<span><i class="na"></i>NAV per token</span>' : '<span><i class="na"></i>Net assets</span><span><i class="a-inv"></i>Investments (GP valuation)</span><span><i class="a-pol"></i>Cash in the pool</span><span><i class="a-cash"></i>Vault cash</span><span><i class="nav"></i>NAV per token (right)</span>' + (marks.length ? '<span><i class="mk"></i>Events</span>' : '')) + '</div>'
+    return s
+  }
+  function naHover(ev) {
+    const box = $('namodal'), svg = $('na-svg'); if (!box || !svg || !box._pts) return
+    const P = box._pts, r = svg.getBoundingClientRect(), W = 920, L0 = 70, R0 = 70
+    const xv = (ev.clientX - r.left) / r.width * W, t0 = P[0].t, t1 = P[P.length - 1].t, t = t0 + (t1 - t0) * (xv - L0) / (W - L0 - R0)
+    let k = 0; P.forEach((p, i) => { if (Math.abs(p.t - t) < Math.abs(P[k].t - t)) k = i }); const p = P[k]
+    const cx = L0 + (W - L0 - R0) * (p.t - t0) / ((t1 - t0) || 1), cur = $('na-cur'); cur.setAttribute('x1', cx); cur.setAttribute('x2', cx); cur.setAttribute('visibility', 'visible')
+    const tip = $('na-tip'); tip.hidden = false
+    tip.innerHTML = '<b>' + esc(clock(p.t, true)) + ' · block ' + p.b.toLocaleString('en-US') + '</b><div><span>Net assets</span><em>' + f0(p.na) + '</em></div><div><span>Investments</span><em>' + f0(p.inv) + '</em></div><div><span>Cash in the pool</span><em>' + f0(p.pol) + '</em></div><div><span>Vault cash</span><em>' + f0(p.cash) + '</em></div>' + (p.sup > 0 ? '<div><span>NAV per token</span><em>$' + (p.na / p.sup).toFixed(4) + '</em></div>' : '')
+    const left = (cx / W) * r.width; tip.style.left = Math.min(Math.max(8, left + 14), r.width - tip.offsetWidth - 8) + 'px'
+  }
+  function closeNA() { const b = $('namodal'); if (b) b.remove(); document.body.classList.remove('na-open') }
+
   // ---------- loading ----------
   async function loadUmbrella(p) {
     const u = new E.Contract(CFG.umbrella, ABI.umbrella, p)
@@ -1225,7 +1335,7 @@
     PUT('kpis').h =
       cell('NAV per token', usd(d.navPerToken), d.netAssets === 0n ? 'no assets yet: the $1.00 issue price' : 'net assets / outstanding supply') +
       cell('Market price', open ? usd(d.marketPrice) : '–', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'market opens when the sale closes') +
-      cell('Net assets', amt(d.netAssets), 'mUSDC') +
+      '<div class="clk" data-nachart="1" role="button" tabindex="0" title="Show how net assets developed"><div class="k">Net assets</div><div class="v">' + amt(d.netAssets) + '</div><div class="s">mUSDC · <span class="nalink">history ↗</span></div></div>' +
       cell('Vault cash', amt(d.vaultCash), 'mUSDC, read on-chain') +
       cell('Invested value', amt(d.investedValue), '<span class="pill warn">GP-reported</span> ' + share.toFixed(1) + '% of net assets') +
       cell('Outstanding supply', amt(d.outstandingSupply), s + ', excl. the fund\'s tokens in the pool') +
@@ -2063,7 +2173,7 @@
       '<h1>' + esc(f.name) + ': fund report</h1><p class="lead">As of block ' + state.block.toLocaleString('en-US') + ', ' + esc(clock(state.chainTime, true)) + '. Every figure is read from the contracts or added up from their events.</p></div>' +
       (sc && sc.failed ? '<p class="dq">The event history could not be fully loaded from the public endpoint. Totals built from events may be incomplete; balances and NAV are unaffected.</p>' : '') +
       '<div class="rtiles">' +
-      tile('Net assets', amt(d.netAssets), 'mUSDC') + tile('NAV per token', usd(d.navPerToken), 'net assets / outstanding supply') +
+      '<div class="clk" data-nachart="1" role="button" tabindex="0" title="Show how net assets developed"><span class="k">Net assets</span><span class="v">' + amt(d.netAssets) + '</span><span class="s">mUSDC · <span class="nalink">history ↗</span></span></div>' + tile('NAV per token', usd(d.navPerToken), 'net assets / outstanding supply') +
       tile('Market price', open ? usd(d.marketPrice) : '–', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'market not open') +
       tile('Invested value', amt(d.investedValue), '<span class="pill warn">GP-reported</span>') +
       tile('Vault cash', amt(d.vaultCash), 'mUSDC, on-chain') + tile('Value created', sg(gain), 'reported value + proceeds − cost') +
@@ -4812,6 +4922,17 @@
     renderPortfolio()
   })
   document.addEventListener('change', (e) => { if (e.target && e.target.id === 'rbfile' && e.target.files && e.target.files.length) { const fs = [...e.target.files]; e.target.value = ''; rbImport(fs).catch((x) => log('Import failed: ' + (x.message || x), true)) } })
+  // Net assets history: open from any [data-nachart], switch range, close on ✕ / backdrop / Esc, hover for values
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-nachart],[data-narange],[data-naclose]'); if (!t) return
+    if (t.dataset.naclose) { closeNA(); return }
+    openNA(t.dataset.narange || null).catch(() => {})
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('namodal')) { closeNA(); return }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.nachart) { e.preventDefault(); openNA().catch(() => {}) }
+  })
+  document.addEventListener('mousemove', (e) => { if (e.target.closest && e.target.closest('#na-svg')) naHover(e); else { const c = $('na-cur'), tp = $('na-tip'); if (c) c.setAttribute('visibility', 'hidden'); if (tp) tp.hidden = true } })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-deck]'); if (!b) return
     const k = b.dataset.deck; if (k === 'print') { printDeck(); return } state.deck = k === 'open'; if (state.deck) state.deckIx = undefined; renderReports(); window.scrollTo(0, 0) })
   document.addEventListener('click', (e) => {
