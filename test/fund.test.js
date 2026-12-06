@@ -215,6 +215,48 @@ const reverts = async (p, text) => {
     ok('audit #1 M-01: valuations move the portfolio value by at most 20% of net assets per voting period, summed over the period')
   }
   {
+    // ---------- add-ons: the GP proposes, holders vote ----------
+    const M = '0x000000000000000000000000000000000000bEEF', S = '0x000000000000000000000000000000000000cafE'
+    const vote = async () => {
+      const id = await fund.issueProposalId()
+      await send(fund.connect(alice).voteIssuance(U(400000))); await send(fund.connect(carol).voteIssuance(U(300000)))
+      return id
+    }
+    const back = async (id) => { await send(fund.connect(alice).withdrawIssuanceVotes(id)); await send(fund.connect(carol).withdrawIssuanceVotes(id)) }
+    await reverts(fund.connect(alice).proposeModule(M, 'Credit sleeve'), 'only GP')
+    await send(fund.proposeModule(M, 'Credit sleeve'))
+    assert.strictEqual(await fund.issueKind(), 2n)
+    await reverts(fund.executeIssuance(), 'threshold not reached')
+    let id = await vote(); await send(fund.executeIssuance()); await back(id)
+    assert(await fund.isModule(M) && (await fund.moduleCount()) === 1n && (await fund.moduleName(M)) === 'Credit sleeve')
+    await send(fund.deployCapital(M, U(10000), 'to the module'))
+    await send(fund.executeDeployment())
+    assert.strictEqual(await usdc.balanceOf(M), U(10000), 'an approved module is funded without the veto wait')
+    await send(fund.retireModule(M))
+    assert(!(await fund.isModule(M)))
+    ok('modules: the GP proposes, more than half of eligible supply approves; an approved module is funded at once (still at most 25%); the GP can retire it alone')
+    // cancel: the GP withdraws a running vote, voters get their tokens back
+    await send(fund.proposeAcquisition(S, U(20000), 'Target A'))
+    id = await vote()
+    await send(fund.cancelProposal())
+    await reverts(fund.executeIssuance(), 'no active vote')
+    await back(id)
+    await reverts(fund.proposeAcquisition(S, (await fund.freeCash()) + 1n, 'too big'), 'above free vault cash')
+    await send(fund.proposeAcquisition(S, U(20000), 'Target B'))
+    id = await vote(); await send(fund.executeIssuance()); await back(id)
+    assert.strictEqual(await fund.acqAmount(), U(20000))
+    await reverts(fund.proposeAcquisition(S, U(1), 'another'), 'acquisition open')
+    const inv0 = await fund.investedValue()
+    await reverts(fund.connect(alice).closeAcquisition(), 'only GP')
+    await send(fund.closeAcquisition())
+    assert.strictEqual(await usdc.balanceOf(S), U(20000))
+    assert.strictEqual(await fund.investedValue(), inv0 + U(20000), 'booked at cost')
+    const a = await fund.acquisitions(0)
+    assert(a.name === 'Target B' && a.seller.toLowerCase() === S.toLowerCase() && (await fund.acquisitionCount()) === 1n)
+    await reverts(fund.closeAcquisition(), 'no open acquisition')
+    ok('add-on acquisitions: GP proposes seller and price, holders approve by majority, the GP closes within a quarter year and the price is booked at cost; the GP can cancel a running vote')
+  }
+  {
     const t0 = await fund.feeTranchesMinted(), v0 = await token.balanceOf(gp.address)
     for (let i = 0; i < 11; i++) { await warp(YEAR); await send(fund.mintManagementFee()) }
     assert.strictEqual(await fund.feeTranchesMinted(), t0 + 11n)

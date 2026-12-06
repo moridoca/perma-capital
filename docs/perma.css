@@ -1154,7 +1154,7 @@ body.na-open { overflow: hidden; }
 .na-load b { font-family: var(--mono); color: var(--ink); } .na-bar { display: block; width: 220px; height: 4px; margin: 12px auto 0; background: var(--line); border-radius: 2px; overflow: hidden; } .na-bar i { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 
 /* Govern: the activity chooser */
-.gacts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+.gacts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
 .gagrp { display: flex; flex-direction: column; gap: 4px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; min-width: 0;
   background: linear-gradient(180deg, color-mix(in srgb, var(--panel2) 70%, transparent), var(--panel) 60%); }
 .gahd { display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items: center; padding: 2px 4px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
@@ -1188,4 +1188,6 @@ body.na-open { overflow: hidden; }
 .gfst.on { color: #12140F; background: var(--accent); border-color: var(--accent); }
 .gform > .card { margin: 0; border: 0; border-radius: 0; background: transparent; }
 .gform > .card > h3 { display: none; }
-@media (max-width: 1000px) { .gacts { grid-template-columns: 1fr; } }
+@media (max-width: 1280px) { .gacts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .gacts { grid-template-columns: 1fr; } }
+.gaddon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); margin-right: 12px; flex: none; }

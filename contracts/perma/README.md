@@ -43,6 +43,9 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 | Fee payout | each tranche is minted straight to the GP wallet, no lock-up; the GP may hold or sell it (in the pool or elsewhere) | mintManagementFee |
 | Surplus pot | the pool fees the fund's liquidity earns, collected by anyone (mUSDC into the pot, fee tokens burned); part of vault cash and of NAV, but the GP cannot invest it | surplus, collectFees, freeCash |
 | Buyback | only from the surplus pot, only the amount holders approved, carried out by the GP in the pool, only while the pool is below NAV, at most NAV per token on average; tokens are burned | proposeSurplusUse, buyback |
+| Modules | the GP proposes a module (a contract such as a strategy, vehicle or vault), more than 50% of eligible supply approves; the GP then funds it without the veto wait, still at most 25% of net assets per deployment, and can retire it alone | proposeModule, isModule, retireModule, deployCapital |
+| Add-on acquisitions | the GP proposes seller, price and target, more than 50% of eligible supply approves; the GP closes it within a quarter year (price to the seller, booked at cost) or drops it | proposeAcquisition, closeAcquisition, dropAcquisition, acquisitions |
+| Running vote | one holder vote at a time; the GP can withdraw his proposal, voters take their tokens back | cancelProposal, withdrawIssuanceVotes |
 | Manager | holders cannot replace the GP (decision of 2 Dec 2026); he can move his role to a new wallet in two steps | proposeGPKey, acceptGPKey |
 | Eligible supply | total supply minus unvested fee tokens, the fund's own tokens in the pool and the GP's wallet | eligibleSupply |
 
