@@ -1281,3 +1281,14 @@ body.na-open { overflow: hidden; }
 .pkdeal b { font-weight: 600; } .pkdeal span { color: var(--muted); } .pkdeal .pkchk { color: var(--ink); font-size: 12.5px; }
 .pksd { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink); } .pksd.none { color: var(--faint); font-size: 12.5px; }
 .gdesc { margin: 0 0 10px; font-size: 13.5px; line-height: 1.5; color: var(--ink); } .gdesc2 { white-space: normal; }
+
+/* Govern picker: financial metrics */
+.pkfin { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 10px; }
+.pkfin > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 10px; }
+.pkfin > summary span { font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink); }
+.pkfin > summary small { color: var(--faint); font-size: 11.5px; } .pkfin > summary::after { content: '▾'; margin-left: auto; color: var(--muted); } .pkfin:not([open]) > summary::after { content: '▸'; }
+.pkfin[open] > summary { margin-bottom: 10px; } .pkfin [data-pfinout] { margin-top: 10px; } .pkfin .pkhelp { display: block; margin-top: 8px; }
+.pkfin .pk input { font: inherit; font-family: var(--mono); font-size: 13.5px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; width: 100%; box-sizing: border-box; outline: none; }
+.pkfin .pk input:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+.pkf.hi { background: color-mix(in srgb, var(--accent) 10%, var(--panel2)); } .pkf.hi b { color: var(--accent); }
+.gfin { margin: 4px 0 10px; } .gfin .pkf { background: var(--panel2); }
