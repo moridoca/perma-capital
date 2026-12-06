@@ -1408,7 +1408,7 @@
     const flags = verified + (j.audited ? '<span class="dtag">audited</span>' : '<span class="dtag warn">unaudited</span>') + '<span class="dtag warn">GP-reported</span>' + (j.example ? '<span class="dtag bad">example data</span>' : '')
     const total = j.companies.length + 9
     let no = 0
-    const slide = (title, body, kicker) => { no++; return '<section class="slide"><header><span class="sk">' + esc(kicker || (f.name + ' · ' + j.period)) + '</span><h2>' + title + '</h2></header><div class="sb">' + body + '</div><footer><span>PERMA · ' + esc(f.symbol) + ' · quarterly investor update ' + esc(j.period) + '</span><span>' + no + '</span></footer></section>' }
+    const slide = (title, body, kicker) => { no++; return '<section class="slide"><header><span class="sk">' + esc(kicker || (f.name + ' · ' + j.period)) + '</span><h2>' + title + '</h2><i class="dp-rule"></i></header><div class="sb">' + body + '</div><footer><span>' + esc(f.symbol) + ' · quarterly investor update ' + esc(j.period) + ' · ' + no + '</span><b class="dp-wm">perma.</b></footer></section>' }
     const tile = (k, v, s0, src) => '<div class="dt"><span class="k">' + k + '</span><span class="v">' + v + '</span><span class="s">' + (s0 || '&nbsp;') + '</span><span class="src">' + src + '</span></div>'
     // events since launch, for the capital account
     const ev = sc ? sc.events : [], sum = (name, i) => ev.reduce((a, e) => (e.name === name ? a + e.args[i] : a), 0n)
@@ -1439,7 +1439,7 @@
     let h = bar(sel) + '<div class="deck" id="deck">'
     // 1 cover
     no++
-    h += '<section class="slide cover"><div class="cv"><span class="sk">PERMA · ' + esc(CFG.network) + '</span><h1>' + esc(f.name) + '</h1><p class="cvsub">Quarterly investor update · ' + esc(j.period) + '</p><p class="cvmeta">Figures as of ' + esc(j.asOf || '–') + ' · recorded on-chain ' + esc(clock(r.at, true)) + '</p><div class="dtags">' + flags + '</div></div><footer><span>' + esc(f.symbol) + '</span><span>' + no + '</span></footer></section>'
+    h += '<section class="slide cover"><b class="dp-wm dp-wm-top">perma.</b><i class="glow"></i><div class="cv"><span class="sk">Quarterly investor update · ' + esc(CFG.network) + '</span><h1>' + esc(f.name) + '</h1><i class="dp-rule"></i><p class="cvsub">Quarterly investor update · ' + esc(j.period) + '</p><p class="cvmeta">Figures as of ' + esc(j.asOf || '–') + ' · recorded on-chain ' + esc(clock(r.at, true)) + '</p><div class="dtags">' + flags + '</div></div><footer><span>' + esc(f.symbol) + ' · ' + no + '</span><b class="dp-wm">perma.</b></footer></section>'
     // 2 at a glance
     h += slide('At a glance', '<div class="dtiles">' +
       tile('Portfolio value', n0(j.portfolioValue), pj ? pc(j.portfolioValue, pj.portfolioValue) + ' vs ' + esc(pj.period) : 'first report', 'report, ' + esc(j.asOf || j.period)) +
@@ -1721,10 +1721,10 @@
   // ---- generated documents (English, German, German GAAP layout, one-slide presentation)
   function coDocEN(c, q) {
     const i = q.income || {}, b = q.balance || {}, cf = q.cashflow, li = (rows, o) => rows.map(([k, f, cls]) => '<tr class="' + (cls || '') + '"><td>' + esc(k) + '</td><td class="num">' + (isNum(o[f]) ? f0(o[f]) : '–') + '</td></tr>').join('')
-    return '<div class="codoc"><div class="codoc-h"><span class="op-k">Quarterly report · ' + esc(q.period) + (q.beforePERMA ? ' · before PERMA' : '') + '</span><h3>' + esc(c.name) + '</h3></div>' +
+    return '<div class="codoc dpage"><header class="dp-h"><span class="dp-k">Quarterly report · ' + esc(q.period) + (q.beforePERMA ? ' · before PERMA' : '') + '</span><h3>' + esc(c.name) + '</h3><i class="dp-rule"></i></header>' +
       '<p>' + esc(q.note || '') + '</p>' + (q.decisions && q.decisions.length ? '<h4>Decisions</h4><ul>' + q.decisions.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
       '<div class="codoc-g"><div><h4>Income statement (LTM)</h4><table class="fin">' + li(CO_IS, i) + '</table></div><div><h4>Balance sheet</h4><table class="fin">' + li(CO_BS, b) + '</table></div>' +
-      (cf ? '<div><h4>Cash flow (quarter)</h4><table class="fin">' + li(CO_CF, cf) + '</table></div>' : '') + '</div><p class="op-f">Management accounts, unaudited. mUSDC.</p></div>'
+      (cf ? '<div><h4>Cash flow (quarter)</h4><table class="fin">' + li(CO_CF, cf) + '</table></div>' : '') + '</div><footer class="dp-f"><span>Management accounts, unaudited. mUSDC.</span><b class="dp-wm">perma.</b></footer></div>'
   }
   const DE_IS = [['Umsatzerlöse', 'revenue', 's'], ['Umsatzkosten', 'costOfSales'], ['Rohertrag', 'grossProfit', 's'], ['Personalaufwand', 'personnel'], ['Sonstige betriebliche Aufwendungen', 'otherOpex'], ['EBITDA', 'ebitda', 't'], ['Abschreibungen', 'depreciation'], ['EBIT', 'ebit', 's'], ['Zinsaufwand', 'interest'], ['Steuern und Sonstiges', 'taxAndOther'], ['Ergebnis nach Steuern', 'netIncome', 't']]
   const DE_BS = [['Anlagevermögen', 'fixedAssets'], ['Forderungen', 'receivables'], ['Vorräte', 'inventory'], ['Liquide Mittel', 'cash'], ['Bilanzsumme', 'totalAssets', 't'], ['Eigenkapital', 'equity', 's'], ['Bankverbindlichkeiten', 'bankDebt'], ['Verbindlichkeiten aus Lieferungen und Leistungen', 'payables'], ['Sonstige Verbindlichkeiten', 'otherLiabilities'], ['Summe Passiva', 'totalLiabilitiesAndEquity', 't']]
@@ -1732,34 +1732,37 @@
   function coDocDE(c, q) {
     const i = q.income || {}, b = q.balance || {}, cf = q.cashflow, li = (rows, o) => rows.map(([k, f, cls]) => '<tr class="' + (cls || '') + '"><td>' + esc(k) + '</td><td class="num">' + fDE(o[f]) + '</td></tr>').join('')
     const m = i.revenue > 0 && isNum(i.ebitda) ? (i.ebitda / i.revenue * 100).toFixed(1).replace('.', ',') + ' %' : '–'
-    return '<div class="codoc"><div class="codoc-h"><span class="op-k">Quartalsbericht · ' + esc(q.period.replace('-Q', ' Q')) + (q.beforePERMA ? ' · vor Beteiligung PERMA' : '') + '</span><h3>' + esc(c.name) + '</h3></div>' +
+    return '<div class="codoc dpage"><header class="dp-h"><span class="dp-k">Quartalsbericht · ' + esc(q.period.replace('-Q', ' Q')) + (q.beforePERMA ? ' · vor Beteiligung PERMA' : '') + '</span><h3>' + esc(c.name) + '</h3><i class="dp-rule"></i></header>' +
       '<p><b>Lage der Gesellschaft.</b> Umsatz der letzten zwölf Monate ' + fDE(i.revenue) + ', EBITDA ' + fDE(i.ebitda) + ' (Marge ' + m + '), Nettofinanzverschuldung ' + fDE(isNum(b.bankDebt) && isNum(b.cash) ? b.bankDebt - b.cash : null) + '.</p>' +
       (q.note ? '<p><b>Bericht der Geschäftsführung (Originalfassung, englisch):</b> ' + esc(q.note) + '</p>' : '') +
       (q.decisions && q.decisions.length ? '<h4>Beschlüsse (englisch)</h4><ul>' + q.decisions.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
       '<div class="codoc-g"><div><h4>Gewinn- und Verlustrechnung (LTM)</h4><table class="fin">' + li(DE_IS, i) + '</table></div><div><h4>Bilanz zum Quartalsende</h4><table class="fin">' + li(DE_BS, b) + '</table></div>' +
-      (cf ? '<div><h4>Kapitalflussrechnung (Quartal)</h4><table class="fin">' + li(DE_CF, cf) + '</table></div>' : '') + '</div><p class="op-f">Managementzahlen, ungeprüft. Beträge in mUSDC. Beispieldaten einer fiktiven Gesellschaft.</p></div>'
+      (cf ? '<div><h4>Kapitalflussrechnung (Quartal)</h4><table class="fin">' + li(DE_CF, cf) + '</table></div>' : '') + '</div><footer class="dp-f"><span>Managementzahlen, ungeprüft. Beträge in mUSDC. Beispieldaten einer fiktiven Gesellschaft.</span><b class="dp-wm">perma.</b></footer></div>'
   }
   function coDocHGB(c, q) {
     const i = q.income || {}, b = q.balance || {}, n = (x) => fDE(x), neg = (x) => (isNum(x) ? fDE(-Math.abs(x)) : '–')
     const r = (k, v, cls) => '<tr class="' + (cls || '') + '"><td>' + k + '</td><td class="num">' + v + '</td></tr>'
     const uv = (b.receivables || 0) + (b.inventory || 0) + (b.cash || 0), vb = (b.bankDebt || 0) + (b.payables || 0) + (b.otherLiabilities || 0)
-    return '<div class="codoc"><div class="codoc-h"><span class="op-k">Zwischenabschluss zum Ende ' + esc(q.period.replace('-Q', ' Q')) + ' · Gliederung nach §§ 266, 275 HGB</span><h3>' + esc(c.name) + '</h3></div>' +
+    return '<div class="codoc dpage"><header class="dp-h"><span class="dp-k">Zwischenabschluss zum Ende ' + esc(q.period.replace('-Q', ' Q')) + ' · Gliederung nach §§ 266, 275 HGB</span><h3>' + esc(c.name) + '</h3><i class="dp-rule"></i></header>' +
       '<div class="codoc-g"><div><h4>Bilanz – Aktiva</h4><table class="fin">' + r('A. Anlagevermögen', n(b.fixedAssets), 's') + r('B. Umlaufvermögen', n(uv), 's') + r('&nbsp;&nbsp;I. Vorräte', n(b.inventory), 'i') + r('&nbsp;&nbsp;II. Forderungen und sonstige Vermögensgegenstände', n(b.receivables), 'i') + r('&nbsp;&nbsp;IV. Kassenbestand, Guthaben bei Kreditinstituten', n(b.cash), 'i') + r('Summe Aktiva', n(b.totalAssets), 't') + '</table>' +
       '<h4>Bilanz – Passiva</h4><table class="fin">' + r('A. Eigenkapital', n(b.equity), 's') + r('C. Verbindlichkeiten', n(vb), 's') + r('&nbsp;&nbsp;2. gegenüber Kreditinstituten', n(b.bankDebt), 'i') + r('&nbsp;&nbsp;4. aus Lieferungen und Leistungen', n(b.payables), 'i') + r('&nbsp;&nbsp;8. sonstige Verbindlichkeiten', n(b.otherLiabilities), 'i') + r('Summe Passiva', n(b.totalLiabilitiesAndEquity), 't') + '</table></div>' +
       '<div><h4>Gewinn- und Verlustrechnung (Gesamtkostenverfahren, letzte zwölf Monate)</h4><table class="fin">' + r('1. Umsatzerlöse', n(i.revenue), 's') + r('5. Materialaufwand', neg(i.costOfSales)) + r('6. Personalaufwand', neg(i.personnel)) + r('7. Abschreibungen', neg(i.depreciation)) + r('8. sonstige betriebliche Aufwendungen', neg(i.otherOpex)) +
       r('Betriebsergebnis', n(i.ebit), 's') + r('13. Zinsen und ähnliche Aufwendungen', neg(i.interest)) + r('14.–16. Steuern und sonstige Posten', neg(i.taxAndOther)) + r('17. Ergebnis nach Steuern', n(i.netIncome), 't') + '</table></div></div>' +
-      '<p class="op-f">Verkürzter Zwischenabschluss aus den Managementzahlen, ungeprüft, keine Offenlegung nach § 325 HGB. Postennummern nach § 266 Abs. 2/3 und § 275 Abs. 2 HGB; nicht belegte Posten entfallen. Beträge in mUSDC. Beispieldaten einer fiktiven Gesellschaft.</p></div>'
+      '<footer class="dp-f"><span>Verkürzter Zwischenabschluss aus den Managementzahlen, ungeprüft, keine Offenlegung nach § 325 HGB. Postennummern nach § 266 Abs. 2/3 und § 275 Abs. 2 HGB; nicht belegte Posten entfallen. Beträge in mUSDC. Beispieldaten einer fiktiven Gesellschaft.</span><b class="dp-wm">perma.</b></footer></div>'
   }
   function coDocDeck(c, q, f) {
     const i = q.income || {}, b = q.balance || {}, m = coM(c), x = coMult(c)
     const t = (k, v, s0) => '<div class="dt"><span class="k">' + k + '</span><span class="v">' + v + '</span><span class="s">' + (s0 || '&nbsp;') + '</span></div>'
-    return '<section class="slide"><header><span class="sk">' + esc(f.symbol) + ' · ' + esc(m.sector) + ' · ' + esc(q.period) + '</span><h2>' + esc(c.name) + '</h2></header><div class="sb"><div class="dtiles">' +
+    return '<section class="slide"><header><span class="sk">' + esc(f.symbol) + ' · ' + esc(m.sector) + ' · ' + esc(q.period) + '</span><h2>' + esc(c.name) + '</h2><i class="dp-rule"></i></header><div class="sb"><div class="dtiles">' +
       t('Revenue LTM', fM(i.revenue)) + t('EBITDA LTM', fM(i.ebitda), i.revenue > 0 && isNum(i.ebitda) ? 'margin ' + fP(i.ebitda / i.revenue) : '') + t('Net debt', fM(isNum(b.bankDebt) && isNum(b.cash) ? b.bankDebt - b.cash : null)) +
       t('Fair value', f0(c.fairValue), 'stake ' + (c.ownershipPct != null ? c.ownershipPct + ' %' : '–')) + t('Multiple on cost', fX(nz(c.cost) ? c.fairValue / c.cost : null)) + t('Implied EV / EBITDA', fX(x)) + '</div>' +
       '<p class="dlead">' + esc(q.note || '') + '</p>' + (q.decisions && q.decisions.length ? '<ul class="dl">' + q.decisions.map((y) => '<li>' + esc(y) + '</li>').join('') + '</ul>' : '') + '</div>' +
-      '<footer><span>PERMA · investor presentation · example data</span><span>' + esc(m.region) + '</span></footer></section>'
+      '<footer><span>Investor presentation · ' + esc(m.region) + ' · example data</span><b class="dp-wm">perma.</b></footer></section>'
   }
-  const CO_DOCS = [['en', 'Quarterly report (English)', coDocEN], ['de', 'Quartalsbericht (Deutsch)', coDocDE], ['hgb', 'Zwischenabschluss nach HGB', coDocHGB], ['deck', 'Investor presentation', coDocDeck]]
+  const CO_DOCS = [['en', 'Quarterly report', coDocEN, { kind: 'report', label: 'Report · EN', format: 'A4', lang: 'English' }],
+    ['de', 'Quartalsbericht', coDocDE, { kind: 'report', label: 'Bericht · DE', format: 'A4', lang: 'Deutsch' }],
+    ['hgb', 'Zwischenabschluss nach HGB', coDocHGB, { kind: 'stmt', label: 'Abschluss · HGB', format: 'A4', lang: 'Deutsch, §§ 266, 275 HGB' }],
+    ['deck', 'Investor presentation', coDocDeck, { kind: 'deck', label: 'Presentation', format: '16:9 slide', lang: 'English' }]]
   // SHA-256 of each generated document, filled in after rendering
   async function coFingerprints() {
     const els = document.querySelectorAll('[data-fp]'); if (!els.length || !window.crypto || !crypto.subtle) return
@@ -1813,11 +1816,26 @@
       body = (c.statusNote ? '<p class="dq">GP note on the status: ' + esc(c.statusNote) + '</p>' : '') + (ns.length ? '<div class="codec">' + ns.map((q) => '<div><b>' + esc(q.period) + (q.beforePERMA ? ' <small>before PERMA</small>' : '') + '</b><p>' + esc(q.note) + '</p></div>').join('') + '</div>' : '<p class="note">No quarterly notes in the file.</p>') +
         '<div class="op-g"><section><h3>Source of the figures</h3><p>' + esc(c.source || 'not stated') + '</p></section><section><h3>History</h3><p>' + esc((c.history && c.history.note) || 'No company history before PERMA in the file.') + '</p></section></div>'
     } else {
+      // Documents: one group per quarter, a card per document; filter by kind; quarters before PERMA folded away
       state.rcdocs = {}
-      const rows = sq.length ? sq.slice().reverse().flatMap((q) => CO_DOCS.map(([k, t, fn]) => { const html = fn(c, q, f), key = k + '|' + q.period; state.rcdocs[key] = html
-        return '<tr><td class="l">' + esc(q.period) + (q.beforePERMA ? ' <small>before PERMA</small>' : '') + '</td><td class="l">' + esc(t) + '</td><td class="l mono"><span data-fp="' + esc(key) + '">…</span></td><td class="l"><button class="btn ghost sm" data-rcdoc="' + esc(key) + '">Open</button> <button class="btn ghost sm" data-rcprint="' + esc(key) + '">Print</button></td></tr>' })).join('') : ''
-      const open = state.rcdoc && state.rcdocs[state.rcdoc] ? '<div class="codocview"><div class="deckbar"><button class="btn ghost sm" data-rcdoc="">Close</button><button class="btn ghost sm" data-rcprint="' + esc(state.rcdoc) + '">Print</button></div>' + state.rcdocs[state.rcdoc] + '</div>' : ''
-      body = open + (rows ? '<div class="rtab"><table class="rt"><thead><tr><th class="l">Quarter</th><th class="l">Document</th><th class="l">Fingerprint (SHA-256)</th><th class="l"></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="note">No quarterly statements in the file, so no documents can be generated.</p>') +
+      const kind = ['all', 'report', 'stmt', 'deck'].includes(state.rcdkind) ? state.rcdkind : 'all'
+      const docs = CO_DOCS.filter((x) => kind === 'all' || x[3].kind === kind)
+      const qsR = sq.slice().reverse(), live = qsR.filter((q) => !q.beforePERMA), pre = qsR.filter((q) => q.beforePERMA)
+      const card = (q, [k, t, fn, meta]) => {
+        const key = k + '|' + q.period, html = fn(c, q, f); state.rcdocs[key] = html
+        return '<article class="docc' + (state.rcdoc === key ? ' on' : '') + '"><span class="docc-k">' + esc(meta.label) + '</span><h4>' + esc(t) + '</h4>' +
+          '<p class="docc-m">' + esc(meta.format) + ' · ' + esc(meta.lang) + '</p><p class="docc-fp" title="SHA-256 of the generated document"><span data-fp="' + esc(key) + '">…</span></p>' +
+          '<div class="docc-b"><button class="btn sm" data-rcdoc="' + esc(key) + '">' + (state.rcdoc === key ? 'Shown above' : 'Open') + '</button><button class="btn ghost sm" data-rcprint="' + esc(key) + '">Print</button></div></article>'
+      }
+      const group = (q, i) => '<section class="docq"><div class="docq-h"><h3>' + esc(q.period.replace('-Q', ' · Q')) + '</h3>' + (i === 0 && !q.beforePERMA ? '<span class="docq-t">latest</span>' : '') + (q.beforePERMA ? '<span class="docq-t pre">before PERMA</span>' : '') +
+        '<small>' + docs.length + ' document' + (docs.length === 1 ? '' : 's') + (q.note ? ' · ' + esc(q.note.split(/(?<=\.)\s/)[0].slice(0, 90)) : '') + '</small></div><div class="docg">' + docs.map((d0) => card(q, d0)).join('') + '</div></section>'
+      const filt = '<div class="docbar"><div class="seg docf">' + [['all', 'All'], ['report', 'Reports'], ['stmt', 'Financial statements'], ['deck', 'Presentations']].map(([k, l]) => '<button aria-pressed="' + (kind === k) + '" data-rcdkind="' + k + '">' + l + '</button>').join('') + '</div>' +
+        '<span class="docbar-n">' + live.length + ' quarter' + (live.length === 1 ? '' : 's') + ' with PERMA' + (pre.length ? ' · ' + pre.length + ' before' : '') + '</span>' +
+        (CFG.reports ? '<button class="btn ghost sm" data-deck="open" title="The fund\'s quarterly investor presentation, made from the recorded report">Fund investor presentation →</button>' : '') + '</div>'
+      const groups = live.map(group).join('') + (pre.length ? '<div class="docpre"><button class="btn ghost sm" data-rcdpre="1">' + (state.rcdpre ? 'Hide' : 'Show') + ' ' + pre.length + ' quarter' + (pre.length === 1 ? '' : 's') + ' before PERMA</button></div>' + (state.rcdpre ? pre.map((q) => group(q, 1)).join('') : '') : '')
+      const viewer = state.rcdoc && state.rcdocs[state.rcdoc] ? (() => { const [k, per] = state.rcdoc.split('|'), d0 = CO_DOCS.find((x) => x[0] === k)
+        return '<div class="codocview"><div class="deckbar"><span class="docv-t"><b>' + esc(d0 ? d0[1] : '') + '</b> · ' + esc(per) + '</span><button class="btn ghost sm" data-rcprint="' + esc(state.rcdoc) + '">Print' + (d0 && d0[3].kind === 'deck' ? ' (16:9)' : ' (A4)') + '</button><button class="btn ghost sm" data-rcdoc="">Close</button></div>' + (d0 && d0[3].kind === 'deck' ? '<div class="deck">' + state.rcdocs[state.rcdoc] + '</div>' : '<div class="dpage-wrap">' + state.rcdocs[state.rcdoc] + '</div>') + '</div>' })() : ''
+      body = viewer + (sq.length ? filt + groups : '<p class="note">No quarterly statements in the file, so no documents can be generated.</p>') +
         '<p class="note">Generated from the company\'s entry in ' + esc(L.r.uri) + ', whose hash is recorded on-chain (' + esc(L.r.hash.slice(0, 10)) + '…' + (L.fl.state === 'ok' ? ', verified' : ', NOT verified') + '). The fingerprint identifies each generated document; any change to the underlying figures changes it.</p>'
       setTimeout(() => { coFingerprints().catch(() => {}) }, 0)
     }
@@ -1828,10 +1846,10 @@
     const P = pfData(f), qs = P.ok.filter((q) => q.j.companies.some((c) => c.name === state.rco)); if (!qs.length) return
     const c = qs[qs.length - 1].j.companies.find((x) => x.name === state.rco), [kind, period] = key.split('|'), q = coQs(c).find((x) => x.period === period); if (!q) return
     let html
-    if (kind === 'onep') { const sv = state.rcot; state.rcot = 'onepager'; state.rcq = period; renderReports(); const el = document.querySelector('#cotab .onep'); html = '<h2>' + esc(c.name) + ' · one-pager · ' + esc(period) + '</h2>' + (el ? el.outerHTML : ''); state.rcot = sv }
+    if (kind === 'onep') { const sv = state.rcot; state.rcot = 'onepager'; state.rcq = period; renderReports(); const el = document.querySelector('#cotab .onep'); html = '<div class="codoc dpage"><header class="dp-h"><span class="dp-k">One-pager · ' + esc(period) + '</span><h3>' + esc(c.name) + '</h3><i class="dp-rule"></i></header>' + (el ? el.outerHTML : '') + '<footer class="dp-f"><span>Management figures, unaudited. mUSDC.</span><b class="dp-wm">perma.</b></footer></div>'; state.rcot = sv }
     else { const d0 = CO_DOCS.find((x) => x[0] === kind); if (!d0) return; html = d0[2](c, q, f) }
     let box = $('deckprint'); if (box) box.remove()
-    box = document.createElement('div'); box.id = 'deckprint'; box.className = 'coprint'; box.innerHTML = kind === 'deck' ? html : '<div class="slide">' + html + '</div>'; document.body.appendChild(box)
+    box = document.createElement('div'); box.id = 'deckprint'; box.className = kind === 'deck' ? 'coprint' : 'coprint a4'; box.innerHTML = html; document.body.appendChild(box)
     document.body.classList.add('pdeck')
     const done = () => { document.body.classList.remove('pdeck'); const b = $('deckprint'); if (b) b.remove(); window.removeEventListener('afterprint', done) }
     window.addEventListener('afterprint', done); setTimeout(() => window.print(), 50)
@@ -4713,6 +4731,8 @@
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-deck]'); if (!b) return
     const k = b.dataset.deck; if (k === 'print') { printDeck(); return } state.deck = k === 'open'; if (state.deck) state.deckIx = undefined; renderReports(); window.scrollTo(0, 0) })
   document.addEventListener('click', (e) => {
+    const dk = e.target.closest && e.target.closest('[data-rcdkind],[data-rcdpre]')
+    if (dk) { if (dk.dataset.rcdkind) state.rcdkind = dk.dataset.rcdkind; if (dk.dataset.rcdpre) state.rcdpre = !state.rcdpre; renderReports(); return }
     const cq = e.target.closest && e.target.closest('[data-rcq],[data-rcot],[data-rcprint],[data-rcdoc]')
     if (cq) { if (cq.dataset.rcprint) { printCoDoc(cq.dataset.rcprint); return }
       if (cq.dataset.rcdoc !== undefined) { state.rcdoc = cq.dataset.rcdoc || null; renderReports(); const el = $('cotab'); if (el && state.rcdoc) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90); return }
