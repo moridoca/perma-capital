@@ -350,13 +350,23 @@
       return j.result
     }
   }
+  // A value read at a past block never changes, so every point is kept in the browser and read once. The sample
+  // blocks sit on a grid (multiples of a power of two) so the next visit asks for the same blocks and finds them.
+  const NAP_KEY = (fund) => 'perma.nap.' + CFG.chainId + '.' + fund.toLowerCase()
+  const napLoad = (fund) => { try { return JSON.parse(localStorage.getItem(NAP_KEY(fund)) || '{}') || {} } catch (e) { return {} } }
+  const napSave = (fund, m) => { try { const ks = Object.keys(m).map(Number).sort((a, b) => b - a); const o = {}; ks.slice(0, 400).forEach((k) => { o[k] = m[k] }); localStorage.setItem(NAP_KEY(fund), JSON.stringify(o)) } catch (e) { } }
+  const naGrid = (from, to, n) => {
+    const step = Math.max(1, (to - from) / Math.max(1, n - 1)), q = Math.max(1, 2 ** Math.floor(Math.log2(step / 2)))
+    const bs = Array.from({ length: n - 1 }, (_, i) => Math.ceil((from + step * i) / q) * q).filter((b) => b >= from && b < to)
+    return [...new Set(bs.concat([to]))]
+  }
   async function naHistory(fund, from, to, n, onProgress) {
     const key = fund + '|' + from + '|' + to + '|' + n
     if (NAH[key] && Date.now() - NAH[key].at < 120000) return NAH[key].v
     const F = new E.Interface(['function netAssets() view returns (uint256)', 'function vaultCash() view returns (uint256)', 'function investedValue() view returns (uint256)', 'function outstandingSupply() view returns (uint256)', 'function navPerToken() view returns (uint256)', 'function marketPrice() view returns (uint256)'])
     const M = new E.Interface(['function aggregate3((address target, bool allowFailure, bytes callData)[] calls) view returns ((bool success, bytes returnData)[])', 'function getCurrentBlockTimestamp() view returns (uint256)'])
     const fns = ['netAssets', 'vaultCash', 'investedValue', 'outstandingSupply', 'navPerToken', 'marketPrice'], NF = fns.length
-    const blocks = [...new Set(Array.from({ length: n }, (_, i) => Math.round(from + (to - from) * i / (n - 1))))]
+    const blocks = naGrid(from, to, n), known = napLoad(fund), head = to
     const point = (b, v, t) => ({ b, t, na: v[0], cash: v[1], inv: v[2], pol: Math.max(0, v[0] - v[1] - v[2]), sup: v[3], nav: v[4], px: v[5] })
     const val = (ok, hex) => (ok && hex && hex !== '0x' ? Number(BigInt(hex)) / 1e6 : null)
     let lastErr = null
@@ -366,16 +376,23 @@
         const pts = []
         if (mc.length > 2) {
           const data = M.encodeFunctionData('aggregate3', [fns.map((f) => ({ target: fund, allowFailure: true, callData: F.encodeFunctionData(f, []) })).concat([{ target: MC3, allowFailure: true, callData: M.encodeFunctionData('getCurrentBlockTimestamp', []) }])])
-          // the oldest point first: an endpoint without old state fails here at once and the next is tried
-          for (let k = 0; k < blocks.length; k++) {
-            const b = blocks[k]
+          // points read before come from the browser; the newest from the head. The oldest missing point goes
+          // first, alone: an endpoint without old state fails there at once and the next one is tried.
+          const got = {}, miss = []
+          blocks.forEach((b) => { if (b !== head && known[b]) got[b] = known[b]; else miss.push(b) })
+          let done = blocks.length - miss.length
+          const one = async (b, first) => {
             let res
-            try { res = await rpcOne(url, 'eth_call', [{ to: MC3, data }, '0x' + b.toString(16)]) } catch (e) { if (k === 0 || /historical|archive|missing trie|state/i.test(e.message)) throw e; continue }
+            try { res = await rpcOne(url, 'eth_call', [{ to: MC3, data }, '0x' + b.toString(16)]) } catch (e) { if (first || /historical|archive|missing trie|state/i.test(e.message)) throw e; return }
             const out = M.decodeFunctionResult('aggregate3', res)[0]
-            if (out.slice(0, 4).every((x) => x[0] && x[1] !== '0x')) pts.push(point(b, out.slice(0, NF).map((x) => val(x[0], x[1])), Number(BigInt(out[NF][1]))))
-            if (onProgress) onProgress(k + 1, blocks.length)
-            await naSleep(120)
+            if (out.slice(0, 4).every((x) => x[0] && x[1] !== '0x')) got[b] = [out.slice(0, NF).map((x) => val(x[0], x[1])), Number(BigInt(out[NF][1]))]
+            done++; if (onProgress) onProgress(done, blocks.length)
           }
+          if (miss.length) await one(miss[0], !Object.keys(got).length)
+          // the rest three at a time: fast, and under the free endpoint's burst limit
+          for (let i = 1; i < miss.length; i += 3) { await Promise.all(miss.slice(i, i + 3).map((b) => one(b, false))); if (i + 3 < miss.length) await naSleep(150) }
+          blocks.forEach((b) => { if (got[b]) { pts.push(point(b, got[b][0], got[b][1])); if (b !== head) known[b] = got[b] } })
+          napSave(fund, known)
         } else {
           const data = fns.map((x) => F.encodeFunctionData(x, []))
           const calls = blocks.flatMap((b) => { const tag = '0x' + b.toString(16); return data.map((d) => ['eth_call', [{ to: fund, data: d }, tag]]).concat([['eth_getBlockByNumber', [tag, false]]]) })
@@ -2192,16 +2209,23 @@
     const c = state.navc
     const fresh = c && c.fund === f.fund && c.html && Date.now() - c.at < 600000
     // wait for the fund's event history: it says when the sale closed, where the series starts
-    const sc = state.scan[state.selected], ready = sc && (sc.events.some((e) => e.name === 'SaleClosed') || sc.next >= state.block - 100)
+    // (or for the launch block remembered from an earlier visit, so a returning visitor does not wait)
+    const sc = state.scan[state.selected], ready = naLaunch(f) != null || (sc && (sc.events.some((e) => e.name === 'SaleClosed') || sc.next >= state.block - 100))
     if (ready && !fresh && !(c && c.fund === f.fund && c.loading)) loadNavCharts(f).catch(() => {})
     return (c && c.fund === f.fund && c.html) || '<div class="rcols navcharts"><div class="rsec"><div class="sechead"><h2>Net assets</h2></div><p class="note">Reading net assets at past dates from the chain…</p></div><div class="rsec"><div class="sechead"><h2>NAV per token and market price</h2></div><p class="note">…</p></div></div>'
+  }
+  const naLaunchKey = (f) => 'perma.launch.' + CFG.chainId + '.' + f.fund.toLowerCase()
+  function naLaunch(f) {
+    const sc = state.scan[state.selected], e = sc && sc.events.find((x) => x.name === 'SaleClosed')
+    if (e) { try { localStorage.setItem(naLaunchKey(f), String(e.block)) } catch (er) { } return e.block }
+    try { const v = localStorage.getItem(naLaunchKey(f)); return v ? Number(v) : null } catch (er) { return null }
   }
   async function loadNavCharts(f) {
     const prev = state.navc && state.navc.fund === f.fund ? state.navc.html : null
     state.navc = { fund: f.fund, loading: true, html: prev, at: 0 }
     const sc = state.scan[state.selected], evs = (sc && sc.events) || []
     // from the close of the sale (before it the fund holds no net assets), else from the first event
-    const sc0 = evs.find((e) => e.name === 'SaleClosed'), launch = sc0 ? sc0.block : evs.length ? evs[0].block : (CFG.deployBlock || 0), head = state.block
+    const l0 = naLaunch(f), launch = l0 != null ? l0 : evs.length ? evs[0].block : (CFG.deployBlock || 0), head = state.block
     let H = null
     try { H = await naHistory(f.fund, launch, head, 9) } catch (e) { H = null }
     if (!H) { state.navc = { fund: f.fund, html: '<p class="note">Net assets over time need an endpoint that keeps old state; none answered.</p>', at: Date.now() }; return }
@@ -2246,7 +2270,7 @@
       '<h1>' + esc(f.name) + ': fund report</h1><p class="lead">As of block ' + state.block.toLocaleString('en-US') + ', ' + esc(clock(state.chainTime, true)) + '. Every figure is read from the contracts or added up from their events.</p></div>' +
       (sc && sc.failed ? '<p class="dq">The event history could not be fully loaded from the public endpoint. Totals built from events may be incomplete; balances and NAV are unaffected.</p>' : '') +
       '<div class="rtiles">' +
-      '<div class="clk" data-nachart="1" role="button" tabindex="0" title="Show how net assets developed"><span class="k">Net assets</span><span class="v">' + amt(d.netAssets) + '</span><span class="s">mUSDC · <span class="nalink">history ↗</span></span></div>' + '<div class="clk" data-nachart="1" role="button" tabindex="0" title="Show how NAV per token developed"><span class="k">NAV per token</span><span class="v">' + usd(d.navPerToken) + '</span><span class="s">net assets / outstanding supply · <span class="nalink">history ↗</span></span></div>' +
+      '<div class="clk" data-nachart="1" role="button" tabindex="0" title="Show how net assets developed"><span class="k">Net assets</span><span class="v">' + amt(d.netAssets) + '</span><span class="s">mUSDC</span></div>' + '<div class="clk" data-nachart="1" role="button" tabindex="0" title="Show how NAV per token developed"><span class="k">NAV per token</span><span class="v">' + usd(d.navPerToken) + '</span><span class="s">net assets / outstanding supply</span></div>' +
       tile('Market price', open ? usd(d.marketPrice) : '–', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'market not open') +
       tile('Invested value', amt(d.investedValue), '<span class="pill warn">GP-reported</span>') +
       tile('Vault cash', amt(d.vaultCash), 'mUSDC, on-chain') + tile('Value created', sg(gain), 'reported value + proceeds − cost') +
