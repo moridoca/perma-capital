@@ -39,9 +39,10 @@ interface IComponentDeployer {
 ///           - management fee paid in tokens: 2% of initial supply per year,
 ///             for as long as the fund exists (no end date), paid straight to the
 ///             GP wallet with no lock-up
-///           - a surplus pot (the fees the fund's liquidity earns) that pays for
-///             buybacks and dividends; both only when the GP proposes them and
-///             holders approve. A buyback pays at most NAV per token on average
+///           - a surplus pot (the fees the fund's liquidity earns) that pays only
+///             for buybacks, when the GP proposes one and holders approve it. A
+///             buyback pays at most NAV per token on average. No dividends: what
+///             the fund earns stays in it
 ///           - the GP is the manager for good: holders cannot replace him; he can
 ///             move the role to a new wallet of his own in two steps
 ///
@@ -75,8 +76,7 @@ contract SubFund {
 
     // --- what a holder vote can be about ---
     uint8 public constant KIND_ISSUANCE = 0; // new tokens, offered in the pool
-    uint8 public constant KIND_BUYBACK = 1;  // mUSDC from the surplus for buying back and burning
-    uint8 public constant KIND_DIVIDEND = 2; // mUSDC from the surplus paid to holders
+    uint8 public constant KIND_BUYBACK = 1;  // mUSDC from the surplus for buying back and burning (the fund pays no dividends)
 
     // --- governance ---
     uint256 public constant APPROVAL_THRESHOLD_BPS = 5000; // a holder vote passes with more than 50% of eligible supply
@@ -115,16 +115,10 @@ contract SubFund {
     uint256 public lastFeeMint;
 
     // surplus: the fees the fund's liquidity earns, part of vault cash, kept apart from
-    // the money the GP invests. Buybacks and dividends are paid from it only.
+    // the money the GP invests. Only buybacks are paid from it: the fund pays no dividends,
+    // what it earns stays invested.
     uint256 public surplus;
     uint256 public buybackApproved;  // mUSDC holders have approved for buybacks
-    uint256 public dividendApproved; // mUSDC holders have approved for dividends
-
-    // dividends: cumulative mUSDC per token (scaled by 1e18) and each holder's position in it
-    uint256 public dividendPerToken;
-    uint256 public dividendsUnclaimed; // declared and not yet collected; no longer part of net assets
-    mapping(address => uint256) private dividendSeen;
-    mapping(address => uint256) private dividendOwed;
 
     // issuance state: what holders have approved and is not offered in the pool yet
     uint256 public issuanceApproved;
@@ -134,7 +128,7 @@ contract SubFund {
     uint256[] public issuePositions; // the pool positions holding new tokens on offer
 
     uint256 public issueProposalId;
-    uint256 public issueProposed;   // amount asked for in the running vote: tokens, or mUSDC for buyback and dividend
+    uint256 public issueProposed;   // amount asked for in the running vote: tokens, or mUSDC for a buyback
     uint8 public issueKind;         // what the running or last vote is about
     uint256 public issueDeadline;
     uint256 public issueYes;
@@ -174,8 +168,6 @@ contract SubFund {
     event Proposed(uint256 indexed id, uint8 kind, uint256 amount, uint256 deadline);
     event Approved(uint256 indexed id, uint8 kind, uint256 amount);
     event SurplusAdded(uint256 usdc, uint256 surplus);
-    event DividendPaid(uint256 usdc, uint256 perTokenE18);
-    event DividendClaimed(address indexed holder, uint256 usdc);
     event IssuanceVoted(uint256 indexed id, address indexed voter, uint256 tokens);
     event IssuanceApproved(uint256 indexed id, uint256 tokens, uint256 approvedNow);
     event GPKeyProposed(address indexed current, address indexed next);
@@ -357,17 +349,16 @@ contract SubFund {
         (cash, tokens) = pool.holdings();
     }
 
-    /// @notice Vault cash the GP can invest: without the surplus pot and without
-    ///         dividends that are declared and not collected yet.
+    /// @notice Vault cash the GP can invest: without the surplus pot.
     function freeCash() public view returns (uint256) {
-        return vaultCash() - surplus - dividendsUnclaimed;
+        return vaultCash() - surplus;
     }
 
-    /// @notice Net assets = vault cash (surplus included, declared dividends not)
-    ///         + the fund's mUSDC in the pool + reported investments.
+    /// @notice Net assets = vault cash (surplus included) + the fund's mUSDC in the pool
+    ///         + reported investments.
     function netAssets() public view returns (uint256) {
         (, uint256 poolCash) = ownedLiquidity();
-        return vaultCash() - dividendsUnclaimed + poolCash + investedValue;
+        return vaultCash() + poolCash + investedValue;
     }
 
     /// @notice Tokens held by investors and the GP. The fund's own tokens in the
@@ -423,8 +414,8 @@ contract SubFund {
     }
 
     // ==================================================================
-    // 4. Surplus pot: buyback and dividend, both proposed by the GP and
-    //    approved by holders
+    // 4. Surplus pot: buybacks only, proposed by the GP and approved by
+    //    holders. The fund pays no dividends.
     // ==================================================================
 
     /// @notice Anyone can collect the fees the fund's positions have earned. The mUSDC
@@ -454,60 +445,6 @@ contract SubFund {
         _emitNAV();
     }
 
-    /// @notice The GP pays an approved dividend out of the surplus: mUSDC per token
-    ///         to every token in a wallet at this moment. Tokens in the pool (the fund's
-    ///         and other liquidity providers'), tokens locked in a vote and unvested fee
-    ///         tokens get nothing, so holders should take their tokens back first.
-    function payDividend(uint256 usdcAmount) external onlyGP {
-        require(usdcAmount > 0 && usdcAmount <= dividendApproved && usdcAmount <= surplus, "Fund: above approved surplus");
-        uint256 entitled = token.totalSupply() - token.balanceOf(address(pool.manager())) - token.balanceOf(address(this))
-            - token.balanceOf(address(vesting)) - token.balanceOf(address(pool));
-        require(entitled > 0, "Fund: no entitled tokens");
-        uint256 per = (usdcAmount * 1e18) / entitled;
-        uint256 paid = (per * entitled) / 1e18;
-        dividendPerToken += per;
-        dividendApproved -= usdcAmount;
-        surplus -= paid;
-        dividendsUnclaimed += paid;
-        emit DividendPaid(paid, per);
-        _emitNAV();
-    }
-
-    function _entitled(address who) private view returns (bool) {
-        return who != address(0) && who != address(pool.manager()) && who != address(pool) && who != address(this) && who != address(vesting);
-    }
-
-    function _accrue(address who) private {
-        if (_entitled(who)) dividendOwed[who] += (token.balanceOf(who) * (dividendPerToken - dividendSeen[who])) / 1e18;
-        dividendSeen[who] = dividendPerToken;
-    }
-
-    /// @notice Called by the token before a balance changes, so that dividends
-    ///         stay with whoever held the tokens when they were paid.
-    function settle(address from, address to) external {
-        require(msg.sender == address(token), "Fund: only the token");
-        _accrue(from);
-        _accrue(to);
-    }
-
-    /// @notice Dividends a holder can collect.
-    function dividendOf(address who) public view returns (uint256) {
-        if (!_entitled(who)) return dividendOwed[who];
-        return dividendOwed[who] + (token.balanceOf(who) * (dividendPerToken - dividendSeen[who])) / 1e18;
-    }
-
-    /// @notice Sends a holder's dividends to that holder. Anyone can trigger it,
-    ///         so contracts that hold tokens (vaults, trading accounts) get theirs too.
-    function claimDividend(address who) external returns (uint256 amount) {
-        _accrue(who);
-        amount = dividendOwed[who];
-        require(amount > 0, "Fund: nothing to collect");
-        dividendOwed[who] = 0;
-        dividendsUnclaimed -= amount;
-        require(usdc.transfer(who, amount), "Fund: payment failed");
-        emit DividendClaimed(who, amount);
-    }
-
     // ==================================================================
     // 5. Issuance: only what holders approved, only in the pool, never
     //    below the market price
@@ -527,11 +464,11 @@ contract SubFund {
     }
 
     /// @notice The GP asks holders to release mUSDC from the surplus pot for a
-    ///         buyback (KIND_BUYBACK) or a dividend (KIND_DIVIDEND). Same vote as
-    ///         for new tokens; one vote at a time.
+    ///         buyback (KIND_BUYBACK, the only use: the fund pays no dividends).
+    ///         Same vote as for new tokens; one vote at a time.
     function proposeSurplusUse(uint8 kind, uint256 usdcAmount) external onlyGP {
-        require(kind == KIND_BUYBACK || kind == KIND_DIVIDEND, "Fund: unknown kind");
-        require(usdcAmount + buybackApproved + dividendApproved <= surplus, "Fund: above the surplus");
+        require(kind == KIND_BUYBACK, "Fund: unknown kind");
+        require(usdcAmount + buybackApproved <= surplus, "Fund: above the surplus");
         _propose(kind, usdcAmount);
     }
 
@@ -569,8 +506,6 @@ contract SubFund {
         emit Approved(issueProposalId, issueKind, amount);
         if (issueKind == KIND_BUYBACK) {
             buybackApproved += amount;
-        } else if (issueKind == KIND_DIVIDEND) {
-            dividendApproved += amount;
         } else {
             issuanceApproved += amount;
             issuanceExpiry = block.timestamp + YEAR / 4;

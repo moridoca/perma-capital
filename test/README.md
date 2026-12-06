@@ -12,7 +12,7 @@ npm run serve      # a local chain on 127.0.0.1:8545 with everything deployed (w
 | Test | What it checks |
 |---|---|
 | `pool.test.js` (run twice, `FLIP=1` swaps the token order) | FundPool alone with a real PoolManager: pool at the sale price, seed, liquidity of others, a sale with no floor, fees, an issuance range sold above the market, buyback, withdrawal only by the controller |
-| `fund.test.js` | The whole sub-fund on its pool: sale, close seeds 75% in $0.80-$1.25 and 25% from $0.20 to $5.00, quote = swap, liquidity from anyone (provide, collect, remove), a sale with a stop price, a sell-off into the backstop, fees into the surplus pot, buyback by holder vote below NAV, new tokens refused below NAV and sold above it, dividend, no way to take the fund's liquidity out, management fee, umbrella overview |
+| `fund.test.js` | The whole sub-fund on its pool: sale, close seeds 75% in $0.80-$1.25 and 25% from $0.20 to $5.00, quote = swap, liquidity from anyone (provide, collect, remove), a sale with a stop price, a sell-off into the backstop, fees into the surplus pot, buyback by holder vote below NAV, new tokens refused below NAV and sold above it, no dividends (refused), no way to take the fund's liquidity out, management fee, umbrella overview |
 | `accounts.test.js` | Vaults: a buy stops at NAV +5%, the leader's own stop, a redemption sells down to NAV -55% and pays the rest in tokens, close. Trading accounts: a session key's buy stops at NAV + its premium, volume cap, withdrawal only to the owner, a batch of trades |
 | `strategy.test.js` | The strategy planner of the dashboard (`docs/app.js`) and of the SDK (`sdk/python/perma/strategy.py`) give the same trades in 403 cases |
 

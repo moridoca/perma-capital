@@ -1,5 +1,5 @@
 // The whole sub-fund on its Uniswap v4 pool: sale -> close seeds the pool -> trading -> fees into the
-// surplus -> holder votes for a buyback, new tokens and a dividend -> management fee. Real v4-core
+// surplus -> holder votes for a buyback and new tokens (no dividends) -> management fee. Real v4-core
 // PoolManager, the real factory and deployers, Hardhat (cancun). No order book anywhere.
 const assert = require('assert')
 const hre = require('hardhat'), { ethers: E } = require('ethers'), fs = require('fs'), path = require('path')
@@ -156,22 +156,14 @@ const reverts = async (p, text) => {
   const id2 = await fund.issueProposalId()
   await send(fund.connect(alice).withdrawIssuanceVotes(id2)); await send(fund.connect(carol).withdrawIssuanceVotes(id2))
 
-  // ---------- dividend from the surplus, pool tokens excluded ----------
+  // ---------- no dividends: the surplus only pays for buybacks ----------
   await send(fund.connect(eve).collectFees())
   const sur = await fund.surplus()
-  await send(fund.proposeSurplusUse(2, sur))
-  await send(fund.connect(alice).voteIssuance(U(400000))); await send(fund.connect(carol).voteIssuance(U(300000)))
-  await send(fund.executeIssuance())
-  await warp(VOTE + 1)
-  const id3 = await fund.issueProposalId()
-  await send(fund.connect(alice).withdrawIssuanceVotes(id3)); await send(fund.connect(carol).withdrawIssuanceVotes(id3))
-  await send(fund.payDividend(sur))
-  const due = await fund.dividendOf(alice.address), aU = await usdc.balanceOf(alice.address)
-  await send(fund.claimDividend(alice.address))
-  assert.strictEqual((await usdc.balanceOf(alice.address)) - aU, due)
-  assert(due > 0n)
-  assert.strictEqual(await fund.dividendOf(await manager.getAddress()), 0n, 'nothing for tokens in the PoolManager')
-  ok('dividend of ' + f6(sur) + ' mUSDC after a vote; Alice claims ' + f6(due) + '; tokens in the pool (fund and other providers) get nothing')
+  await reverts(fund.proposeSurplusUse(2, sur), 'unknown kind')
+  const fnNames = ART.SubFund.abi.filter((x) => x.type === 'function').map((x) => x.name)
+  assert(!fnNames.some((x) => /dividend|settle/i.test(x)), 'no dividend functions: ' + fnNames.join(','))
+  assert(!ART.FundToken.abi.some((x) => x.name === 'settle'), 'no transfer hook into the fund')
+  ok('no dividends: a dividend proposal is refused, the fund has no dividend functions; the surplus (' + f6(sur) + ' mUSDC) only pays for buybacks')
 
   // ---------- permanence, management fee, overview ----------
   const fundFns = ART.SubFund.abi.filter((x) => x.type === 'function').map((x) => x.name)

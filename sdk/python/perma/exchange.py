@@ -316,9 +316,9 @@ class Exchange:
         return self._send(posm.functions.initializePool((c0, c1, fee, tick_spacing, Web3.to_checksum_address(hooks)), sqrt), force_wait=True)
 
     def collect_fees(self, name: str, pos: int) -> Dict[str, Any]:
-        """Collect the fees one of your positions has earned (vault mode: all of the vault's ranges and its dividends)."""
+        """Collect the fees one of your positions has earned (vault mode: all of the vault's ranges)."""
         if self.mode == "vault":
-            return self._send(self.vault.functions.collectDividends(), force_wait=True)
+            return self._send(self.vault.functions.collectFees(), force_wait=True)
         c = self.info.fund(name)["poolC"]
         return self._send(c.functions.collect(pos), lambda rc: {"type": "collect", **{k: px(v) for k, v in c.events.Collected().process_receipt(rc, errors=DISCARD)[0]["args"].items() if k in ("usdcOut", "tokensOut")}}, force_wait=True)
 
@@ -468,8 +468,6 @@ class Exchange:
             return self._relay_result(res, None)
         return self._send(self.info.usdc.functions.mint(Web3.to_checksum_address(to or self.wallet.address), amount), force_wait=True)
 
-    def claim_dividend(self, name: str, holder: Optional[str] = None) -> Dict[str, Any]:
-        return self._send(self.info.fund(name)["fundC"].functions.claimDividend(Web3.to_checksum_address(holder or self.address)), force_wait=True)
 
 
 def _reason(e: Exception) -> str:

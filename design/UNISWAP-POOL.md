@@ -93,7 +93,7 @@ mechanics, not expected market behaviour.
 | Test | Checks |
 |---|---|
 | test/pool.test.js (both token orders) | 8 + 8: FundPool alone |
-| test/fund.test.js | 13: sale, close and seed, quote = swap, liquidity from anyone, stop price, sell-off into the backstop, fees into the surplus, buyback by vote, new tokens refused below NAV and sold above, dividend, permanence, fee and overview |
+| test/fund.test.js | 13: sale, close and seed, quote = swap, liquidity from anyone, stop price, sell-off into the backstop, fees into the surplus, buyback by vote, new tokens refused below NAV and sold above, no dividends (refused), permanence, fee and overview |
 | test/accounts.test.js | 8: vault buy stops at NAV +5%, leader's own stop, redemption sells down to NAV -55% and pays the rest in tokens, close; session key stops at NAV +2%, volume cap, withdrawal only to the owner, batch |
 | test/strategy.test.js | dashboard and SDK planner agree on 403 cases |
 | sdk/python/tests/test_local.py | 8, against test/serve.js |

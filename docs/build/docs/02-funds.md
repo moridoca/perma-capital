@@ -8,7 +8,7 @@
 
 ## NAV and the market price
 
-    NAV per token = (vault cash − declared dividends + the fund's mUSDC in the pool + investedValue) / outstanding supply
+    NAV per token = (vault cash + the fund's mUSDC in the pool + investedValue) / outstanding supply
 
 - Vault cash and the fund's pool holdings are read on-chain.
 - `investedValue` is reported by the GP. This is the one trust assumption of the model; quarterly report files are anchored by hash in `ReportRegistry`, so a later change to a file is visible, but the chain cannot prove its figures are right.
