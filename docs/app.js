@@ -4870,16 +4870,18 @@
   ]
   const pipeGet = () => { try { return JSON.parse(store.get('perma.pipeline') || '[]') } catch (e) { return [] } }
   const pipeAll = () => pipeGet().concat(PIPE_EX.filter((x) => !pipeGet().some((y) => y.name === x.name)))
-  const PK = { acq: { co: '', sec: '', deal: 'addon', plat: '', sel: '' }, mod: { kind: 'vault', item: '' } }
+  const PK = { acq: { co: '', oname: '', sec: '', deal: '', plat: '', sel: '', px: '' }, mod: { kind: 'vault', item: '' } }
   // a styled dropdown over a native select: the select keeps the value and fires change, the button and list show it
-  const sel = (p, label, opts, help) => '<div class="pk"><span>' + label + '</span><div class="dd"><select class="ddnat" data-p="' + p + '" tabindex="-1" aria-hidden="true">' + opts + '</select>' +
-    '<button type="button" class="ddbtn" data-dd aria-haspopup="listbox"></button></div>' + (help ? '<small class="pkhelp">' + help + '</small>' : '') + '</div>'
+  const ddOnly = (p, opts) => '<div class="dd"><select class="ddnat" data-p="' + p + '" tabindex="-1" aria-hidden="true">' + opts + '</select><button type="button" class="ddbtn" data-dd aria-haspopup="listbox"></button></div>'
+  const sel = (p, label, opts, help) => '<div class="pk"><span>' + label + '</span>' + ddOnly(p, opts) + (help ? '<small class="pkhelp">' + help + '</small>' : '') + '</div>'
   const SEC_HUE = { Hospitality: 32, 'Real estate': 210, Agriculture: 105, 'Food & beverage': 12, Healthcare: 350, Software: 265, Industrial: 190, Consumer: 300, Services: 160, Energy: 52, Other: 0 }
   function pickHtml(kind) {
     if (kind === 'acq') return '<div class="pick" data-pick="acq">' +
       '<div class="pkrow">' + sel('co', 'Company', '') + sel('sec', 'Sector', '') + '</div>' +
-      '<div class="pkrow"><div class="pk"><span>Deal</span><div class="pkseg" role="group">' + DEALS.map(([k, l, t]) => '<button type="button" data-pdeal="' + k + '" title="' + esc(t) + '">' + l + '</button>').join('') + '</div></div>' + sel('plat', 'Bolt onto', '') + '</div>' +
-      '<div class="pkrow">' + sel('sel', 'Seller wallet', '', 'Receives the price when the GP closes the deal. Holders see it in the vote.') + '<div class="pk"><span>Price</span><div class="chips" data-ppx></div></div></div>' +
+      '<div class="pkrow pkother" hidden><label class="pk"><span>Company name</span><input data-pother placeholder="Name of the company" autocomplete="off" spellcheck="false"></label><div class="pk"><span>&nbsp;</span><small class="pkhelp">To keep it for next time, add it to the pipeline below.</small></div></div>' +
+      '<div class="pkrow"><div class="pk"><span>Deal</span><div class="pkseg" role="group">' + DEALS.map(([k, l, t]) => '<button type="button" data-pdeal="' + k + '" title="' + esc(t) + '">' + l + '</button>').join('') + '</div><small class="pkhelp" data-pdealhelp></small></div>' +
+        '<div class="pk pkplat"><span>Bolt onto</span>' + ddOnly('plat', '') + '<small class="pkhelp" data-pplathelp></small></div></div>' +
+      '<div class="pkrow">' + sel('sel', 'Seller wallet', '', 'Receives the price when the GP closes the deal. Holders see it in the vote.') + '<div class="pk"><span>Price</span>' + ddOnly('px', '') + '<small class="pkhelp" data-ppxhelp></small></div></div>' +
       '<details class="pknew"><summary>Add a company to the pipeline</summary><div class="pkrow">' +
         '<label class="pk"><span>Name</span><input data-pn="name" placeholder="Company name" autocomplete="off"></label>' + sel('nsec', 'Sector', SECTORS.map((x) => opt(x, x, false, '', '', SEC_HUE[x])).join('')) + '</div><div class="pkrow">' +
         '<label class="pk"><span>City</span><input data-pn="city" placeholder="City" autocomplete="off"></label><label class="pk"><span>Asking price (mUSDC)</span><input data-pn="ask" inputmode="decimal" placeholder="0" autocomplete="off"></label></div>' +
@@ -4898,22 +4900,32 @@
       setOpts(box.querySelector('[data-p="co"]'), opt('', 'Choose a company…', !P.co) + pipe.map((c) => opt(c.name, c.name, P.co === c.name, [c.city, c.sector].filter(Boolean).join(' · '), c.ex ? 'example' : c.ask ? 'asks ' + fM(c.ask) : '', SEC_HUE[c.sector])).join('') +
         opt('__other', 'Another company', P.co === '__other', 'type its name in the field below'))
       setOpts(box.querySelector('[data-p="sec"]'), opt('', 'Choose a sector…', !P.sec) + SECTORS.map((x) => opt(x, x, P.sec === x, '', '', SEC_HUE[x])).join(''))
+      box.querySelector('.pkother').hidden = P.co !== '__other'
       const plats = ax ? [...new Set(ax.acqs.map((a) => a.name.split(' · ')[0]))] : []
-      const platEl = box.querySelector('[data-p="plat"]')
-      setOpts(platEl, plats.length ? opt('', 'Choose the holding…', !P.plat) + plats.map((x) => opt(x, x, P.plat === x, 'owned by the fund')).join('') : opt('', P.deal === 'addon' ? 'The fund owns no company yet' : 'Only for an add-on', true))
+      // an add-on attaches to a company the fund owns: with none yet, the first deal is a platform
+      if (!P.dealSet || (P.deal === 'addon' && !plats.length)) P.deal = plats.length ? 'addon' : 'platform'
+      box.querySelectorAll('[data-pdeal]').forEach((b) => { const off = b.dataset.pdeal === 'addon' && !plats.length
+        b.setAttribute('aria-pressed', String(b.dataset.pdeal === P.deal)); b.disabled = off; b.title = off ? 'The fund owns no company yet: an add-on needs one to attach to' : DEALS.find((x) => x[0] === b.dataset.pdeal)[2] })
+      box.querySelector('[data-pdealhelp]').textContent = (DEALS.find((x) => x[0] === P.deal) || ['', '', ''])[2].replace(/^./, (c) => c.toUpperCase()) + '.'
+      const platWrap = box.querySelector('.pkplat'), platEl = box.querySelector('[data-p="plat"]')
+      platWrap.classList.toggle('off', P.deal !== 'addon')
+      setOpts(platEl, plats.length ? opt('', 'Choose the company it joins…', !P.plat) + plats.map((x) => opt(x, x, P.plat === x, 'owned by the fund')).join('') : opt('', 'No company owned yet', true))
       platEl.disabled = P.deal !== 'addon' || !plats.length
-      box.querySelectorAll('[data-pdeal]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pdeal === P.deal)))
+      box.querySelector('[data-pplathelp]').textContent = P.deal === 'addon' ? 'The company this one is merged into.' : plats.length ? 'Only for an add-on.' : 'Add-ons become possible once the fund owns a company.'
       const co = pipe.find((c) => c.name === P.co), sellers = []
       if (co && co.seller) sellers.push([co.seller, 'Seller of ' + co.name, 'from the pipeline'])
       if (ax) for (const a of ax.acqs) if (!sellers.some((x) => x[0].toLowerCase() === a.seller.toLowerCase())) sellers.push([a.seller, a.name.split(' · ')[0], 'earlier seller'])
       if (d && d.gp && !sellers.some((x) => x[0].toLowerCase() === d.gp.toLowerCase())) sellers.push([d.gp, 'Closing account: the GP wallet', 'GP pays the seller off-chain'])
       setOpts(box.querySelector('[data-p="sel"]'), opt('', 'Choose who receives the price…', !P.sel) + sellers.map(([a, l, t]) => opt(a, l, P.sel === a, a, t)).join('') + opt('__type', 'Another wallet', P.sel === '__type', 'type the address in the field below'))
-      const free = d ? d.freeCash : 0n, chips = []
-      if (co && co.ask) chips.push(['ask', 'Asking ' + fM(co.ask), BigInt(Math.round(co.ask)) * U6])
-      for (const pc of [10, 25]) chips.push(['p' + pc, pc + '% of free cash', (free * BigInt(pc)) / 100n])
-      chips.push(['all', 'All free cash', free])
-      const cx = box.querySelector('[data-ppx]'), ch = chips.map(([k, l, v]) => '<button type="button" class="chip" data-ppxv="' + v + '"' + (v > free || v === 0n ? ' disabled title="Above free vault cash"' : '') + '>' + esc(l) + '</button>').join('')
-      if (cx.dataset.h !== ch) { cx.innerHTML = ch; cx.dataset.h = ch }
+      // price: asking price or a share of the fund's free vault cash, with the amount shown; or typed
+      const free = d ? d.freeCash : 0n, px = []
+      if (co && co.ask) px.push(['ask', 'Asking price', BigInt(Math.round(co.ask)) * U6])
+      for (const pc of [5, 10, 25, 50]) px.push(['p' + pc, pc + '% of free cash', (free * BigInt(pc)) / 100n])
+      px.push(['all', 'All free cash', free])
+      const tagOf = (v) => free === 0n ? 'no free cash yet' : v > free ? 'above free cash' : ''
+      setOpts(box.querySelector('[data-p="px"]'), opt('', 'Choose a price…', !P.px) + px.map(([k, l, v]) => opt(k + ':' + v, l, P.px.split(':')[0] === k, amt(v) + ' mUSDC', tagOf(v))).join('') +
+        opt('__type', 'Another amount', P.px === '__type', 'type it in the field below'))
+      const ph = box.querySelector('[data-ppxhelp]'); if (ph) ph.textContent = free === 0n ? 'The fund has no free vault cash yet: it comes with the closed sale.' : 'Free vault cash: ' + amt(free) + ' mUSDC. A vote can ask for at most this.'
     })
     document.querySelectorAll('[data-pick="mod"]').forEach((box) => {
       const P = PK.mod, it = box.querySelector('[data-p="item"]')
@@ -4973,28 +4985,34 @@
     if (box.dataset.pick === 'acq') {
       const P = PK.acq, co = pipeAll().find((c) => c.name === P.co)
       if (co && !P.sec) P.sec = co.sector || ''
-      const name = co ? co.name : P.co === '__other' ? (row.querySelector('[data-k="memo"]').value.split(' · ')[0] || '') : ''
+      const name = co ? co.name : P.co === '__other' ? P.oname.trim() : ''
       const deal = P.deal === 'addon' ? (P.plat ? 'add-on to ' + P.plat : 'add-on') : P.deal === 'stake' ? 'minority stake' : 'platform'
       if (name) put('memo', [name, P.sec, deal].filter(Boolean).join(' · '))
       if (P.sel && P.sel !== '__type') put('to', P.sel)
       if (P.sel === '__type') { const el = row.querySelector('[data-k="to"]'); if (el) { el.value = ''; el.focus() } }
+      if (P.px && P.px !== '__type') put('a', E.formatUnits(BigInt(P.px.split(':')[1]), D))
+      if (P.px === '__type') { const el = row.querySelector('[data-k="a"]'); if (el) { el.value = ''; el.focus() } }
     } else {
       const P = PK.mod, it = (P.kind === 'vault' ? (state.vaults || []).map((v) => [v.addr, 'Vault: ' + v.name]) : state.funds.map((f) => [f.fund, 'Fund: ' + f.name])).find((x) => x[0] === P.item)
       if (it) { put('to', it[0]); put('memo', it[1]) }
     }
     pickRefresh(); updateActions()
   }
+  document.addEventListener('input', (e) => { const t = e.target; if (!t.hasAttribute || !t.hasAttribute('data-pother')) return
+    PK.acq.oname = t.value; document.querySelectorAll('[data-pother]').forEach((x) => { if (x !== t) x.value = t.value }); pickApply(t.closest('[data-pick]')) })
   document.addEventListener('change', (e) => {
     const t = e.target, box = t.closest && t.closest('[data-pick]'); if (!box || !t.dataset.p || t.dataset.p === 'nsec') return
     const P = PK[box.dataset.pick]; P[t.dataset.p] = t.value; P.touched = true
-    if (t.dataset.p === 'co') { const co = pipeAll().find((c) => c.name === t.value); P.sec = co ? co.sector || '' : P.sec; P.sel = co && co.seller ? co.seller : '' }
+    if (t.dataset.p === 'co') { const co = pipeAll().find((c) => c.name === t.value); P.sec = co ? co.sector || '' : P.sec; P.sel = co && co.seller ? co.seller : ''
+      if (/^ask:/.test(P.px)) P.px = co && co.ask ? 'ask:' + BigInt(Math.round(co.ask)) * U6 : ''
+      if (t.value === '__other') setTimeout(() => { const i = box.querySelector('[data-pother]'); if (i) i.focus() }, 0) }
     if (t.dataset.p === 'kind') P.item = ''
     pickApply(box)
   })
   document.addEventListener('click', (e) => {
     const t = e.target.closest && e.target.closest('[data-pdeal],[data-ppxv],[data-pnsave],[data-pndel]'); if (!t) return
     const box = t.closest('[data-pick]'), row = box.closest('[data-a]')
-    if (t.dataset.pdeal) { PK.acq.deal = t.dataset.pdeal; return pickApply(box) }
+    if (t.dataset.pdeal) { if (t.disabled) return; PK.acq.deal = t.dataset.pdeal; PK.acq.dealSet = true; return pickApply(box) }
     if (t.dataset.ppxv) { const el = row.querySelector('[data-k="a"]'); el.value = E.formatUnits(BigInt(t.dataset.ppxv), D); updateActions(); return }
     if (t.hasAttribute('data-pndel')) { const n = PK.acq.co; store.set('perma.pipeline', JSON.stringify(pipeGet().filter((c) => c.name !== n))); PK.acq.co = ''; return pickApply(box) }
     const g = (k) => (box.querySelector('[data-pn="' + k + '"]').value || '').trim(), name = g('name'), seller = g('seller'), ask = Number(g('ask').replace(/[,\s_]/g, ''))
