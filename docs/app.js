@@ -448,11 +448,13 @@
       const amt0 = e.name === 'InvestmentsMarked' ? Number(e.args[1]) / 1e6 : e.name === 'CapitalDeployed' ? Number(e.args[1]) / 1e6 : e.name === 'ProceedsReturned' ? Number(e.args[1]) / 1e6 : e.name === 'DividendPaid' ? Number(e.args[0]) / 1e6 : e.name === 'IssueHarvested' ? Number(e.args[1]) / 1e6 : null
       return { t, kind: NA_EV[e.name][1], label: NA_EV[e.name][0], amt: amt0 }
     })
-    body.innerHTML = naSvg(P, marks, false) + (marks.length ? '<div class="na-ev"><h4>Events in this range</h4>' + marks.slice().reverse().slice(0, 8).map((m) => '<div><i class="mk ' + m.kind + '"></i><span>' + esc(clock(Math.round(m.t), true)) + '</span><b>' + esc(m.label) + '</b><em>' + (m.amt != null ? (m.kind === 'm' ? 'to ' : '') + f0(m.amt) : '') + '</em></div>').join('') + '</div>' : '') +
+    body.innerHTML = naSvg(P, marks, false) +
       '<p class="note">Net assets = vault cash + the fund\'s cash in its pool positions + investments at the GP\'s valuation, each read from the contract at that block. Read from ' + esc(H.url.replace(/^https?:\/\//, '').split('/')[0]) + '.</p>'
-    box._pts = P
+    box._pts = P; naHideCls(box)
   }
   // Stacked areas (investments, pool cash, vault cash), the net assets line, NAV per token on its own axis, event marks.
+  const NAHIDE = new Set(['mk'])
+  const naHideCls = (box) => { ['inv', 'pol', 'cash', 'nav', 'mk'].forEach((k) => box.classList.toggle('hide-' + k, NAHIDE.has(k))) }
   function naSvg(P, marks, navOnly) {
     const W = 920, H = 320, L0 = 70, R0 = navOnly ? 20 : 70, T = 14, B = 34
     const t0 = P[0].t, t1 = P[P.length - 1].t || t0 + 1, x = (t) => L0 + (W - L0 - R0) * (t - t0) / ((t1 - t0) || 1)
@@ -469,7 +471,10 @@
       if (nv.length > 1) { s += '<polyline class="nav" points="' + P.map((p, i) => (isNum(navs[i]) ? x(p.t).toFixed(1) + ',' + ny(navs[i]).toFixed(1) : '')).filter(Boolean).join(' ') + '"/>'; s += [nmn, (nmn + nmx) / 2, nmx].map((v) => '<text x="' + (W - R0 + 8) + '" y="' + (ny(v) + 4).toFixed(1) + '" class="ax nv">$' + v.toFixed(3) + '</text>').join('') }
     }
     s += '<polyline class="na" points="' + P.map((p) => x(p.t).toFixed(1) + ',' + y(p.na).toFixed(1)).join(' ') + '"/><line id="na-cur" class="cur" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" visibility="hidden"/><rect class="hit" x="' + L0 + '" y="' + T + '" width="' + (W - L0 - R0) + '" height="' + (H - T - B) + '"/></svg><div class="na-tip" id="na-tip" hidden></div></div>'
-    s += '<div class="na-leg">' + (navOnly ? '<span><i class="na"></i>NAV per token</span>' : '<span><i class="na"></i>Net assets</span><span><i class="a-inv"></i>Investments (GP valuation)</span><span><i class="a-pol"></i>Cash in the pool</span><span><i class="a-cash"></i>Vault cash</span><span><i class="nav"></i>NAV per token (right)</span>' + (marks.length ? '<span><i class="mk"></i>Events</span>' : '')) + '</div>'
+    // legend entries switch their layer on and off (kept for the session; events start off)
+    const tg = (k, ic, lab) => '<button type="button" data-natog="' + k + '" aria-pressed="' + !NAHIDE.has(k) + '"><i class="' + ic + '"></i>' + lab + '</button>'
+    s += '<div class="na-leg">' + (navOnly ? '<span><i class="na"></i>NAV per token</span>' : '<span><i class="na"></i>Net assets</span>' + tg('inv', 'a-inv', 'Investments (GP valuation)') + tg('pol', 'a-pol', 'Cash in the pool') + tg('cash', 'a-cash', 'Vault cash') +
+      tg('nav', 'nav', 'NAV per token (right)') + (marks.length ? tg('mk', 'mk', 'Events') : '')) + '</div>'
     return s
   }
   function naHover(ev) {
@@ -972,7 +977,7 @@
         } else if (ev.name === 'Swapped' && lastNav !== null) {
           // average price of the trade: mUSDC per token
           const [u, tk] = ev.args[2] ? [ev.args[3], ev.args[4]] : [ev.args[4], ev.args[3]]
-          if (tk > 0n) pts.push({ t, nav: lastNav, price: num((u * 10n ** 6n) / tk) })
+          if (tk > 0n) pts.push({ t, nav: lastNav, price: num((u * 10n ** 6n) / tk), side: ev.args[2] ? 1 : -1 })
         }
       }
     }
@@ -2394,7 +2399,10 @@
     const ext = new Set(), out = new Set()
     funds.forEach((f, i) => { const sc = state.scan[i]; (sc ? sc.events : []).forEach((e) => { if (e.name === 'CapitalDeployed' && String(e.args[0]).toLowerCase() === acct) ext.add(e.tx); if (e.name === 'ProceedsReturned') out.add(e.tx) }) })
     const isDep = (x) => x.asset === -1 && ((x.d > 0n && (x.from === ZERO || ext.has(x.tx))) || (x.d < 0n && (x.to === ZERO || out.has(x.tx))))
-    const at = (i, t, key) => { let v = null; for (const pt of series[i]) { if (pt.t > t) break; v = pt[key] } return v == null ? 1 : v }
+    // a trade's average price carries the pool fee (a buy pays above the pool price, a sale gets below it); take
+    // the fee out so the history is valued at the pool price, like the last point and the tiles above the chart
+    const fee = funds.map((f, i) => ((metaOf(i) || {}).fee || 3000) / 1e6)
+    const at = (i, t, key) => { let v = null, sd = 0; for (const pt of series[i]) { if (pt.t > t) break; v = pt[key]; sd = pt.side || 0 } if (v == null) return 1; return key === 'price' && sd ? (sd > 0 ? v * (1 - fee[i]) : v / (1 - fee[i])) : v }
     // cost basis per fund: the mUSDC that left the wallet in the same transaction as tokens came in (average cost on the way out)
     const usdcByTx = {}; h.xf.forEach((x) => { if (x.asset === -1) usdcByTx[x.tx] = (usdcByTx[x.tx] || 0) + num(x.d) })
     const bal = funds.map(() => 0), cost = funds.map(() => 0); let cash = 0, dep = 0, j = 0
@@ -2430,25 +2438,30 @@
     const t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
     const pts = pfSeries(t0, t1, 160); if (!pts) return ''
     const ys = pts.map((p) => (mode === 'profit' ? p.v - p.dep : p.v))
-    const W = 1100, H = 260, L = 4, R = 62, T = 10, B = 30, iw = W - L - R, ih = H - T - B
+    const W = 1100, H = 260, L = 4, R = 100, T = 10, B = 30, iw = W - L - R, ih = H - T - B
     let mn = Math.min(...ys), mx = Math.max(...ys); if (mx - mn < 1) { mx += 1; mn -= 1 } const pd = (mx - mn) * 0.08; mn -= pd; mx += pd
     const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn)
     const line = ys.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
     const col = '#5DCAA5'
     let g = ''
-    for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 8) + '" y="' + (yy + 4).toFixed(1) + '">' + fM(v) + '</text>' }
-    const fmtD = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+    // axis labels as precise as the gap between grid lines needs: fM would print 99,993 and 100,001 both as "100k"
+    const gap = (mx - mn) / 4, fy = (v) => (gap >= 2000 ? fM(v) : '$' + v.toLocaleString('en-US', { minimumFractionDigits: gap < 10 ? 2 : 0, maximumFractionDigits: gap < 10 ? 2 : 0 }))
+    for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 8) + '" y="' + (yy + 4).toFixed(1) + '">' + fy(v) + '</text>' }
+    // dates along the bottom; within two days the time of day, else every label would read the same day
+    const span = pts[pts.length - 1].t - pts[0].t
+    const fmtD = (t) => { const dt = new Date(t * 1000); return span < 2 * 86400 ? dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }
     for (let k = 0; k <= 4; k++) { const i = Math.round((pts.length - 1) * k / 4); g += '<text class="lb" x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 4 ? 'end' : 'middle') + '">' + fmtD(pts[i].t) + '</text>' }
     // the points for the pointer: x in viewBox units, the value and the time
-    const data = esc(JSON.stringify({ L, iw, T, ih, W, mn, mx, v: ys.map((v) => Math.round(v * 100) / 100), t: pts.map((p) => p.t) }))
+    const r2 = (v) => Math.round(v * 100) / 100
+    const data = esc(JSON.stringify({ L, iw, T, ih, W, H, mn, mx, v: ys.map(r2), t: pts.map((p) => p.t), a: pts.map((p) => r2(p.v)), pr: pts.map((p) => r2(p.v - p.dep)), c: pts.map((p) => r2(p.cash)), k: pts.map((p) => r2(p.tm)), dp: pts.map((p) => r2(p.dep)) }))
     const lv = ys[ys.length - 1]
     return '<div class="pfbar"><div class="seg sm">' + [['value', 'Account value'], ['profit', 'Profit']].map(([k, l]) => '<button data-pfm="' + k + '" aria-pressed="' + (mode === k) + '">' + l + '</button>').join('') + '</div>' +
       '<span class="pfread"><b id="pfrv">' + money2(lv) + '</b><small id="pfrd">' + esc(dLong(pts[pts.length - 1].t)) + '</small></span>' +
       '<div class="seg sm">' + Object.keys(PF_RANGES).map((k) => '<button data-pfr="' + k + '" aria-pressed="' + (rg === k) + '">' + k + '</button>').join('') + '</div></div>' +
-      '<svg class="pfsvg pfmain" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (mode === 'profit' ? 'Profit' : 'Account value') + ' over time" data-pfv="' + data + '" data-last="' + esc(money2(lv) + '|' + dLong(pts[pts.length - 1].t)) + '">' + g +
+      '<div class="pfwrap"><div class="pftip" id="pftip" hidden></div><svg class="pfsvg pfmain" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (mode === 'profit' ? 'Profit' : 'Account value') + ' over time" data-pfv="' + data + '" data-last="' + esc(money2(lv) + '|' + dLong(pts[pts.length - 1].t)) + '">' + g +
       '<path d="' + line + ' L' + x(pts.length - 1).toFixed(1) + ' ' + (T + ih) + ' L' + L + ' ' + (T + ih) + ' Z" fill="' + col + '" fill-opacity=".10"/><path d="' + line + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linejoin="round"/>' +
       '<line class="pfx" id="pfxl" x1="0" x2="0" y1="' + T + '" y2="' + (T + ih) + '" visibility="hidden"/><circle id="pfxd" r="4.5" fill="' + col + '" visibility="hidden"/>' +
-      '<rect x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '" fill="transparent" class="pfhit"/></svg>'
+      '<rect x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '" fill="transparent" class="pfhit"/></svg></div>'
   }
   function pfHover(svg, clientX) {
     let d; try { d = JSON.parse(svg.dataset.pfv) } catch (e) { return }
@@ -2459,9 +2472,19 @@
     if (l) { l.setAttribute('x1', px); l.setAttribute('x2', px); l.setAttribute('visibility', 'visible') }
     if (c) { c.setAttribute('cx', px); c.setAttribute('cy', py); c.setAttribute('visibility', 'visible') }
     const rv = $('pfrv'), rd = $('pfrd'); if (rv) rv.textContent = money2(d.v[i]); if (rd) rd.textContent = dLong(d.t[i])
+    // the field next to the pointer: what the account held at that moment
+    const tip = $('pftip'); if (!tip || !d.a) return
+    const sg = (v) => (v >= 0 ? '+' : '−') + money2(Math.abs(v)), row = (k, v, cl) => '<div><span>' + k + '</span><b' + (cl ? ' class="' + cl + '"' : '') + '>' + v + '</b></div>'
+    tip.innerHTML = '<div class="pft-h">' + esc(dLong(d.t[i])) + ' · ' + new Date(d.t[i] * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '</div>' +
+      row('Account value', money2(d.a[i])) + row('Profit', sg(d.pr[i]), d.pr[i] >= 0 ? 'up' : 'dn') + row('Tokens at market', money2(d.k[i])) + row('Cash', money2(d.c[i])) + row('Deposited', money2(d.dp[i]))
+    tip.hidden = false
+    const box = tip.parentElement.getBoundingClientRect(), xpx = px / d.W * r.width + (r.left - box.left), ypx = py / d.H * r.height + (r.top - box.top), tw = tip.offsetWidth, th = tip.offsetHeight
+    tip.style.left = Math.round(xpx + 14 + tw > box.width ? xpx - 14 - tw : xpx + 14) + 'px'
+    tip.style.top = Math.round(Math.max(4, Math.min(box.height - th - 4, ypx - th / 2))) + 'px'
   }
   function pfHoverEnd(svg) {
     ;['#pfxl', '#pfxd'].forEach((q) => { const el = svg.querySelector(q); if (el) el.setAttribute('visibility', 'hidden') })
+    const tip = $('pftip'); if (tip) tip.hidden = true
     const [v, t] = String(svg.dataset.last || '|').split('|'), rv = $('pfrv'), rd = $('pfrd'); if (rv) rv.textContent = v; if (rd) rd.textContent = t
   }
   const PF_COL = ['#C5F442', '#9DBEFF', '#FF7A45', '#86DC8E', '#F2C94C', '#C9A0FF']
@@ -2495,7 +2518,7 @@
     let today = '', prof = '', profSub = ''
     const divs = state.funds.reduce((a0, f, i) => a0 + ((state.scan[i] || {}).events || []).filter((e) => e.name === 'DividendClaimed' && String(e.args[0]).toLowerCase() === state.account.toLowerCase()).reduce((b0, e) => b0 + num(e.args[1]), 0), 0)
     let unr = '', unrSub = ''
-    if (cur2) { const [p0, p1] = cur2, d0 = (p1.v - p1.dep) - (p0.v - p0.dep); today = (d0 >= 0 ? '+' : '−') + money2(Math.abs(d0)).replace('−', '') + ' today (' + (p0.v ? pcs(d0 / p0.v) : '–') + ')'
+    if (cur2) { const [p0, p1] = cur2, d0 = (p1.v - p1.dep) - (p0.v - p0.dep); const base = p0.v > 0 ? p0.v : p1.dep; today = (d0 >= 0 ? '+' : '−') + money2(Math.abs(d0)).replace('−', '') + ' today' + (base > 0 ? ' (' + pcs(d0 / base) + ')' : '')
       const pr = p1.v - p1.dep + divs; prof = (pr >= 0 ? '+' : '−') + money2(Math.abs(pr)); profSub = p1.dep > 0 ? pcs(pr / p1.dep) + ' on ' + money2(p1.dep).replace(/\.\d\d$/, '') + ' deposited' : 'no deposits found'
       const u = p1.tm - p1.cost; unr = (u >= 0 ? '+' : '−') + money2(Math.abs(u)); unrSub = 'value ' + money2(p1.tm).replace(/\.\d\d$/, '') + ' · cost ' + money2(p1.cost).replace(/\.\d\d$/, '') }
     // the page: KPIs, the account chart, allocation next to the holdings
@@ -5022,6 +5045,8 @@
   document.addEventListener('change', (e) => { if (e.target && e.target.id === 'rbfile' && e.target.files && e.target.files.length) { const fs = [...e.target.files]; e.target.value = ''; rbImport(fs).catch((x) => log('Import failed: ' + (x.message || x), true)) } })
   // Net assets history: open from any [data-nachart], switch range, close on ✕ / backdrop / Esc, hover for values
   document.addEventListener('click', (e) => {
+    const g = e.target.closest && e.target.closest('[data-natog]')
+    if (g) { const k = g.dataset.natog; if (NAHIDE.has(k)) NAHIDE.delete(k); else NAHIDE.add(k); g.setAttribute('aria-pressed', String(!NAHIDE.has(k))); const box = $('namodal'); if (box) naHideCls(box); return }
     const t = e.target.closest && e.target.closest('[data-nachart],[data-narange],[data-naclose]'); if (!t) return
     if (t.dataset.naclose) { closeNA(); return }
     openNA(t.dataset.narange || null).catch(() => {})
