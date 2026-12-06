@@ -5027,49 +5027,8 @@
     const box = t.closest('[data-pick]'), raw = box.closest('[data-a]').querySelector('.pkraw [data-k="' + t.dataset.pmirror + '"]'); if (raw) raw.value = t.value
     if (box.dataset.pick === 'mod' && t.dataset.pmirror === 'memo') {}
     pickSum(box); updateActions() })
-  // >>> styled dropdowns
-  const ddRow = (o) => { const h = o.dataset.h
-    return (h != null ? '<i class="dddot" style="--h:' + h + '"></i>' : '') + '<span class="ddtx"><b>' + esc(o.textContent) + '</b>' + (o.dataset.s ? '<small>' + esc(o.dataset.s) + '</small>' : '') + '</span>' + (o.dataset.t ? '<em class="ddtag">' + esc(o.dataset.t) + '</em>' : '') }
-  function ddSync() {
-    document.querySelectorAll('.pick .dd').forEach((dd) => {
-      const s = dd.querySelector('select'), b = dd.querySelector('.ddbtn'), o = s.selectedOptions[0]
-      const html = (o ? ddRow(o) : '') + '<span class="ddchev"></span>'
-      if (b.dataset.h !== html) { b.innerHTML = html; b.dataset.h = html }
-      b.disabled = s.disabled; b.classList.toggle('ph', !o || o.value === '')
-    })
-  }
-  let ddOpen = null
-  function ddClose() { const p = $('ddpop'); if (p) p.remove(); if (ddOpen) ddOpen.setAttribute('aria-expanded', 'false'); ddOpen = null }
-  function ddShow(btn) {
-    ddClose()
-    const s = btn.parentNode.querySelector('select'), opts = [...s.options].filter((o) => o.value !== '')
-    if (!opts.length) return
-    const pop = document.createElement('div'); pop.id = 'ddpop'; pop.className = 'ddpop'; pop.setAttribute('role', 'listbox')
-    pop.innerHTML = (opts.length > 6 ? '<input class="ddq" placeholder="Search…" autocomplete="off" spellcheck="false">' : '') +
-      '<div class="ddlist">' + opts.map((o) => '<button type="button" role="option" data-ddv="' + esc(o.value) + '" aria-selected="' + (o.value === s.value) + '">' + ddRow(o) + '<span class="ddok">✓</span></button>').join('') + '</div>'
-    document.body.appendChild(pop)
-    const r = btn.getBoundingClientRect(), h = pop.offsetHeight, below = innerHeight - r.bottom
-    pop.style.left = (r.left + scrollX) + 'px'; pop.style.width = r.width + 'px'
-    pop.style.top = (below < h + 12 && r.top > h + 12 ? r.top + scrollY - h - 6 : r.bottom + scrollY + 6) + 'px'
-    ddOpen = btn; btn.setAttribute('aria-expanded', 'true'); pop._sel = s
-    pop._at = Date.now()
-    const q = pop.querySelector('.ddq'); if (q) { q.focus({ preventScroll: true }); q.oninput = () => { const t = q.value.toLowerCase(); pop.querySelectorAll('[data-ddv]').forEach((x) => { x.hidden = !x.textContent.toLowerCase().includes(t) }) } }
-    else (pop.querySelector('[aria-selected="true"]') || pop.querySelector('[data-ddv]')).focus({ preventScroll: true })
-  }
-  document.addEventListener('click', (e) => {
-    const b = e.target.closest && e.target.closest('[data-dd]')
-    if (b) { if (ddOpen === b) ddClose(); else ddShow(b); return }
-    const v = e.target.closest && e.target.closest('#ddpop [data-ddv]')
-    if (v) { const s = $('ddpop')._sel; s.value = v.dataset.ddv; ddClose(); s.dispatchEvent(new Event('change', { bubbles: true })); return }
-    if (!(e.target.closest && e.target.closest('#ddpop'))) ddClose()
-  })
-  document.addEventListener('keydown', (e) => {
-    const p = $('ddpop'); if (!p) return
-    if (e.key === 'Escape') { const b = ddOpen; ddClose(); if (b) b.focus(); return }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const xs = [...p.querySelectorAll('[data-ddv]')].filter((x) => !x.hidden), i = xs.indexOf(document.activeElement); const n = xs[Math.max(0, Math.min(xs.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]; if (n) n.focus() }
-    if (e.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('ddq')) { const f = [...p.querySelectorAll('[data-ddv]')].find((x) => !x.hidden); if (f) f.click() }
-  })
-  window.addEventListener('scroll', (e) => { const p = $('ddpop'); if (ddOpen && p && Date.now() - p._at > 250 && !(e.target.closest && e.target.closest('#ddpop'))) ddClose() }, true)
+  // >>> styled dropdowns: docs/dropdowns.js upgrades every select on the page; the pickers call its sync
+  const ddSync = () => { if (window.PermaDD) window.PermaDD.sync() }
   // the chosen values fill the action's own fields
   function pickApply(box) {
     const row = box.closest('[data-a]'), put = (k, v) => { const el = row.querySelector('[data-k="' + k + '"]'); if (el && v != null) el.value = v }
