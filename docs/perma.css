@@ -1292,3 +1292,15 @@ body.na-open { overflow: hidden; }
 .pkfin .pk input:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
 .pkf.hi { background: color-mix(in srgb, var(--accent) 10%, var(--panel2)); } .pkf.hi b { color: var(--accent); }
 .gfin { margin: 4px 0 10px; } .gfin .pkf { background: var(--panel2); }
+
+/* styled dropdowns everywhere (docs/dropdowns.js): the native select stays, hidden, under the button */
+.dd { position: relative; }
+.ddnat { position: absolute !important; inset: 0; opacity: 0 !important; visibility: hidden; pointer-events: none; width: 100% !important; }
+.ddauto { display: inline-block; min-width: 150px; vertical-align: middle; }
+.ddauto .ddbtn { min-height: 38px; padding: 6px 10px; border-radius: 10px; gap: 8px; }
+.ddauto .ddtx b { font-size: 13px; }
+.field .ddauto, .ofield .ddauto { flex: 1; min-width: 0; } .field .ddauto .ddbtn, .ofield .ddauto .ddbtn { border: 0; background: transparent; padding-left: 0; }
+.field .ddauto .ddtx b { font-size: 15px; }
+.stcard .ddauto { min-width: 110px; } .stcard .ddauto .ddbtn { min-height: 30px; padding: 3px 8px; border-radius: 6px; background: var(--panel2); }
+.deckper .ddauto .ddbtn { min-height: 32px; }
+.ddlist button:disabled { opacity: .4; cursor: not-allowed; }
