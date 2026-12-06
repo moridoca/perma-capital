@@ -33,6 +33,7 @@ curl -s https://perma-relay.vercel.app/info -d '{"type":"allMids"}'
 - `orders`: `{ account, orders: [{ order, sig }, …] }`, up to 10, each its own transaction.
 - `"wait": false` answers as soon as the transaction is sent (`{ tx }`); watch the receipt yourself.
 - A refused order answers **422** with the contract's reason and costs nothing.
+- `"dryRun": true` (on `order` and `orders`) checks a signed order without sending it: the signature, the account and a simulation against the chain. It answers what the contract would do, `{ "dryRun": true, "out": "…", "used": "…", "gas": "…" }` (for a buy: tokens received and mUSDC spent; for a sell: mUSDC received and tokens sold, 6 decimals), or the 422 refusal. It is free and leaves the nonce unused, so the same signed order can be sent afterwards. The Lab's **Simulate** button uses it.
 
 ## Signing an order (EIP-712)
 
@@ -62,4 +63,4 @@ const sig = await apiKey.signTypedData(
 
 ## Limits
 
-60 orders a minute per account; per IP 120 requests a minute (`/info` 600), 5 key approvals and 20 faucet calls an hour.
+60 orders a minute per account; per IP 120 requests a minute (`/info` 600), 5 key approvals and 20 faucet calls an hour. A request over a limit answers **429**. Dry runs count like orders. `GET /health` says whether the limits are counted across all of the relay's instances (`"limits": "shared"`) or per instance.

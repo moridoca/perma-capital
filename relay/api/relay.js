@@ -2,8 +2,11 @@
 // Environment: RELAY_PK, RPC_URL, FACTORY, CHAIN_ID, optional USDC + FAUCET=1, ALLOW_ORIGIN,
 // MAX_GWEI (fee cap per gas, default 1), MIN_BALANCE_ETH (reserve below which /enable and /faucet pause, default 0.001).
 // FROM_BLOCK: the factory's deploy block, for /info event searches (found by bisection if not given).
+// UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN (or KV_REST_API_URL + KV_REST_API_TOKEN, as Vercel's Upstash
+// integration names them): optional shared store, so the rate limits count across all instances (relay/limits.js).
 const { ethers: E } = require('ethers')
 const { createRelay } = require('../relay')
+const { storeFromEnv } = require('../limits')
 
 let relay = null
 function get () {
@@ -14,7 +17,7 @@ function get () {
   const wallet = new E.Wallet(process.env.RELAY_PK, provider)
   relay = createRelay({ wallet, factory: E.getAddress(process.env.FACTORY), chainId, usdc: process.env.USDC || null, faucet: process.env.FAUCET === '1',
     maxFeeGwei: process.env.MAX_GWEI || '1', minBalance: E.parseEther(process.env.MIN_BALANCE_ETH || '0.001'),
-    fromBlock: process.env.FROM_BLOCK ? Number(process.env.FROM_BLOCK) : null })
+    fromBlock: process.env.FROM_BLOCK ? Number(process.env.FROM_BLOCK) : null, store: storeFromEnv() })
   return relay
 }
 

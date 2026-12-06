@@ -9,7 +9,7 @@
   // The Lab's API key lives only here: never in the page's HTML, storage or a request. Leaving the Lab forgets it.
   let labKey = null
   const forgetKey = () => { labKey = null; S.lab.keyAddr = null }
-  const S = { acct: {}, sec: 'build', doc: 'introduction', ref: null, md: {}, copies: [], lab: { mode: 'info', type: 'allMids', hist: [] }, meta: null, codeTab: 'curl', q: '' }
+  const S = { acct: {}, sec: 'build', doc: 'introduction', ref: null, md: {}, copies: [], lab: { mode: 'info', type: 'allMids', hist: [], lat: {}, codeTab: 'curl' }, meta: null, codeTab: 'curl', q: '' }
   const ORDER_TYPES = { Order: [{ name: 'kind', type: 'uint8' }, { name: 'fundIndex', type: 'uint256' }, { name: 'amount', type: 'uint256' }, { name: 'minOut', type: 'uint256' },
     { name: 'limitPrice', type: 'uint256' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint64' }] }
 
@@ -148,19 +148,128 @@
 
   // ---------- Lab ----------
   const INFO_TEMPLATES = { meta: {}, allMids: {}, l2Book: { coin: 'pBUY' }, quote: { coin: 'pBUY', isBuy: true, amount: '100000000' }, userState: { user: '0x…' }, tradingAccount: { user: '0x…' }, agents: { user: '0x…' }, userFills: { user: '0x…', lookbackBlocks: 50000 } }
+  const KINDS = [['0', 'buy in the pool', 'amount = mUSDC'], ['1', 'sell in the pool', 'amount = tokens'], ['2', 'buy in the primary sale', 'amount = tokens'], ['3', 'withdraw mUSDC to the owner', ''], ['4', 'end this key\'s session', ''], ['5', 'cancel a nonce', 'amount = the nonce']]
+  const USDC_INDEX = (2n ** 256n - 1n).toString()
   function labBody () {
     const L = S.lab
     // what was typed for a type is kept (a send re-renders the page)
     if (L.mode === 'info') return (L.infoBodies && L.infoBodies[L.type]) || JSON.stringify(Object.assign({ type: L.type }, INFO_TEMPLATES[L.type] || {}), null, 2)
     return L.body || ''
   }
+  const labPath = () => S.lab.mode === 'info' ? '/info' : S.lab.mode === 'order' ? '/exchange' : (S.lab.path || '/info')
+  const curBody = () => ($('l-body') ? $('l-body').value : labBody())
+  const parse = (s) => { try { return JSON.parse(s) } catch (e) { return null } }
+  const fundName = (i) => { if (String(i) === USDC_INDEX) return 'mUSDC'; const m = (S.meta || []).find((x) => String(x.index) === String(i)); return m ? m.name : 'fund #' + i }
+  const fmt6 = (x) => { try { return E.formatUnits(BigInt(x), 6).replace(/\.0$/, '') } catch (e) { return String(x) } }
+  // base64url of UTF-8 JSON: a read request in a link (#lab/r/…). Never an /exchange body: a signed order in a link could be sent by anyone who has it.
+  const b64u = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const unb64u = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)))
+
+  // JSON with colours: tokens are escaped one by one, nothing from the answer becomes markup.
+  function hl (txt) {
+    const re = /("(?:\\u[0-9a-fA-F]{4}|\\[^u]|[^\\"])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
+    let out = '', last = 0, m
+    while ((m = re.exec(txt))) {
+      out += esc(txt.slice(last, m.index))
+      const cls = m[1] ? (m[2] ? 'jk' : 'js') : m[3] ? 'jb' : 'jn'
+      out += '<span class="' + cls + '">' + esc(m[1] || m[0]) + '</span>' + (m[2] ? esc(m[2]) : '')
+      last = re.lastIndex
+    }
+    return out + esc(txt.slice(last))
+  }
+  // Server-Timing "check;dur=12, send;dur=30" → chips
+  const timingChips = (t) => (t || '').split(',').map((x) => /^\s*([a-z]+);dur=([\d.]+)/i.exec(x)).filter(Boolean).filter((m) => +m[2] > 0).map((m) => '<span class="chip">' + esc(m[1]) + ' <b>' + esc(Math.round(+m[2])) + ' ms</b></span>').join('')
+  // Round trips of one request type: min, median, 95th percentile and a sparkline of the last 40.
+  function latHtml (key) {
+    const xs = (S.lab.lat[key] || []).slice(-40)
+    if (xs.length < 2) return ''
+    const s = xs.slice().sort((a, b) => a - b), q = (p) => s[Math.min(s.length - 1, Math.floor(p * s.length))]
+    const max = Math.max(...xs), w = 140, h = 26
+    const pts = xs.map((v, i) => (i * w / (xs.length - 1)).toFixed(1) + ',' + (h - 2 - (v / max) * (h - 4)).toFixed(1)).join(' ')
+    return '<div class="lat"><svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" aria-hidden="true"><polyline points="' + pts + '" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>' +
+      '<span>' + esc(key) + ' · ' + xs.length + ' calls · min <b>' + s[0] + '</b> · median <b>' + q(0.5) + '</b> · p95 <b>' + q(0.95) + '</b> ms</span></div>'
+  }
+
+  // What a signed order says, read back from the body: so you see what you are about to send, and whether the
+  // signature still matches it (an edited body no longer does: the contract would refuse it).
+  function orderCard (bodyStr) {
+    const b = parse(bodyStr)
+    if (!b || !(b.type === 'order' || b.type === 'orders')) return ''
+    const list = b.type === 'order' ? [{ order: b.order, sig: b.sig }] : (Array.isArray(b.orders) ? b.orders : [])
+    const now = Math.floor(Date.now() / 1000)
+    const rows = list.map((x) => {
+      const o = x && x.order
+      if (!o) return '<tr><td colspan="5">no order</td></tr>'
+      const k = KINDS[+o.kind] || ['?', 'unknown kind']
+      let signer = null, okSig = false
+      try {
+        signer = E.verifyTypedData({ name: 'PERMA TradingAccount', version: '1', chainId: CFG.chainId || 421614, verifyingContract: E.getAddress(b.account) }, ORDER_TYPES, o, x.sig)
+        okSig = !S.lab.keyAddr || signer === S.lab.keyAddr
+      } catch (e) { signer = null }
+      const what = +o.kind === 0 ? 'spend ' + fmt6(o.amount) + ' mUSDC on ' + fundName(o.fundIndex) : +o.kind === 1 ? 'sell ' + fmt6(o.amount) + ' ' + fundName(o.fundIndex) : +o.kind === 2 ? 'buy ' + fmt6(o.amount) + ' ' + fundName(o.fundIndex) + ' at $1.00' :
+        +o.kind === 3 ? 'withdraw ' + fmt6(o.amount) + ' ' + fundName(o.fundIndex) + ' to the owner' : +o.kind === 4 ? 'end the session' : +o.kind === 5 ? 'cancel nonce ' + o.amount : k[1]
+      const left = Number(o.deadline) - now
+      return '<tr><td>' + esc(k[0] + ' · ' + k[1]) + '</td><td>' + esc(what) + (Number(o.limitPrice) > 0 ? ' <small>limit ' + esc(fmt6(o.limitPrice)) + '</small>' : '') + '</td>' +
+        '<td class="' + (left > 0 ? '' : 'bad') + '">' + (left > 0 ? 'expires in ' + left + ' s' : 'expired: sign again') + '</td>' +
+        '<td class="mono">' + esc(String(o.nonce).slice(-6)) + '</td><td class="' + (signer && okSig ? 'ok' : 'bad') + '">' + (signer ? (okSig ? '✓ ' : '≠ key · ') + esc(short(signer)) : 'invalid') + '</td></tr>'
+    }).join('')
+    return '<div class="ocard"><small class="note">' + (b.type === 'orders' ? list.length + ' signed orders' : 'Signed order') + ' for account ' + esc(short(b.account || '')) + (b.dryRun ? ' · dry run' : '') + '</small>' +
+      '<div class="tblwrap"><table class="xt"><thead><tr><th>Kind</th><th>Does</th><th>Deadline</th><th>Nonce</th><th>Signer</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>'
+  }
+  // A dry run's answer in words.
+  function simText (o, r) {
+    if (!r || !r.dryRun) return ''
+    const k = +o.kind, f = fundName(o.fundIndex)
+    const t = k === 0 ? 'would buy ' + fmt6(r.out) + ' ' + f + ' for ' + fmt6(r.used) + ' mUSDC' + (BigInt(r.out) > 0n ? ' (avg ' + (Number(r.used) / Number(r.out)).toFixed(4) + ')' : '')
+      : k === 1 ? 'would sell ' + fmt6(r.used) + ' ' + f + ' for ' + fmt6(r.out) + ' mUSDC' + (BigInt(r.used) > 0n ? ' (avg ' + (Number(r.out) / Number(r.used)).toFixed(4) + ')' : '')
+        : k === 2 ? 'would buy ' + fmt6(r.out) + ' ' + f + ' for ' + fmt6(r.used) + ' mUSDC' : k === 3 ? 'would withdraw ' + fmt6(r.out) + ' ' + f : 'would go through'
+    return t + ' · gas ' + r.gas
+  }
+
+  // The request as code: curl, JavaScript (the client file or plain fetch), Python (the SDK).
+  function labCode (tab) {
+    const L = S.lab, path = labPath(), body = parse(curBody())
+    if (!body) return '# the body is not valid JSON'
+    const json = JSON.stringify(body), pretty = JSON.stringify(body, null, 2)
+    if (tab === 'curl') return 'curl -s ' + RELAY + path + " -d '" + json.replace(/'/g, "'\\''") + "'"
+    const isOrder = path === '/exchange' && (body.type === 'order' || body.type === 'orders')
+    if (tab === 'js') {
+      if (isOrder && body.type === 'order' && body.order) {
+        const o = body.order, k = +o.kind, coin = "'" + fundName(o.fundIndex) + "'", lim = Number(o.limitPrice) > 0 ? ", { limitPx: '" + fmt6(o.limitPrice) + "' }" : ''
+        const call = k === 0 ? 'bot.buy(' + coin + ", '" + fmt6(o.amount) + "'" + lim + ')' : k === 1 ? 'bot.sell(' + coin + ", '" + fmt6(o.amount) + "'" + lim + ')' : k === 3 ? "bot.withdraw('" + fmt6(o.amount) + "')" : k === 4 ? 'bot.endSession()' : k === 5 ? 'bot.cancel(' + o.amount + 'n)'
+          : "bot.send(await bot.sign({ kind: 2, fundIndex: " + o.fundIndex + ", amount: '" + fmt6(o.amount) + "' }))"
+        return "import { PermaAPI } from 'https://moridoca.github.io/perma-capital/build/perma-api.js'\n// ethers v6 on the page; API_KEY from the dashboard (shown once)\nconst bot = new PermaAPI({ ethers }).agent(new ethers.Wallet(API_KEY), '" + body.account + "')\n\n" +
+          '// check first, for free (nothing is sent)\nconsole.log(await bot.simulate(await bot.sign({ kind: ' + k + ', fundIndex: ' + (k === 3 ? "'" + USDC_INDEX + "'" : o.fundIndex) + ", amount: '" + (k === 5 ? o.amount : fmt6(o.amount)) + "'" + (Number(o.limitPrice) > 0 ? ", limitPx: '" + fmt6(o.limitPrice) + "'" : '') + (k === 5 ? ', raw: true' : '') + ' })))\n\n// then trade\nconsole.log(await ' + call + ')'
+      }
+      if (path === '/info') {
+        const rest = Object.assign({}, body); delete rest.type
+        return "import { PermaAPI } from 'https://moridoca.github.io/perma-capital/build/perma-api.js'\nconst api = new PermaAPI({ ethers })\nconsole.log(await api.info('" + body.type + "'" + (Object.keys(rest).length ? ', ' + JSON.stringify(rest) : '') + '))\n\n' +
+          "// or without the client\nconst res = await fetch('" + RELAY + "/info', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(" + json + ') })\nconsole.log(await res.json())'
+      }
+      return "const res = await fetch('" + RELAY + path + "', { method: 'POST', headers: { 'Content-Type': 'text/plain' },\n  body: JSON.stringify(" + pretty + ') })\nconsole.log(await res.json())'
+    }
+    // Python
+    const py = (v) => JSON.stringify(v).replace(/\btrue\b/g, 'True').replace(/\bfalse\b/g, 'False').replace(/\bnull\b/g, 'None')
+    const kw = (o) => Object.keys(o).filter((k) => k !== 'type').map((k) => k + '=' + py(o[k])).join(', ')
+    if (isOrder && body.type === 'order' && body.order) {
+      const o = body.order
+      return 'from eth_account import Account\nfrom perma.relay import API, ORDER_TYPES, account_domain, order_message, sign\n\napi = API("' + RELAY + '")\nkey = Account.from_key(API_KEY)          # the key from the dashboard\nACCOUNT = "' + body.account + '"\n' +
+        'msg = order_message(kind=' + o.kind + ', fund_index=' + o.fundIndex + ', amount=' + o.amount + ', limit_price=' + o.limitPrice + ')   # 6 decimals\n' +
+        'sig = sign(key, account_domain(' + (CFG.chainId || 421614) + ', ACCOUNT), ORDER_TYPES, msg)\n\nprint(api.exchange("order", account=ACCOUNT, order=msg, sig=sig, dryRun=True))   # free check\nprint(api.exchange("order", account=ACCOUNT, order=msg, sig=sig, wait=False))'
+    }
+    if (path === '/info') return 'from perma.relay import API\n\napi = API("' + RELAY + '")\nprint(api.info("' + body.type + '"' + (kw(body) ? ', ' + kw(body) : '') + '))'
+    return 'from perma.relay import API\n\napi = API("' + RELAY + '")\nprint(api.' + (path === '/exchange' ? 'exchange' : 'post') + '(' + (path === '/exchange' ? '"' + body.type + '"' + (kw(body) ? ', ' + kw(body) : '') : '"' + path + '", ' + py(body)) + '))'
+  }
+
   async function renderLab () {
     const R = await loadRef(), meta = await loadMeta(), L = S.lab
     S.copies = []
     const types = R.relay.infoTypes.map((t) => t.type)
-    const kindOpts = [['0', 'buy in the pool (amount = mUSDC)'], ['1', 'sell in the pool (amount = tokens)'], ['2', 'buy in the primary sale (amount = tokens)'], ['3', 'withdraw mUSDC to the owner'], ['4', 'end this key\'s session'], ['5', 'cancel a nonce (amount = the nonce)']]
+    const body = L.mode === 'info' ? labBody() : (L.body || '')
+    const res = L.res, resTxt = res ? (typeof res.json === 'string' ? res.json : JSON.stringify(res.json, null, 2)) : ''
+    const latKey = res && res.key
     $('main').innerHTML =
-      '<section class="hero"><h1>Lab</h1><p>Every API call, live against the relay on ' + esc(R.deployments.network || 'Arbitrum Sepolia') + '. Reads are free. Orders need an API key and act on your trading account for real (test money).</p></section>' +
+      '<section class="hero"><h1>Lab</h1><p>Every API call, live against the relay on ' + esc(R.deployments.network || 'Arbitrum Sepolia') + '. Reads are free. Orders need an API key and act on your trading account for real (test money) — <b>Simulate</b> checks one for free first.</p></section>' +
       '<section class="lab"><div class="box">' +
         '<div class="tabsx"><button data-lmode="info" aria-pressed="' + (L.mode === 'info') + '">Read · /info</button><button data-lmode="order" aria-pressed="' + (L.mode === 'order') + '">Sign an order · /exchange</button><button data-lmode="raw" aria-pressed="' + (L.mode === 'raw') + '">Raw</button></div>' +
         (L.mode === 'info'
@@ -172,21 +281,30 @@
                 : '<label class="lf"><small>API key (private)</small><input id="l-key" type="password" autocomplete="off" spellcheck="false" placeholder="0x… from the dashboard"></label>') +
               '<label class="lf"><small>Trading account</small><input id="l-acct" autocomplete="off" placeholder="0x…" value="' + esc(L.acct || '') + '"></label>' +
               '<div class="lrow2"><label class="lf"><small>or find it from your wallet address</small><input id="l-owner" autocomplete="off" placeholder="0x… your wallet" value="' + esc(L.owner || '') + '"></label><button class="btn ghost sm" data-lab="find" style="align-self:end">Find account</button></div>' +
-              '<div class="lrow2"><label class="lf"><small>kind</small><select id="l-kind">' + kindOpts.map((k) => '<option value="' + k[0] + '"' + (String(L.kind || '0') === k[0] ? ' selected' : '') + '>' + k[0] + ' · ' + esc(k[1]) + '</option>').join('') + '</select></label>' +
+              (L.held ? '<div class="held">' + L.held + '</div>' : '') +
+              '<div class="lrow2"><label class="lf"><small>kind</small><select id="l-kind">' + KINDS.map((k) => '<option value="' + k[0] + '"' + (String(L.kind || '0') === k[0] ? ' selected' : '') + '>' + k[0] + ' · ' + esc(k[1] + (k[2] ? ' (' + k[2] + ')' : '')) + '</option>').join('') + '</select></label>' +
               '<label class="lf"><small>fund</small><select id="l-fund">' + (meta || []).map((m) => '<option value="' + m.index + '"' + (String(L.fund || 0) === String(m.index) ? ' selected' : '') + '>' + esc(m.name) + '</option>').join('') + '</select></label></div>' +
               '<div class="lrow2"><label class="lf"><small>amount (decimal)</small><input id="l-amt" inputmode="decimal" value="' + esc(L.amt || '10') + '"></label>' +
               '<label class="lf"><small>limit price (0 = none)</small><input id="l-lim" inputmode="decimal" value="' + esc(L.lim || '0') + '"></label></div>' +
               '<label class="lf"><small><input type="checkbox" id="l-wait"' + (L.wait ? ' checked' : '') + '> wait for the receipt in the relay (else it answers once sent)</small></label>' +
-              '<button class="btn ghost sm" data-lab="sign">Sign → body</button>'
+              '<div class="btns"><button class="btn ghost sm" data-lab="sign">Sign → body</button><button class="btn ghost sm" data-lab="add">Sign → add to batch</button>' + (L.batch && L.batch.length ? '<button class="btn ghost sm" data-lab="batch">Send batch of ' + L.batch.length + '</button><button class="btn ghost sm" data-lab="clearb">Clear batch</button>' : '') + '</div>'
             : '<label class="lf"><small>path</small><select id="l-path">' + ['/info', '/exchange'].map((p) => '<option' + (p === (L.path || '/info') ? ' selected' : '') + '>' + p + '</option>').join('') + '</select></label>') +
-        '<label class="lf"><small>request body (POST ' + esc(L.mode === 'raw' ? (L.path || '/info') : L.mode === 'info' ? '/info' : '/exchange') + ')</small><textarea id="l-body" spellcheck="false">' + esc(L.mode === 'info' ? labBody() : L.body || '') + '</textarea></label>' +
-        '<div class="btns"><button class="btn sm" data-lab="send">Send</button>' + '<button class="btn ghost sm" data-lab="curl">Copy as curl</button></div>' +
-        (L.mode === 'order' ? '<div class="btns"><button class="btn ghost sm" data-lab="add">Sign → add to batch</button>' + (L.batch && L.batch.length ? '<button class="btn ghost sm" data-lab="batch">Send batch of ' + L.batch.length + '</button><button class="btn ghost sm" data-lab="clearb">Clear batch</button>' : '') + '</div><p class="note">A batch goes to <code>/exchange</code> as <code>orders</code> (up to 10): each is its own transaction and fills or fails on its own.</p>' : '') +
+        '<label class="lf"><small>request body (POST ' + esc(labPath()) + ') · <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> sends</small><textarea id="l-body" spellcheck="false">' + esc(body) + '</textarea></label>' +
+        '<div id="l-ocard">' + (L.mode !== 'info' ? orderCard(body) : '') + '</div>' +
+        '<div class="btns"><button class="btn sm" data-lab="send">Send</button>' +
+          (L.mode !== 'info' && parse(body) && /^orders?$/.test(parse(body).type) ? '<button class="btn ghost sm" data-lab="sim" title="The relay checks the signed order against the chain and answers what it would do. Nothing is sent; the nonce stays free.">Simulate (free)</button>' : '') +
+          '<button class="btn ghost sm" data-lab="fmt">Format</button>' +
+          (labPath() === '/info' ? '<button class="btn ghost sm" data-lab="link" title="A link that opens the Lab with this read request">Copy link</button>' : '') + '</div>' +
         (L.mode === 'info' ? '<label class="lf"><small><input type="checkbox" id="l-auto"' + (L.auto ? ' checked' : '') + '> repeat every 2 s (prices and depth come from a 1-second cache in the relay)</small></label>' : '') +
-        (L.hist.length ? '<small class="note">History</small><div class="hist">' + L.hist.map((h, i) => '<button data-lhist="' + i + '">' + esc(h.path + ' ' + h.label + ' · ' + h.status + ' · ' + h.ms + ' ms') + '</button>').join('') + '</div>' : '') +
-      '</div><div class="box"><h3>Answer</h3><div class="lmeta" id="l-meta">' + (L.res ? '<span>status <b class="' + (L.res.status < 300 ? 'ok' : 'bad') + '">' + L.res.status + '</b></span><span>round trip <b>' + L.res.ms + ' ms</b></span>' + (L.res.timing ? '<span>relay <b>' + esc(L.res.timing) + '</b></span>' : '') : '<span>Send a request.</span>') + '</div>' +
+        '<details class="lcode"' + (L.codeOpen ? ' open' : '') + '><summary>This request as code</summary><div class="tabsx">' + [['curl', 'curl'], ['js', 'JavaScript'], ['py', 'Python']].map((t) => '<button data-lcode="' + t[0] + '" aria-pressed="' + (L.codeTab === t[0]) + '">' + t[1] + '</button>').join('') + '</div>' +
+          '<div id="l-codebox">' + code(labCode(L.codeTab)) + '</div>' + (L.mode === 'order' ? '<p class="note">The code signs a fresh order with your key; the key never goes into the code you paste here.</p>' : '') + '</details>' +
+        (L.hist.length ? '<small class="note">History (this tab only)</small><div class="hist">' + L.hist.map((h, i) => '<button data-lhist="' + i + '">' + esc(h.path + ' ' + h.label + ' · ' + h.status + ' · ' + h.ms + ' ms') + '</button>').join('') + '</div>' : '') +
+      '</div><div class="box"><div class="sechead"><h3>Answer</h3>' + (res && resTxt ? copyBtn(resTxt, 'Copy answer') : '') + '</div>' +
+        '<div class="lmeta" id="l-meta">' + (res ? '<span>status <b class="' + (res.status < 300 ? 'ok' : 'bad') + '">' + esc(res.status) + '</b></span>' + (res.ms ? '<span>round trip <b>' + res.ms + ' ms</b></span>' : '') + timingChips(res.timing) + (resTxt ? '<span>' + resTxt.length + ' bytes</span>' : '') : '<span>Send a request.</span>') + '</div>' +
+        (latKey ? latHtml(latKey) : '') +
+        (L.simLine ? '<div class="lsim">' + esc(L.simLine) + '</div>' : '') +
         (L.why ? '<div class="lwhy"><b>' + esc(L.why.message) + '</b> comes from <code>' + esc(L.why.contract) + '</code>' + (L.why.where.length ? ' in <code>' + esc(L.why.where.join(', ')) + '</code>' : '') + (L.why.condition ? ': it requires <code>' + esc(L.why.condition) + '</code>' : '') + '. <a href="#docs/errors">All errors</a></div>' : '') +
-        '<pre class="code" id="l-out" style="min-height:320px;white-space:pre-wrap">' + esc(L.res ? (typeof L.res.json === 'string' ? L.res.json : JSON.stringify(L.res.json, null, 2)) : '') + '</pre></div></section>'
+        '<pre class="code json" id="l-out" style="min-height:320px;white-space:pre-wrap">' + (res && typeof res.json !== 'string' ? hl(resTxt) : esc(resTxt)) + '</pre></div></section>'
   }
   function labState () {
     const L = S.lab, v = (id) => ($(id) ? $(id).value : undefined)
@@ -195,6 +313,16 @@
       const k = v('l-key'); if (k && k.trim()) { try { const w = new E.Wallet(k.trim()); labKey = w; L.keyAddr = w.address } catch (e) { throw new Error('API key: not a private key') } }
       L.owner = v('l-owner'); L.acct = v('l-acct'); L.kind = v('l-kind'); L.fund = v('l-fund'); L.amt = v('l-amt'); L.lim = v('l-lim'); L.wait = $('l-wait') && $('l-wait').checked }
     if (L.mode === 'raw') L.path = v('l-path')
+  }
+  // What the trading account holds, shown above the order form (read with /info userState).
+  async function labHeld () {
+    const L = S.lab
+    if (!E.isAddress(L.acct || '')) { L.held = null; return }
+    try {
+      const st = (await post('/info', { type: 'userState', user: L.acct })).json
+      if (!st || st.error) { L.held = null; return }
+      L.held = 'Holds <b>' + esc(st.withdrawable) + '</b> mUSDC' + (st.assetPositions || []).map((p) => ' · <b>' + esc(p.szi) + '</b> ' + esc(p.coin)).join('') + ' · value <b>' + esc(st.accountValue) + '</b>'
+    } catch (e) { L.held = null }
   }
   async function labSign () {
     const L = S.lab; labState()
@@ -205,11 +333,13 @@
     let now = Math.floor(Date.now() / 1000)
     try { if (CFG.rpcUrls && CFG.rpcUrls[0]) now = (await new E.JsonRpcProvider(CFG.rpcUrls[0], CFG.chainId, { staticNetwork: true }).getBlock('latest')).timestamp } catch (e) { /* keep the local clock */ }
     const kind = Number(L.kind || 0)
-    const o = { kind, fundIndex: kind === 3 ? (2n ** 256n - 1n).toString() : String(L.fund || 0), amount: kind === 4 ? '0' : kind === 5 ? String(BigInt(String(L.amt || '0').trim())) : units(L.amt), minOut: '0', limitPrice: kind <= 1 ? units(L.lim) : '0',
+    const o = { kind, fundIndex: kind === 3 ? USDC_INDEX : String(L.fund || 0), amount: kind === 4 ? '0' : kind === 5 ? String(BigInt(String(L.amt || '0').trim())) : units(L.amt), minOut: '0', limitPrice: kind <= 1 ? units(L.lim) : '0',
       nonce: (BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000))).toString(), deadline: String(now + 120) }
     const sig = await w.signTypedData({ name: 'PERMA TradingAccount', version: '1', chainId: CFG.chainId || 421614, verifyingContract: E.getAddress(L.acct) }, ORDER_TYPES, o)
     L.body = JSON.stringify({ type: 'order', account: E.getAddress(L.acct), order: Object.assign({}, o, { kind: String(kind) }), sig, wait: !!L.wait }, null, 2)
-    L.res = { status: '–', ms: 0, json: 'Signed by ' + w.address + '. Check the body, then Send.', timing: '' }
+    L.res = { status: '–', ms: 0, json: 'Signed by ' + w.address + '. Check the order above, Simulate it for free, then Send.', timing: '' }
+    L.simLine = null; L.why = null
+    if (!L.held) await labHeld()
   }
   // A refused call quotes the contract's message: find where it comes from in the generated errors reference.
   function explain (j) {
@@ -222,18 +352,29 @@
     }
     return null
   }
-  async function labSend () {
-    const L = S.lab; labState()
-    const path = L.mode === 'info' ? '/info' : L.mode === 'order' ? '/exchange' : (L.path || '/info')
-    let body = L.body
-    if (L.mode === 'info') { body = $('l-body') ? $('l-body').value : labBody() }
-    try { JSON.parse(body) } catch (e) { L.res = { status: 'bad JSON', ms: 0, json: e.message, timing: '' }; return }
-    const res = await post(path, body)
-    L.res = res
-    L.why = explain(res.json)
-    let label = ''; try { label = JSON.parse(body).type || '' } catch (e) { }
+  // Sends a body, records it in the history and the timing statistics.
+  async function labPost (path, body, label) {
+    const L = S.lab, res = await post(path, body)
+    res.key = path + ' ' + label
+    L.res = res; L.why = explain(res.json); L.simLine = null
+    L.lat[res.key] = (L.lat[res.key] || []).concat([res.ms]).slice(-40)
     L.hist.unshift({ path, label, status: res.status, ms: res.ms, body })
-    L.hist = L.hist.slice(0, 12)
+    L.hist = L.hist.slice(0, 20)
+    return res
+  }
+  async function labSend (dryRun) {
+    const L = S.lab; labState()
+    const path = labPath()
+    let body = curBody()
+    const b = parse(body)
+    if (!b) { L.res = { status: 'bad JSON', ms: 0, json: 'The body is not valid JSON.', timing: '' }; L.why = null; return }
+    if (dryRun) { b.dryRun = true; body = JSON.stringify(b) } else if (b.dryRun) { delete b.dryRun; body = JSON.stringify(b, null, 2); if (L.mode !== 'info') L.body = body }
+    const res = await labPost(path, body, (b.type || '') + (dryRun ? ' (dry run)' : ''))
+    if (dryRun && res.status === 200) {
+      const one = b.type === 'order' ? [[b.order, res.json]] : (b.orders || []).map((x, i) => [x.order, res.json.statuses && res.json.statuses[i]])
+      L.simLine = one.map(([o, r]) => r && r.dryRun ? simText(o, r) : 'refused: ' + ((r && r.error) || '?')).join(' | ')
+    }
+    if (!dryRun && L.mode !== 'info' && res.status === 200 && /^orders?$/.test(b.type || '')) await labHeld()
   }
 
   // ---------- Docs ----------
@@ -320,9 +461,20 @@
   }
   function fromHash () {
     const [sec, doc, anchor] = location.hash.replace(/^#/, '').split('/')
-    S.anchor = anchor || null
     S.sec = ['build', 'lab', 'docs'].includes(sec) ? sec : 'build'
     if (S.sec !== 'lab') forgetKey()
+    // #lab/r/<base64url>: a shared read request. Only /info: the body is checked to be an object with a known type.
+    if (S.sec === 'lab' && doc === 'r' && anchor) {
+      let b = null; try { b = JSON.parse(unb64u(anchor)) } catch (e) { b = null }
+      if (b && typeof b === 'object' && !Array.isArray(b) && typeof b.type === 'string' && /^[a-zA-Z][a-zA-Z0-9]{0,31}$/.test(b.type)) {
+        const L = S.lab
+        L.mode = 'info'; L.type = b.type; L.infoBodies = L.infoBodies || {}; L.infoBodies[b.type] = JSON.stringify(b, null, 2)
+        L.res = { status: '–', ms: 0, json: 'Opened from a link: check the request, then Send.', timing: '' }
+      }
+      history.replaceState(null, '', '#lab')
+      return
+    }
+    S.anchor = anchor || null
     if (doc) S.doc = doc
   }
   window.addEventListener('pagehide', forgetKey)
@@ -338,7 +490,8 @@
     const ac = t.closest('[data-acct]'); if (ac) { await acctLook(); renderBuild(); return }
     const ct = t.closest('[data-code]'); if (ct) { S.codeTab = ct.dataset.code; renderBuild(); return }
     const lm = t.closest('[data-lmode]'); if (lm) { labState(); S.lab.mode = lm.dataset.lmode; if (S.lab.mode === 'raw' && !S.lab.body) S.lab.body = labBody(); renderLab(); return }
-    const lh = t.closest('[data-lhist]'); if (lh) { const h = S.lab.hist[+lh.dataset.lhist]; S.lab.mode = 'raw'; S.lab.path = h.path; S.lab.body = h.body; renderLab(); return }
+    const lh = t.closest('[data-lhist]'); if (lh) { labState(); const h = S.lab.hist[+lh.dataset.lhist]; S.lab.mode = 'raw'; S.lab.path = h.path; S.lab.body = h.body; renderLab(); return }
+    const lc = t.closest('[data-lcode]'); if (lc) { labState(); S.lab.codeTab = lc.dataset.lcode; S.lab.codeOpen = true; renderLab(); return }
     const la = t.closest('[data-lab]'); if (la) {
       const what = la.dataset.lab
       la.disabled = true
@@ -355,8 +508,7 @@
           } else {
             if (!L2.batch || !L2.batch.length) throw new Error('The batch is empty')
             L2.body = JSON.stringify({ type: 'orders', account: L2.batch[0].account, orders: L2.batch.map((x) => ({ order: x.order, sig: x.sig })), wait: false }, null, 2)
-            const res = await post('/exchange', L2.body)
-            L2.res = res; L2.why = explain(res.json); L2.hist.unshift({ path: '/exchange', label: 'orders ×' + L2.batch.length, status: res.status, ms: res.ms, body: L2.body }); L2.batch = []
+            await labPost('/exchange', L2.body, 'orders ×' + L2.batch.length); L2.batch = []; await labHeld()
           }
         } else if (what === 'forget') { labState(); forgetKey(); S.lab.res = { status: '–', ms: 0, json: 'The key is forgotten.', timing: '' } }
         else if (what === 'find') {
@@ -365,10 +517,18 @@
           const t = await post('/info', { type: 'tradingAccount', user: S.lab.owner })
           if (!t.json || !t.json.account) throw new Error('This wallet has no trading account yet: enable fast trading in the app first')
           S.lab.acct = t.json.account; S.lab.res = { status: t.status, ms: t.ms, json: t.json, timing: t.timing }
+          await labHeld()
         } else if (what === 'sign') await labSign()
-        else if (what === 'send') await labSend()
-        else if (what === 'curl') { labState(); const path = S.lab.mode === 'info' ? '/info' : S.lab.mode === 'order' ? '/exchange' : (S.lab.path || '/info'); navigator.clipboard.writeText("curl -s " + RELAY + path + " -d '" + String($('l-body').value).replace(/'/g, "'\\''") + "'"); la.textContent = 'Copied'; la.disabled = false; return }
-      } catch (e) { S.lab.res = { status: 'error', ms: 0, json: e.message, timing: '' } }
+        else if (what === 'send') await labSend(false)
+        else if (what === 'sim') await labSend(true)
+        else if (what === 'fmt') { labState(); const b = parse(curBody()); if (!b) throw new Error('The body is not valid JSON'); const f = JSON.stringify(b, null, 2); if (S.lab.mode === 'info') S.lab.infoBodies[S.lab.type] = f; else S.lab.body = f }
+        else if (what === 'link') {
+          labState(); const b = parse(curBody())
+          if (!b || typeof b.type !== 'string') throw new Error('The body is not a read request')
+          await navigator.clipboard.writeText(location.origin + location.pathname + '#lab/r/' + b64u(JSON.stringify(b)))
+          la.textContent = 'Link copied'; la.disabled = false; return
+        }
+      } catch (e) { S.lab.res = { status: 'error', ms: 0, json: e.message, timing: '' }; S.lab.why = null; S.lab.simLine = null }
       renderLab(); return
     }
   })
@@ -382,7 +542,25 @@
       auto = setInterval(async () => { if (S.sec !== 'lab' || S.lab.mode !== 'info') { stopAuto(); return } try { await labSend() } catch (e) { } renderLab() }, 2000)
     }
   })
-  document.addEventListener('input', (ev) => { if (ev.target.id === 'd-q') { S.q = ev.target.value; renderDocs() } })
+  // Typing in the body keeps the order card and the code in step with it (without re-rendering the form).
+  let typing = null
+  document.addEventListener('input', (ev) => {
+    if (ev.target.id === 'd-q') { S.q = ev.target.value; renderDocs() }
+    if (ev.target.id === 'l-body') {
+      const L = S.lab, v = ev.target.value
+      if (L.mode === 'info') { L.infoBodies = L.infoBodies || {}; L.infoBodies[L.type] = v } else L.body = v
+      clearTimeout(typing)
+      typing = setTimeout(() => {
+        if ($('l-codebox')) $('l-codebox').innerHTML = code(labCode(L.codeTab))
+        if ($('l-ocard') && L.mode !== 'info') $('l-ocard').innerHTML = orderCard(v)
+      }, 250)
+    }
+  })
+  // Ctrl/⌘+Enter in the body sends it.
+  document.addEventListener('keydown', (ev) => {
+    if (ev.target.id === 'l-body' && ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); const b = document.querySelector('[data-lab="send"]'); if (b && !b.disabled) b.click() }
+  })
+  document.addEventListener('toggle', (ev) => { if (ev.target.classList && ev.target.classList.contains('lcode')) S.lab.codeOpen = ev.target.open }, true)
 
   fromHash(); render(); health(); setInterval(health, 30000)
 })()

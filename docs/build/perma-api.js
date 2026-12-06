@@ -61,6 +61,9 @@ export class PermaAgent {
   }
 
   async send (signed, { wait = false } = {}) { return this.api.exchange('order', Object.assign({ account: this.account, wait }, signed)) }
+  // Checks a signed order against the chain without sending it: { dryRun, out, used, gas } or the refusal (422).
+  // Free, and the nonce stays unused: the same signed order can be sent afterwards.
+  async simulate (signed) { return this.api.exchange('order', Object.assign({ account: this.account, dryRun: true }, signed)) }
 
   async buy (coin, usdc, { limitPx = '0', minTokens = '0', wait = false } = {}) {
     return this.send(await this.sign({ kind: KIND.BUY, fundIndex: await this.api.fundIndex(coin), amount: usdc, minOut: minTokens, limitPx }), { wait })

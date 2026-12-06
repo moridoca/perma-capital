@@ -161,5 +161,48 @@ const ok = (s) => console.log('ok ' + String(++n).padStart(2) + ' - ' + s)
   assert.strictEqual(one.status, 200, JSON.stringify(one.body)); assert(one.body.tx)
   assert.strictEqual((await call2('POST', '/exchange', { type: 'orders', account: acct2, orders: [] }, '1.2.3.4')).status, 400)
   ok('POST /exchange: "orders" sends several signed orders at once (a reused nonce is refused alone); "order" is /order')
+
+  // dryRun: the same checks and the contract's answer, nothing sent, the nonce stays free
+  const dry = await mk(4), bal1 = await provider.getBalance(relayer.address), tok1 = await token.balanceOf(acct2)
+  const d1 = await call2('POST', '/exchange', Object.assign({ type: 'order', account: acct2, dryRun: true }, dry), '1.2.3.4')
+  assert.strictEqual(d1.status, 200, JSON.stringify(d1.body)); assert.strictEqual(d1.body.dryRun, true); assert.strictEqual(d1.body.out, String(U(10))); assert.strictEqual(d1.body.signer, key.address)
+  assert(BigInt(d1.body.gas) > 0n); assert.strictEqual(d1.body.tx, undefined)
+  assert.strictEqual(await provider.getBalance(relayer.address), bal1); assert.strictEqual(await token.balanceOf(acct2), tok1)
+  const d2 = await call2('POST', '/exchange', { type: 'orders', account: acct2, dryRun: true, orders: [dry, await mk(1)] }, '1.2.3.4')
+  assert.strictEqual(d2.body.statuses[0].dryRun, true); assert.strictEqual(d2.body.statuses[1].status, 422); assert(/nonce used/.test(d2.body.statuses[1].error))
+  const s1 = await call2('POST', '/exchange', Object.assign({ type: 'order', account: acct2 }, dry), '1.2.3.4')
+  assert.strictEqual(s1.status, 200, JSON.stringify(s1.body)); assert.strictEqual(await token.balanceOf(acct2), tok1 + U(10))
+  ok('"dryRun": true checks a signed order and returns what it would do ({ out, used, gas }) without sending; the same order sends afterwards')
+
+  // Shared limits: two relays (two serverless instances) count together through one store (a fake Upstash REST server)
+  const { createLimiter } = require('../relay/limits')
+  const http = require('http'), kv = new Map(), auth = []
+  const fake = http.createServer((req, res) => {
+    let raw = ''; req.on('data', (c) => { raw += c }); req.on('end', () => {
+      auth.push(req.headers.authorization)
+      const out = JSON.parse(raw).map(([cmd, k]) => {
+        if (cmd === 'INCR') { kv.set(k, (Number(kv.get(k)) || 0) + 1); return { result: kv.get(k) } }
+        if (cmd === 'GET') return { result: kv.has(k) ? String(kv.get(k)) : null }
+        return { result: 1 }
+      })
+      res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out))
+    })
+  })
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r))
+  const store = { redisUrl: 'http://127.0.0.1:' + fake.address().port, redisToken: 'test-token' }
+  const ra = createRelay({ wallet: relayer, factory: afAddr, chainId: 421614, store, ipLimits: { ipInfo: [3, 60000] } })
+  const rb = createRelay({ wallet: relayer, factory: afAddr, chainId: 421614, store, ipLimits: { ipInfo: [3, 60000] } })
+  const sh = []
+  for (const r of [ra, rb, ra, rb]) sh.push((await r.handle('POST', '/info', { type: 'meta' }, { ip: '9.9.9.9' })).status)
+  assert.deepStrictEqual(sh, [200, 200, 200, 429], sh.join())
+  assert.strictEqual((await ra.handle('GET', '/health')).body.limits, 'shared')
+  assert(auth.every((a) => a === 'Bearer test-token'))
+  fake.close()
+  const quiet = { error: () => {} }
+  const down = createLimiter({ redisUrl: 'http://127.0.0.1:1', redisToken: 'x', timeoutMs: 200, log: quiet })
+  await down.check([['k', [2, 60000], 'test']]); await down.check([['k', [2, 60000], 'test']])
+  await assert.rejects(down.check([['k', [2, 60000], 'test']]), /at most 2 a minute/)
+  assert.strictEqual(down.stats.sharedFail, 2)
+  ok('shared limits: two relay instances count together in the store (the 4th read from one address is refused); if the store is down, the memory limits still hold')
   console.log('# ' + n + ' checks passed')
 })().catch((e) => { console.error(e); process.exit(1) })
