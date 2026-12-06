@@ -1101,6 +1101,10 @@ header.top .topnav .navlink { padding: 8px 12px; font-size: 14px; }
 /* Net assets history: clickable field and the chart window */
 [data-nachart].clk { cursor: pointer; transition: background .12s, border-color .12s; } [data-nachart].clk:hover { background: var(--panel2); } [data-nachart].clk:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nalink { color: var(--accent); font-weight: 600; white-space: nowrap; }
+/* report tiles that open the day-by-day window: a visible cue, not only the pointer */
+.rtiles [data-nachart].clk { position: relative; box-shadow: inset 0 0 0 1px var(--accent-line); }
+.rtiles [data-nachart].clk::after { content: '↗'; position: absolute; top: 8px; right: 10px; color: var(--accent); font-weight: 700; font-size: 13px; line-height: 1; opacity: .85; }
+.rtiles [data-nachart].clk:hover { box-shadow: inset 0 0 0 1px var(--accent); } .rtiles [data-nachart].clk:hover::after { opacity: 1; }
 body.na-open { overflow: hidden; }
 .namodal { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; }
 .na-bg { position: absolute; inset: 0; background: rgba(5, 6, 4, .62); backdrop-filter: blur(3px); }
