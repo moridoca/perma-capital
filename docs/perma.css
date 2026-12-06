@@ -807,6 +807,9 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .rtiles .tiph { cursor: help; } .rtiles .tiph:hover { background: var(--panel2); } .rtiles .tiph .k::after { content: ' ⓘ'; color: var(--faint); }
 .rfunds { margin-bottom: 4px; overflow-x: auto; } .rfunds button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-height: 46px; flex: 1 0 auto; } .rfunds button b { font-family: var(--display); font-size: 14px; } .rfunds button small { font-size: 11px; font-weight: 500; color: var(--faint); }
 .rfunds button[aria-pressed="true"] b { color: var(--accent); }
+.gfunds .gdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 4px; vertical-align: 1px; animation: gpulse 1.6s ease-in-out infinite; }
+@keyframes gpulse { 50% { opacity: .35; } }
+[data-gfund].row { cursor: pointer; } [data-gfund].row:hover { background: var(--panel2); } [data-gfund].row.on { box-shadow: inset 3px 0 0 var(--accent); }
 
 /* Clickable portfolio: cards, status numbers, filters */
 .gcard.clk { cursor: pointer; transition: border-color .12s, background .12s; } .gcard.clk:hover { border-color: var(--accent-line); background: var(--panel2); } .gcard.on { border-color: var(--accent); background: var(--accent-soft); }

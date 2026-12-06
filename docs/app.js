@@ -3664,9 +3664,19 @@
   }
 
   // ---------- Govern ----------
+  // what waits for a decision in sub-fund i: a holder vote (known once its figures were read) or a GP key change
+  function govStatus(i) {
+    const x = state.funds[i] || {}, dd = i === state.selected ? state.detail : (state.fcache && state.fcache[i] && state.fcache[i].detail)
+    if (dd && dd.issuanceVoteActive) return ['live', 'vote open']
+    if (!/^0x0+$/.test(x.pendingGP || '0x0')) return ['live', 'key change']
+    return ['', x.saleClosed ? 'trading · nothing open' : 'sale open']
+  }
   function renderGovern() {
     const d = state.detail, f = cur(), t = now()
-    let h = '<section class="sec"><h2>Open decisions</h2>', n = 0
+    // choose the sub-fund to govern: votes, valuations and the buttons below follow the choice
+    const pick = state.funds.length > 1 ? '<div class="seg rfunds gfunds">' + state.funds.map((ff, i) => { const [cl, tx] = govStatus(i)
+      return '<button data-gfund="' + i + '" aria-pressed="' + (i === state.selected) + '"><b>' + esc(ff.symbol) + '</b><small>' + esc(ff.name) + ' · ' + (cl ? '<span class="gdot"></span>' : '') + esc(tx) + '</small></button>' }).join('') + '</div>' : ''
+    let h = pick + '<section class="sec"><div class="sechead"><h2>Open decisions</h2><small>' + esc(f ? f.name : '') + '</small></div>', n = 0
     if (d && d.issuanceVoteActive) {
       n++
       const share = d.eligibleSupply > 0n ? Number((d.issueYes * 10000n) / d.eligibleSupply) / 100 : 0
@@ -3675,11 +3685,12 @@
         '<div class="meter"><i style="width:' + Math.min(100, share) + '%"></i><b style="left:50%"></b></div><p class="note">The marker is the threshold: more than 50% of eligible supply. Vote and approve below.</p></div>'
     }
     state.funds.forEach((x, i) => {
-      if (/^0x0+$/.test(x.pendingGP || '0x0')) return
+      if (i !== state.selected || /^0x0+$/.test(x.pendingGP || '0x0')) return
       n++
       h += '<div class="card"><div class="sechead"><h3>' + esc(x.symbol) + ': GP key change</h3><span class="pill live">pending</span></div><p class="note">' + link(x.gp) + ' proposed to move the GP role to ' + link(x.pendingGP) + '. It takes effect when that wallet accepts.</p></div>'
     })
-    if (!n) h += '<p class="note">Nothing is waiting. A holder vote appears here when the GP asks for new tokens, a buyback or a dividend.</p>'
+    if (!n) h += '<p class="note">Nothing is waiting in ' + esc(f ? f.symbol : 'this fund') + '. A holder vote appears here when the GP asks for new tokens, a buyback or a dividend.' +
+      (state.funds.some((x, i) => i !== state.selected && govStatus(i)[0]) ? ' Another fund has something open: see the marked tab above.' : '') + '</p>'
     h += '</section>'
     PUT('gov').h = h
 
@@ -3691,7 +3702,7 @@
         : '<p class="note">The GP has not reported a valuation for this fund yet.</p>') +
       '<p class="dq">In this version a valuation takes effect at once and cannot be disputed, and holders cannot replace the GP. What protects holders is the code: liquidity the fund cannot take out, new tokens only after a vote and only while the pool is at or above NAV, buybacks only below NAV, and votes on issuance and the surplus. A valuation moves no price: the pool trades where buyers and sellers meet.</p></section>' +
       '<section class="sec"><div class="sechead"><h2>Managers</h2><small>one GP per sub-fund</small></div><div class="list">' +
-      state.funds.map((x, i) => '<div class="row">' + badge(i) + '<span class="grow"><span class="t">' + esc(x.name) + '</span><br><span class="d">GP ' + link(x.gp) + '</span></span><span class="r"><span class="d">' +
+      state.funds.map((x, i) => '<div class="row' + (i === state.selected ? ' on' : '') + '" data-gfund="' + i + '" role="button" tabindex="0" title="Govern ' + esc(x.symbol) + '">' + badge(i) + '<span class="grow"><span class="t">' + esc(x.name) + '</span><br><span class="d">GP ' + link(x.gp) + '</span></span><span class="r"><span class="d">' +
         (!/^0x0+$/.test(x.pendingGP || '0x0') ? '<span class="pill live">key change</span>' : x.saleClosed ? 'trading' : 'sale open') + '</span></span></div>').join('') + '</div></section>'
     PUT('gov2').h = g
     PUT('gpHint').h = d ? (state.me && state.me.isGP ? '<span class="pill warn">you are the GP</span>' : 'GP is ' + link(d.gp)) : ''
@@ -5116,6 +5127,8 @@
     renderReports(); if (t.dataset.rco !== undefined) { const el = $('rsub'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90) }
   })
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-rco],[data-rfil]')) e.target.click() })
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gfund]'); if (!b) return; const i = Number(b.dataset.gfund); if (i !== state.selected) selectFund(i) })
+  document.addEventListener('keydown', (e) => { const b = e.target.closest && e.target.closest('[data-gfund]'); if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const i = Number(b.dataset.gfund); if (i !== state.selected) selectFund(i) } })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-rfund]'); if (!b) return; const i = Number(b.dataset.rfund); if (i !== state.selected) { state.rco = null; state.rfil = null; selectFund(i) } })
   // Chart hover: a floating box with every value at the hovered quarter or year.
   const ctip = document.createElement('div'); ctip.className = 'ctip'; ctip.hidden = true; document.body.appendChild(ctip)
