@@ -86,5 +86,47 @@ const ok = (s) => console.log('ok ' + String(++n).padStart(2) + ' - ' + s)
   assert(limited > 0, 'rate limit')
   assert.strictEqual((await call('POST', '/nope')).status, 404)
   ok('rate limit per account (429), unknown routes 404')
+
+  // A second relay with the same wallet (like a second serverless instance): fee cap, per-IP limits, async answers
+  const owner2 = accts[5], owner3 = accts[6], owner4 = accts[7]
+  const relay2 = createRelay({ wallet: relayer, factory: afAddr, chainId: 421614, usdc: await usdc.getAddress(), faucet: true, maxFeeGwei: '100', ipLimits: { ipEnable: [1, 3600000] } })
+  const call2 = (m, p, b, ip) => relay2.handle(m, p, JSON.parse(JSON.stringify(b || {}, (k, v) => (typeof v === 'bigint' ? v.toString() : v))), { ip })
+  const grant = async (who) => {
+    const gg = { owner: who.address, key: key.address, expiry: (await ts()) + 3600, volumeCap: U(500000), maxPremiumBps: 1000, maxDiscountBps: 2000, label: E.encodeBytes32String('k'), nonce: 0, deadline: (await ts()) + 300 }
+    return { grant: gg, sig: await who.signTypedData(fdom, TYPES.ENABLE, gg) }
+  }
+  const e2 = await call2('POST', '/enable', await grant(owner2), '1.2.3.4')
+  assert.strictEqual(e2.status, 200, JSON.stringify(e2.body)); assert(e2.body.ms && e2.body.ms.check >= 0 && e2.body.ms.wait >= 0)
+  const e3 = await call2('POST', '/enable', await grant(owner3), '1.2.3.4')
+  assert.strictEqual(e3.status, 429, JSON.stringify(e3.body))
+  const e4 = await call2('POST', '/enable', await grant(owner4), '5.6.7.8')
+  assert.strictEqual(e4.status, 200, JSON.stringify(e4.body))
+  ok('per-IP limit on /enable (the costly call): a second enable from the same address within the hour is refused (429), another address works; answers carry "ms"')
+
+  const acct2 = e2.body.account
+  const f2 = await call2('POST', '/faucet', { account: acct2, amount: U(1000), wait: false }, '1.2.3.4')
+  assert.strictEqual(f2.status, 200, JSON.stringify(f2.body)); assert(/^0x[0-9a-f]{64}$/.test(f2.body.tx)); assert.strictEqual(f2.body.block, undefined)
+  assert.strictEqual((await provider.getTransactionReceipt(f2.body.tx)).status, 1)
+  const odom2 = { name: 'PERMA TradingAccount', version: '1', chainId: 421614, verifyingContract: acct2 }
+  const o2 = { kind: 2, fundIndex: 0, amount: U(100), minOut: 0, limitPrice: 0, nonce: 1, deadline: (await ts()) + 60 }
+  const q2 = await call2('POST', '/order', { account: acct2, order: o2, sig: await key.signTypedData(odom2, TYPES.ORDER, o2), wait: false }, '1.2.3.4')
+  assert.strictEqual(q2.status, 200, JSON.stringify(q2.body)); assert(q2.body.tx && q2.body.ms.send >= 0)
+  const rc2 = await provider.getTransactionReceipt(q2.body.tx)
+  assert.strictEqual(rc2.status, 1); assert(rc2.gasPrice <= E.parseUnits('100', 'gwei'))
+  assert.strictEqual(await token.balanceOf(acct2), U(100))
+  ok('"wait": false answers once the transaction is sent ({ tx }); the order lands; the fee stays under the cap')
+
+  // the first relay still counts the wallet's nonce from before relay2 sent: it must fetch it again and retry once
+  const f3 = await call('POST', '/faucet', { account: acct2, amount: U(1) })
+  assert.strictEqual(f3.status, 200, JSON.stringify(f3.body)); assert.strictEqual(f3.body.status, 1)
+  ok('a stale nonce (another instance sent meanwhile) is fetched again and the send retried')
+
+  const relay3 = createRelay({ wallet: relayer, factory: afAddr, chainId: 421614, usdc: await usdc.getAddress(), faucet: true, minBalance: E.parseEther('1000000') })
+  const f4 = await relay3.handle('POST', '/faucet', { account: acct2, amount: '1' }, {})
+  assert.strictEqual(f4.status, 503, JSON.stringify(f4.body))
+  const o4 = { kind: 2, fundIndex: 0, amount: U(1), minOut: 0, limitPrice: 0, nonce: 2, deadline: (await ts()) + 60 }
+  const q4 = await relay3.handle('POST', '/order', JSON.parse(JSON.stringify({ account: acct2, order: o4, sig: await key.signTypedData(odom2, TYPES.ORDER, o4) }, (k, v) => (typeof v === 'bigint' ? v.toString() : v))), {})
+  assert.strictEqual(q4.status, 200, JSON.stringify(q4.body))
+  ok('below the ETH reserve the faucet (and /enable) pause with 503; orders still go through')
   console.log('# ' + n + ' checks passed')
 })().catch((e) => { console.error(e); process.exit(1) })
