@@ -158,7 +158,7 @@ Numbers from `scripts/perma/demo.ts` (Remix VM), run on Hardhat on 3 Dec 2026:
 | Dividend | After a second vote, a third of the pot goes to the tokens in wallets |
 | New tokens | Holders approve 500,000; offering is refused while the pool is below NAV. Carol buys up to NAV +1%, the GP offers 100,000 in a 6% range above the price; bought through and collected: the mUSDC goes into the vault, NAV $1.0006 |
 | Revaluation | Portfolio 6.0M → 7.5M: NAV $1.1559, the pool stays at $1.0555, a discount of 8.7% until buyers act |
-| Fee, key, exit | 2% fee tranches into vesting; the GP moves his role to a new wallet; exit proceeds of 9.0M stay in the fund: NAV $1.2615 |
+| Fee, key, exit | a 2% fee tranche to the GP wallet; the GP moves his role to a new wallet; exit proceeds of 9.0M stay in the fund: NAV $1.2615 |
 
 The wallet that deploys the contracts is the GP of all sub-funds. The GP cannot vote on his
 own proposals, so holder votes need a second wallet that holds tokens.
