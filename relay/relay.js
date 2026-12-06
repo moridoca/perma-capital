@@ -4,10 +4,14 @@
 //   POST /order   { account, order, sig }              key's Order           -> account.executeSigned
 //   POST /faucet  { account, amount }                  testnet only: mint test mUSDC into a trading account
 //   GET  /health                                       relayer address, ETH balance, chain, factory
+// /order and /faucet take "wait": false to answer as soon as the transaction is sent ({ tx }); the caller then
+// watches for the receipt itself. Every answer carries "ms": where the time went inside the relay.
 //
 // The relay cannot change what was signed: the contracts check every signature, nonce, deadline and
 // session limit themselves. It only decides whether to spend its gas, so it relays only to trading
-// accounts of its own factory, checks the signature and simulates the call first, and limits requests.
+// accounts of its own factory, checks the signature and simulates the call first, and limits requests:
+// per signer or account, per IP address, and in total for the costly /enable and the faucet. Below a reserve of
+// ETH it stops creating accounts and minting, so orders and revokes keep working.
 // ethers from relay/node_modules (npm install in relay/), else from test/ (the repo's tests and serve.js).
 // The test/ path is built at run time: Vercel's file tracer would otherwise follow it into test/ and fail the build.
 const E = (() => {
@@ -44,19 +48,40 @@ const uint = (x, what) => { try { const v = BigInt(x); if (v < 0n) throw 0; retu
 const sigOf = (x) => { if (typeof x !== 'string' || !/^0x[0-9a-fA-F]{130}$/.test(x)) bad('sig: expected 65 bytes hex'); return x }
 const why = (e) => (e && (e.reason || (e.revert && e.revert.args && e.revert.args[0]) || e.shortMessage || e.message)) || String(e)
 
-function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, maxFaucet = 1000000n * 10n ** 6n, perMinute = 30, wait = true, pollMs = 250 }) {
+function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, maxFaucet = 1000000n * 10n ** 6n, perMinute = 30, wait = true, pollMs = 250,
+  maxFeeGwei = null, minBalance = 0n, ipLimits = {} }) {
   const fac = new E.Contract(factory, FACTORY_ABI, wallet)
   // ethers checks for a receipt every 4 s by default; Arbitrum makes a block about every 0.25 s.
   if (wallet.provider && !(wallet.provider.pollingInterval <= pollMs)) wallet.provider.pollingInterval = pollMs
+  // A fixed fee cap: ethers then skips its fee lookup before every send (one RPC round trip less), and the relay
+  // never pays more than this per gas. Arbitrum charges only the base fee (0.02 gwei on Sepolia), never the cap.
+  const fees = maxFeeGwei == null ? {} : { maxFeePerGas: E.parseUnits(String(maxFeeGwei), 'gwei'), maxPriorityFeePerGas: 0n }
   const fdom = { name: 'PERMA Trading', version: '1', chainId, verifyingContract: factory }
+  // Limits: [requests, window in ms]. Per instance of the relay (memory), see README.
+  const L = Object.assign({ signer: [perMinute, 60000], ipAll: [120, 60000], ipEnable: [5, 3600000], ipFaucet: [20, 3600000], enable: [100, 3600000], faucet: [300, 3600000] }, ipLimits)
   const hits = new Map()
+  const limit = (k, [max, win], what) => {
+    const t = Date.now(), h = (hits.get(k) || []).filter((x) => t - x < win)
+    if (h.length >= max) throw new HttpError(429, 'too many requests ' + what + ': at most ' + max + (win === 60000 ? ' a minute' : ' an hour'))
+    h.push(t); hits.set(k, h)
+    if (hits.size > 20000) for (const [kk, v] of hits) if (!v.length || t - v[v.length - 1] > 3600000) hits.delete(kk)
+  }
+  const limitSigner = (who) => limit('s:' + who.toLowerCase(), L.signer, 'for ' + who)
+  const limitIp = (ip, kind) => {
+    if (!ip) return
+    limit('ip:' + ip, L.ipAll, 'from this address')
+    if (kind === 'enable') limit('ipe:' + ip, L.ipEnable, 'to enable trading from this address')
+    if (kind === 'faucet') limit('ipf:' + ip, L.ipFaucet, 'to the faucet from this address')
+  }
+  // The reserve: creating accounts (~2.5M gas) and minting are what an abuser would repeat to drain the relay.
+  let bal = null
+  const reserve = async () => {
+    if (!(minBalance > 0n)) return
+    if (!bal || Date.now() - bal.at > 30000) bal = { v: await wallet.provider.getBalance(wallet.address), at: Date.now() }
+    if (bal.v < minBalance) throw new HttpError(503, 'the relay is low on gas: new accounts and the faucet are paused; orders and revokes still work')
+  }
   // One sender, one queue: transactions go out in order with locally counted nonces.
   let queue = Promise.resolve(), nextNonce = null
-  const limit = (who) => {
-    const t = Date.now(), k = who.toLowerCase(), h = (hits.get(k) || []).filter((x) => t - x < 60000)
-    if (h.length >= perMinute) throw new HttpError(429, 'too many requests for ' + who + ': at most ' + perMinute + ' a minute')
-    h.push(t); hits.set(k, h)
-  }
   // Simulate the call (eth_call) and estimate its gas at the same time, outside the send queue: a message the
   // contract would refuse fails here, before anything is sent, so it costs the relay nothing. Both checks are
   // needed: an estimate alone can pass for a call that reverts (seen on Hardhat for a replayed grant).
@@ -66,23 +91,32 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
       return (g * 15n) / 10n > g + 250000n ? (g * 15n) / 10n : g + 250000n
     } catch (e) { throw new HttpError(422, 'refused by the contract: ' + why(e)) }
   }
-  const submit = async (fn, args) => {
+  const nonceTrouble = (e) => /nonce too low|nonce has already been used|already known|replacement transaction underpriced|NONCE_EXPIRED/i.test(String((e && (e.code + ' ' + (e.shortMessage || '') + ' ' + (e.message || ''))) || e))
+  const submit = async (fn, args, ms) => {
+    const t0 = Date.now()
     const gasLimit = await estimate(fn, args)
+    ms.check += Date.now() - t0
     const run = queue.then(async () => {
-      if (nextNonce === null) nextNonce = await wallet.getNonce('pending')
-      try {
-        const tx = await fn(...args, { gasLimit, nonce: nextNonce })
-        nextNonce++
-        return tx
-      } catch (e) { nextNonce = null; throw e }
+      const t1 = Date.now()
+      // Another instance of the relay (serverless) may have used our next nonce: fetch it again and retry once.
+      for (let attempt = 0; ; attempt++) {
+        if (nextNonce === null) nextNonce = await wallet.getNonce('pending')
+        try {
+          const tx = await fn(...args, Object.assign({ gasLimit, nonce: nextNonce }, fees))
+          nextNonce++
+          ms.send = Date.now() - t1
+          return tx
+        } catch (e) { nextNonce = null; if (attempt === 0 && nonceTrouble(e)) continue; throw e }
+      }
     })
     queue = run.catch(() => {})
     return run
   }
-  const done = async (tx) => {
-    if (!wait) return { tx: tx.hash }
-    const rc = await tx.wait()
-    return { tx: tx.hash, block: rc.blockNumber, status: rc.status, gasUsed: String(rc.gasUsed) }
+  const done = async (tx, ms, waitHere = wait) => {
+    if (!waitHere) return { tx: tx.hash, nonce: tx.nonce, ms }
+    const t = Date.now(), rc = await tx.wait()
+    ms.wait = Date.now() - t
+    return { tx: tx.hash, block: rc.blockNumber, status: rc.status, gasUsed: String(rc.gasUsed), ms }
   }
   // Only accounts made by our factory: otherwise anyone could spend the relay's gas on any contract.
   // An account's owner is immutable and the factory never forgets it, so a checked account stays valid.
@@ -102,7 +136,7 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
   const routes = {
     'GET /health': async () => ({ ok: true, relayer: wallet.address, chainId, factory, faucet: !!(faucet && usdc), balance: String(await wallet.provider.getBalance(wallet.address)) }),
 
-    'POST /enable': async (b) => {
+    'POST /enable': async (b, m, ms) => {
       const g0 = b && b.grant
       if (!g0 || typeof g0 !== 'object') bad('grant missing')
       const g = { owner: addr(g0.owner, 'owner'), key: addr(g0.key, 'key'), expiry: uint(g0.expiry, 'expiry'), volumeCap: uint(g0.volumeCap, 'volumeCap'),
@@ -110,51 +144,58 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
         label: E.isHexString(g0.label, 32) ? g0.label : bad('label: expected bytes32'), nonce: uint(g0.nonce, 'nonce'), deadline: uint(g0.deadline, 'deadline') }
       const sig = sigOf(b.sig)
       if (E.verifyTypedData(fdom, TYPES.ENABLE, g, sig).toLowerCase() !== g.owner.toLowerCase()) throw new HttpError(401, 'not signed by the owner')
-      limit(g.owner)
-      const out = await done(await submit(fac.enableTradingBySig, [g, sig]))
+      limitSigner(g.owner); limitIp(m.ip, 'enable'); await reserve()
+      limit('enable', L.enable, 'to enable trading on this relay')
+      const out = await done(await submit(fac.enableTradingBySig, [g, sig], ms), ms, true)
       out.account = await fac.accountOf(g.owner)
       return out
     },
 
-    'POST /revoke': async (b) => {
+    'POST /revoke': async (b, m, ms) => {
       const owner = addr(b && b.owner, 'owner'), key = addr(b.key, 'key'), nonce = uint(b.nonce, 'nonce'), deadline = uint(b.deadline, 'deadline'), sig = sigOf(b.sig)
       if (E.verifyTypedData(fdom, TYPES.REVOKE, { owner, key, nonce, deadline }, sig).toLowerCase() !== owner.toLowerCase()) throw new HttpError(401, 'not signed by the owner')
-      limit(owner)
-      return done(await submit(fac.revokeKeyBySig, [owner, key, nonce, deadline, sig]))
+      limitSigner(owner); limitIp(m.ip)
+      return done(await submit(fac.revokeKeyBySig, [owner, key, nonce, deadline, sig], ms), ms, true)
     },
 
-    'POST /order': async (b) => {
+    'POST /order': async (b, m, ms) => {
       const account = addr(b && b.account, 'account'), o0 = b.order
       if (!o0 || typeof o0 !== 'object') bad('order missing')
       const o = { kind: Number(uint(o0.kind, 'kind')), fundIndex: uint(o0.fundIndex, 'fundIndex'), amount: uint(o0.amount, 'amount'), minOut: uint(o0.minOut, 'minOut'),
         limitPrice: uint(o0.limitPrice, 'limitPrice'), nonce: uint(o0.nonce, 'nonce'), deadline: uint(o0.deadline, 'deadline') }
       if (o.kind > 5) bad('kind: 0-5')
       const sig = sigOf(b.sig)
-      const acct = await ownAccount(account)
+      limitSigner(account); limitIp(m.ip)
+      const t0 = Date.now(), acct = await ownAccount(account)
+      ms.check = Date.now() - t0
       const signer = E.verifyTypedData({ name: 'PERMA TradingAccount', version: '1', chainId, verifyingContract: account }, TYPES.ORDER, o, sig)
-      limit(account)
-      const out = await done(await submit(acct.executeSigned, [o, sig]))
+      const out = await done(await submit(acct.executeSigned, [o, sig], ms), ms, b.wait === false ? false : wait)
       out.signer = signer
       return out
     },
 
-    'POST /faucet': async (b) => {
+    'POST /faucet': async (b, m, ms) => {
       if (!faucet || !usdc) throw new HttpError(404, 'no faucet on this relay')
       const account = addr(b && b.account, 'account'), amount = uint(b.amount, 'amount')
       if (amount === 0n || amount > maxFaucet) bad('amount: 1 to ' + E.formatUnits(maxFaucet, 6) + ' mUSDC')
+      limitSigner(account); limitIp(m.ip, 'faucet'); await reserve()
       await ownAccount(account)
-      limit(account)
+      limit('faucet', L.faucet, 'to the faucet on this relay')
       const t = new E.Contract(usdc, ERC20_ABI, wallet)
-      return done(await submit(t.mint, [account, amount]))
+      return done(await submit(t.mint, [account, amount], ms), ms, b.wait === false ? false : wait)
     }
   }
 
-  // handle(method, path, body) -> { status, body }
-  async function handle (method, path, body) {
+  // handle(method, path, body, { ip }) -> { status, body }
+  async function handle (method, path, body, meta = {}) {
     const r = routes[method + ' ' + path.replace(/\/+$/, '')]
     if (!r) return { status: 404, body: { error: 'unknown route' } }
-    try { return { status: 200, body: await r(body || {}) } } catch (e) {
-      return { status: e.status || 500, body: { error: e.status ? e.message : 'relay error: ' + why(e) } }
+    const ms = { check: 0, send: 0, wait: 0 }
+    try { return { status: 200, body: await r(body || {}, meta || {}, ms) } } catch (e) {
+      if (e.status) return { status: e.status, body: { error: e.message } }
+      // Unexpected errors: the details go to the log, the answer names no endpoint (an RPC URL can hold an API key).
+      console.error('relay error', method, path, e)
+      return { status: 500, body: { error: 'relay error: ' + String(why(e)).replace(/https?:\/\/[^\s"')]+/g, '[endpoint]').slice(0, 300) } }
     }
   }
   return { handle, address: wallet.address }

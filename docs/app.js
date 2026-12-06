@@ -3476,12 +3476,24 @@
   // Labels are bytes32: cut to 31 bytes of UTF-8.
   const label32 = (s) => { let t = String(s || '').trim() || 'Trading key'; while (E.toUtf8Bytes(t).length > 31) t = t.slice(0, -1); return E.encodeBytes32String(t) }
   const jsonBig = (o) => JSON.stringify(o, (k, v) => (typeof v === 'bigint' ? v.toString() : v))
+  // text/plain keeps the request "simple": the browser sends it at once, without a CORS preflight round trip first.
   async function relayPost(path, body) {
     let r, j
-    try { r = await fetch(CFG.relay.replace(/\/+$/, '') + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: jsonBig(body) }) } catch (e) { throw new Error('The relay does not answer (' + CFG.relay + '). Use MetaMask meanwhile.') }
+    try { r = await fetch(CFG.relay.replace(/\/+$/, '') + path, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: jsonBig(body) }) } catch (e) { throw new Error('The relay does not answer (' + CFG.relay + '). Use MetaMask meanwhile.') }
     try { j = await r.json() } catch (e) { j = {} }
     if (!r.ok) throw new Error((r.status === 422 ? 'Blocked by the contract: ' : 'Relay: ') + String(j.error || r.status).replace(/^refused by the contract: /, ''))
     return j
+  }
+  // The relay answers once a transaction is sent ({ wait: false }); the receipt is watched here, on our own endpoints.
+  async function relayReceipt(hash, t0) {
+    const step = CFG.relayReceiptMs || 100
+    for (let i = 0; Date.now() - t0 < 60000; i++) {
+      let rc = null
+      try { rc = await read((p) => p.getTransactionReceipt(hash)) } catch (e) { rc = null }
+      if (rc) { if (rc.status !== 1) throw new Error('The transaction was reverted on-chain (the market moved since it was checked).'); return rc }
+      await new Promise((r) => setTimeout(r, step))
+    }
+    throw new Error('No receipt after 60 s for ' + short(hash) + ': check the Activity tool before trying again.')
   }
   async function tkRelay() {
     if (!CFG.relay || !CFG.tradingAccounts) { state.tk.relay = null; return null }
@@ -3495,15 +3507,17 @@
     }
     return state.tk.relay
   }
-  // A signed order: the key signs in the browser, the contract is asked first (eth_call), then the relay submits.
+  // A signed order: the key signs in the browser; the relay asks the contract first (eth_call) and refuses with its
+  // reason (no gas spent), else sends it and answers at once; the receipt is watched here.
   async function tkOrder(label, kind, fundIndex, amount, minOut = 0n, limitPrice = 0n) {
     const o = { kind, fundIndex, amount, minOut, limitPrice, nonce: orderNonce(), deadline: BigInt(Math.floor(now() + 120)) }
     const sig = await state.tk.wallet.signTypedData(acctDomain(), T712.ORDER, o)
-    try { await read((p) => new E.Contract(state.tk.acct, ABI.account, p).executeSigned.staticCall(o, sig)) } catch (e) { throw new Error('Blocked by the contract: ' + reason(e)) }
     log(label + ' – signed by the trading key, sent through the relay…')
-    const t0 = Date.now(), j = await relayPost('/order', { account: state.tk.acct, order: o, sig })
-    log('  confirmed in block ' + j.block + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s · gas paid by the relay.')
-    return j
+    const t0 = Date.now(), j = await relayPost('/order', { account: state.tk.acct, order: o, sig, wait: false })
+    const sent = Date.now() - t0
+    const rc = j.block ? { blockNumber: j.block } : await relayReceipt(j.tx, t0)
+    log('  confirmed in block ' + rc.blockNumber + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s (sent after ' + (sent / 1000).toFixed(1) + ' s) · gas paid by the relay.')
+    return Object.assign({ block: rc.blockNumber }, j)
   }
   // <<< EIP-712 messages
 
@@ -3806,8 +3820,9 @@
     if (contract === c.usdc && method === 'mint') {
       if (!(state.tk.relay && state.tk.relay.faucet)) throw new Error('The relay has no faucet here: switch to MetaMask to mint test mUSDC.')
       log(pre + label + ' – from the relay\'s faucet…')
-      const t0 = Date.now(), j = await relayPost('/faucet', { account: state.tk.acct, amount: args[1] })
-      log('  confirmed in block ' + j.block + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s.')
+      const t0 = Date.now(), j = await relayPost('/faucet', { account: state.tk.acct, amount: args[1], wait: false })
+      const rc = j.block ? { blockNumber: j.block } : await relayReceipt(j.tx, t0)
+      log('  confirmed in block ' + rc.blockNumber + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s.')
       return true
     }
     if (!(state.tk.eth > 0n)) throw new Error('This is not a trade: the trading key would need gas of its own. Switch to MetaMask for this.')

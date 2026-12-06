@@ -12,14 +12,14 @@ const { createRelay } = require('./relay')
 async function serve ({ wallet, factory, chainId, usdc, faucet, port = 8546, origin = '*' }) {
   const relay = createRelay({ wallet, factory, chainId, usdc, faucet })
   const server = http.createServer((req, res) => {
-    const head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true' }
+    const head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true', 'Access-Control-Max-Age': '7200' }
     if (req.method === 'OPTIONS') { res.writeHead(204, head); res.end(); return }
     let raw = ''
     req.on('data', (c) => { raw += c; if (raw.length > 16384) req.destroy() })
     req.on('end', async () => {
       let body = {}
       try { body = raw ? JSON.parse(raw) : {} } catch (e) { res.writeHead(400, head); res.end(JSON.stringify({ error: 'invalid JSON' })); return }
-      const out = await relay.handle(req.method, new URL(req.url, 'http://x').pathname, body)
+      const out = await relay.handle(req.method, new URL(req.url, 'http://x').pathname, body, { ip: /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '') ? null : req.socket.remoteAddress })
       res.writeHead(out.status, head); res.end(JSON.stringify(out.body))
     })
   })
