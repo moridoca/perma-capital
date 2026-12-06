@@ -1750,19 +1750,101 @@
       r('Betriebsergebnis', n(i.ebit), 's') + r('13. Zinsen und ähnliche Aufwendungen', neg(i.interest)) + r('14.–16. Steuern und sonstige Posten', neg(i.taxAndOther)) + r('17. Ergebnis nach Steuern', n(i.netIncome), 't') + '</table></div></div>' +
       '<footer class="dp-f"><span>Verkürzter Zwischenabschluss aus den Managementzahlen, ungeprüft, keine Offenlegung nach § 325 HGB. Postennummern nach § 266 Abs. 2/3 und § 275 Abs. 2 HGB; nicht belegte Posten entfallen. Beträge in mUSDC. Beispieldaten einer fiktiven Gesellschaft.</span><b class="dp-wm">perma.</b></footer></div>'
   }
+  // ---- company investor presentation: a ten-slide deck in the PERMA design, as of the chosen quarter
+  // Bars (and an optional line on its own scale) as SVG in the deck palette; quarters before PERMA are dimmed.
+  function deckChart(cats, bars, line, o) {
+    o = o || {}; const W = 1000, H = 330, L0 = 64, R0 = line ? 64 : 16, T = 18, B = 40, n = cats.length || 1
+    const vals = bars.flatMap((b) => b.v.filter(isNum)), mx = Math.max(1, ...vals.map((v) => Math.max(0, v))), mn = Math.min(0, ...vals)
+    const y = (v) => T + (H - T - B) * (1 - (v - mn) / (mx - mn || 1)), gw = (W - L0 - R0) / n, bw = Math.min(46, gw * 0.7 / bars.length)
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => mn + (mx - mn) * t)
+    let s = '<svg class="dchart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="' + esc(o.label || '') + '">'
+    s += ticks.map((t) => '<line x1="' + L0 + '" x2="' + (W - R0) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) + '" class="g"/><text x="' + (L0 - 8) + '" y="' + (y(t) + 4).toFixed(1) + '" class="ax" text-anchor="end">' + esc(fM(t)) + '</text>').join('')
+    cats.forEach((cat, i) => {
+      const pre = o.pre && o.pre[i], x0 = L0 + gw * i + (gw - bw * bars.length) / 2
+      bars.forEach((b, k) => { const v = b.v[i]; if (!isNum(v)) return; const y1 = y(Math.max(0, v)), y2 = y(Math.min(0, v))
+        s += '<rect x="' + (x0 + k * bw).toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + (bw - 3).toFixed(1) + '" height="' + Math.max(1, y2 - y1).toFixed(1) + '" rx="2" class="' + b.cls + (pre ? ' pre' : '') + '"/>' })
+      s += '<text x="' + (L0 + gw * i + gw / 2).toFixed(1) + '" y="' + (H - 14) + '" class="ax' + (pre ? ' pre' : '') + '" text-anchor="middle">' + esc(cat.replace('-Q', ' Q')) + '</text>'
+    })
+    if (line) {
+      const lv = line.v.filter(isNum), lmx = Math.max(...lv, 0.0001), lmn = Math.min(...lv, 0), ly = (v) => T + (H - T - B) * (1 - (v - lmn) / (lmx - lmn || 1))
+      const pts = line.v.map((v, i) => (isNum(v) ? (L0 + gw * i + gw / 2).toFixed(1) + ',' + ly(v).toFixed(1) : null)).filter(Boolean)
+      s += '<polyline points="' + pts.join(' ') + '" class="ln"/>' + line.v.map((v, i) => (isNum(v) ? '<circle cx="' + (L0 + gw * i + gw / 2).toFixed(1) + '" cy="' + ly(v).toFixed(1) + '" r="4" class="lp"/>' : '')).join('')
+      s += [lmn, (lmn + lmx) / 2, lmx].map((t) => '<text x="' + (W - R0 + 8) + '" y="' + (ly(t) + 4).toFixed(1) + '" class="ax">' + esc(line.f(t)) + '</text>').join('')
+    }
+    return s + '</svg><div class="dleg">' + bars.map((b) => '<span><i class="' + b.cls + '"></i>' + esc(b.n) + '</span>').join('') + (line ? '<span><i class="ln"></i>' + esc(line.n) + '</span>' : '') + (o.pre && o.pre.some(Boolean) ? '<span><i class="pre"></i>before PERMA</span>' : '') + '</div>'
+  }
   function coDocDeck(c, q, f) {
-    const i = q.income || {}, b = q.balance || {}, m = coM(c), x = coMult(c)
-    const t = (k, v, s0) => '<div class="dt"><span class="k">' + k + '</span><span class="v">' + v + '</span><span class="s">' + (s0 || '&nbsp;') + '</span></div>'
-    return '<section class="slide"><header><span class="sk">' + esc(f.symbol) + ' · ' + esc(m.sector) + ' · ' + esc(q.period) + '</span><h2>' + esc(c.name) + '</h2><i class="dp-rule"></i></header><div class="sb"><div class="dtiles">' +
-      t('Revenue LTM', fM(i.revenue)) + t('EBITDA LTM', fM(i.ebitda), i.revenue > 0 && isNum(i.ebitda) ? 'margin ' + fP(i.ebitda / i.revenue) : '') + t('Net debt', fM(isNum(b.bankDebt) && isNum(b.cash) ? b.bankDebt - b.cash : null)) +
-      t('Fair value', f0(c.fairValue), 'stake ' + (c.ownershipPct != null ? c.ownershipPct + ' %' : '–')) + t('Multiple on cost', fX(nz(c.cost) ? c.fairValue / c.cost : null)) + t('Implied EV / EBITDA', fX(x)) + '</div>' +
-      '<p class="dlead">' + esc(q.note || '') + '</p>' + (q.decisions && q.decisions.length ? '<ul class="dl">' + q.decisions.map((y) => '<li>' + esc(y) + '</li>').join('') + '</ul>' : '') + '</div>' +
-      '<footer><span>Investor presentation · ' + esc(m.region) + ' · example data</span><b class="dp-wm">perma.</b></footer></section>'
+    const qs = coQs(c).filter((x) => x.period <= q.period), at = qs.length - 1, prev = qs[at - 1] || null, yAgo = qs[at - 4] || null
+    const m = coM(c), x = coMult(c), inc = (z) => (z && z.income) || {}, bal = (z) => (z && z.balance) || {}
+    const nd = (z) => (isNum(bal(z).bankDebt) && isNum(bal(z).cash) ? bal(z).bankDebt - bal(z).cash : null), mg = (z) => (inc(z).revenue > 0 && isNum(inc(z).ebitda) ? inc(z).ebitda / inc(z).revenue : null)
+    const lev = (z) => (inc(z).ebitda > 0 && isNum(nd(z)) ? nd(z) / inc(z).ebitda : null), chg = (a, b) => (isNum(a) && isNum(b) && b !== 0 ? (a - b) / Math.abs(b) : null)
+    const i = inc(q), b = bal(q), total = 10
+    let no = 0
+    const foot = () => '<footer><span>' + esc(c.name) + ' · investor presentation ' + esc(q.period) + ' · ' + no + ' / ' + total + '</span><b class="dp-wm">perma.</b></footer>'
+    const slide = (kick, title, body) => { no++; return '<section class="slide"><header><span class="sk">' + esc(kick) + '</span><h2>' + title + '</h2><i class="dp-rule"></i></header><div class="sb">' + body + '</div>' + foot() + '</section>' }
+    const tile = (k, v, s0) => '<div class="dt"><span class="k">' + k + '</span><span class="v">' + v + '</span><span class="s">' + (s0 || '&nbsp;') + '</span></div>'
+    const kick = f.symbol + ' · ' + m.sector + (m.sub ? ' · ' + m.sub : '')
+    const status = { g: 'green', a: 'amber', r: 'red' }[m.st] || '–'
+    // 1 cover
+    no++
+    let h = '<section class="slide cover"><b class="dp-wm dp-wm-top">perma.</b><i class="glow"></i><div class="cv"><span class="sk">Investor presentation · ' + esc(q.period) + (q.beforePERMA ? ' · before PERMA' : '') + '</span><h1>' + esc(c.name) + '</h1><i class="dp-rule"></i>' +
+      '<p class="cvsub">' + esc([m.sector, m.sub, c.country].filter(Boolean).join(' · ')) + '</p><p class="cvmeta">' + (c.ownershipPct != null ? c.ownershipPct + ' % held by ' + esc(f.name) : 'stake not stated') + (c.acquired ? ' · acquired ' + esc(c.acquired) : '') + '</p>' +
+      '<div class="dtags"><span class="dtag ' + (m.st === 'g' ? 'ok' : m.st === 'a' ? 'warn' : 'bad') + '">status ' + status + '</span><span class="dtag warn">management figures, unaudited</span><span class="dtag">GP-reported</span></div></div>' + foot() + '</section>'
+    // 2 at a glance
+    h += slide(kick, 'At a glance', '<div class="dtiles">' +
+      tile('Revenue LTM', fM(i.revenue), yAgo ? fD(chg(i.revenue, inc(yAgo).revenue)) + ' year on year' : '') + tile('EBITDA LTM', fM(i.ebitda), mg(q) != null ? 'margin ' + fP(mg(q)) : '') +
+      tile('Net debt', fM(nd(q)), lev(q) != null ? fX(lev(q)) + ' EBITDA' + (m.cov ? ' · covenant ' + fX(m.cov) : '') : '') + tile('Fair value', f0(c.fairValue), 'cost ' + f0(c.cost) + ' · ' + fX(nz(c.cost) ? c.fairValue / c.cost : null) + ' on cost') +
+      tile('Stake', c.ownershipPct != null ? c.ownershipPct + ' %' : '–', c.acquired ? 'since ' + esc(c.acquired) : '') + tile('Status', status, esc(m.why)) + '</div>' +
+      (q.note ? '<p class="dlead">' + esc(q.note) + '</p>' : ''))
+    // 3 the quarter
+    const r3 = (l, a, p, fm) => '<tr><td class="l">' + l + '</td><td>' + fm(a) + '</td><td>' + (prev ? fm(p) : '–') + '</td><td>' + (prev && fm !== fP && fm !== fX ? fD(chg(a, p)) : prev && isNum(a) && isNum(p) ? (fm === fP ? ((a - p) * 100 >= 0 ? '+' : '−') + Math.abs((a - p) * 100).toFixed(1) + ' pt' : ((a - p) >= 0 ? '+' : '−') + Math.abs(a - p).toFixed(2) + '×') : '–') + '</td></tr>'
+    h += slide(kick, 'The quarter', '<div class="dcols"><div><h3>What happened</h3>' + (q.note ? '<p class="dlead">' + esc(q.note) + '</p>' : '<p class="dmuted">No management note for this quarter.</p>') +
+      '<h3 class="dgap">Decisions</h3>' + (q.decisions && q.decisions.length ? '<ul class="dl">' + q.decisions.map((y) => '<li>' + esc(y) + '</li>').join('') + '</ul>' : '<p class="dmuted">No decisions recorded.</p>') + '</div>' +
+      '<div><h3>Against the prior quarter</h3><table class="dtab"><thead><tr><th class="l"></th><th>' + esc(q.period) + '</th><th>' + (prev ? esc(prev.period) : 'prior') + '</th><th>Change</th></tr></thead><tbody>' +
+      r3('Revenue LTM', i.revenue, inc(prev).revenue, f0) + r3('EBITDA LTM', i.ebitda, inc(prev).ebitda, f0) + r3('EBITDA margin', mg(q), mg(prev), fP) + r3('Net income LTM', i.netIncome, inc(prev).netIncome, f0) +
+      r3('Net debt', nd(q), nd(prev), f0) + r3('Net debt / EBITDA', lev(q), lev(prev), fX) + r3('Cash', b.cash, bal(prev).cash, f0) + r3('Equity', b.equity, bal(prev).equity, f0) + '</tbody></table></div></div>')
+    // 4 trend
+    const cats = qs.map((z) => z.period), pre = qs.map((z) => !!z.beforePERMA)
+    h += slide(kick, 'Revenue and earnings over ' + qs.length + ' quarters', '<div class="dcols e"><div><h3>Revenue, last twelve months</h3>' +
+      deckChart(cats, [{ n: 'Revenue LTM', cls: 'b2', v: qs.map((z) => inc(z).revenue) }], null, { pre, label: 'Revenue by quarter' }) + '</div><div><h3>EBITDA and margin</h3>' +
+      deckChart(cats, [{ n: 'EBITDA LTM', cls: 'b1', v: qs.map((z) => inc(z).ebitda) }], { n: 'EBITDA margin', v: qs.map((z) => (mg(z) != null ? mg(z) * 100 : null)), f: (v) => v.toFixed(1) + ' %' }, { pre, label: 'EBITDA by quarter' }) + '</div></div>' +
+      '<p class="dn2">Last twelve months at each quarter end, mUSDC. ' + (qs.length > 4 && isNum(inc(qs[0]).revenue) ? 'Revenue ' + fD(chg(i.revenue, inc(qs[0]).revenue)) + ' and EBITDA ' + fD(chg(i.ebitda, inc(qs[0]).ebitda)) + ' since ' + esc(qs[0].period) + '. ' : '') + (pre.some(Boolean) ? 'Dimmed quarters come from the seller\'s accounts, before PERMA.' : '') + '</p>')
+    // 5 profit and loss
+    const r5 = (l, k, cls) => '<tr class="' + (cls || '') + '"><td class="l">' + l + '</td><td>' + f0(i[k]) + '</td><td>' + (prev ? f0(inc(prev)[k]) : '–') + '</td><td>' + (yAgo ? f0(inc(yAgo)[k]) : '–') + '</td><td>' + (yAgo ? fD(i[k] < 0 && inc(yAgo)[k] < 0 ? chg(-i[k], -inc(yAgo)[k]) : chg(i[k], inc(yAgo)[k])) : '–') + '</td></tr>'
+    h += slide(kick, 'Profit and loss, last twelve months', '<table class="dtab"><thead><tr><th class="l">mUSDC</th><th>' + esc(q.period) + '</th><th>' + (prev ? esc(prev.period) : 'prior') + '</th><th>' + (yAgo ? esc(yAgo.period) : 'year ago') + '</th><th>Year on year</th></tr></thead><tbody>' +
+      CO_IS.map(([l, k, cls]) => r5(esc(l), k, cls === 't' ? 'tot' : cls === 's' ? 'sub' : '')).join('') + '</tbody></table><p class="dn2">mUSDC. For costs the change is in size: +4 % means the cost grew by 4 %.</p>')
+    // 6 balance sheet and cash flow
+    const cf = q.cashflow || null, li = (rows, o) => rows.map(([l, k, cls]) => '<tr class="' + (cls === 't' ? 'tot' : cls === 's' ? 'sub' : '') + '"><td class="l">' + esc(l) + '</td><td>' + f0(o[k]) + '</td></tr>').join('')
+    h += slide(kick, 'Balance sheet and cash flow', '<div class="dcols e"><div><h3>Balance sheet at ' + esc(q.period) + '</h3><table class="dtab"><tbody>' + li(CO_BS, b) + '</tbody></table></div>' +
+      '<div><h3>Cash flow in the quarter</h3>' + (cf ? '<table class="dtab"><tbody>' + li(CO_CF, cf) + '</tbody></table>' : '<p class="dmuted">No cash flow statement for this quarter.</p>') + '</div></div>')
+    // 7 debt
+    const mats = m.mats ? Object.entries(m.mats).sort() : []
+    h += slide(kick, 'Debt and covenant', '<div class="dtiles d4">' + tile('Net debt / EBITDA', fX(lev(q)), m.cov ? 'covenant ≤ ' + fX(m.cov) : 'no covenant reported') +
+      tile('Headroom', m.cov && lev(q) != null ? fP(1 - lev(q) / m.cov) : '–', 'green from 20 %, amber from 10 %') + tile('Interest rate', m.rate != null ? m.rate + ' %' : '–', esc(m.lender || 'lender not named')) + tile('Interest cover', fX(m.icov), 'EBITDA / interest') + '</div>' +
+      '<div class="dcols e dgapt"><div><h3>Repayments due</h3>' + (mats.length ? deckChart(mats.map((z) => z[0]), [{ n: 'Repayment', cls: 'b2', v: mats.map((z) => nz(z[1])) }], null, { label: 'Repayments by year' }) : '<p class="dmuted">No repayment schedule in the file.</p>') + '</div>' +
+      '<div><h3>Leverage by quarter</h3>' + deckChart(cats, [{ n: 'Net debt', cls: 'b2', v: qs.map(nd) }], { n: 'Net debt / EBITDA', v: qs.map(lev), f: (v) => v.toFixed(1) + '×' }, { pre, label: 'Net debt by quarter' }) + '</div></div>')
+    // 8 valuation
+    h += slide(kick, 'Valuation', '<div class="dcols"><div><div class="dtiles s2">' + tile('Fair value', f0(c.fairValue), 'at ' + (c.ownershipPct != null ? c.ownershipPct + ' %' : 'the stake')) + tile('Cost', f0(c.cost), c.acquired ? 'acquired ' + esc(c.acquired) : '') +
+      tile('Multiple on cost', fX(nz(c.cost) ? c.fairValue / c.cost : null), 'fair value / cost') + tile('Implied EV / EBITDA', fX(x), 'from fair value, stake and net debt') + '</div></div>' +
+      '<div><h3>Method</h3><p class="dlead">' + esc(c.valuationMethod || 'not stated') + '</p><h3 class="dgap">Source of the figures</h3><p>' + esc(c.source || 'not stated') + '</p></div></div>' +
+      '<p class="dn2">Valuation as of the latest recorded report; it is the GP\'s statement and is not checked by the contracts.</p>')
+    // 9 operating figures
+    const kp = Object.entries(c.kpis || {}).filter(([, v]) => v != null && v !== '')
+    const kl = (k) => ({ employees: 'Employees', warehouseM2: 'Warehouse space, m²', ebitdaMarginPct: 'EBITDA margin, %', netDebtToEbitda: 'Net debt / EBITDA' })[k] || k.replace(/([A-Z])/g, ' $1').replace(/^./, (y) => y.toUpperCase()).replace(/ Pct$/, ', %').replace(/ M2$/, ', m²')
+    h += slide(kick, 'Operating figures', kp.length ? '<div class="dtiles' + (kp.length === 4 ? ' d4' : '') + '">' + kp.slice(0, 8).map(([k, v]) => tile(esc(kl(k)), isNum(v) ? v.toLocaleString('en-US') : esc(String(v)), '')).join('') + '</div>' : '<p class="dmuted">No operating figures in the report.</p>')
+    // 10 sources
+    h += slide(kick, 'Where the figures come from', '<table class="dtab"><tbody>' +
+      '<tr><td class="l">Statements</td><td class="l">' + esc((c.statements && c.statements.note) || 'management accounts') + '</td></tr>' +
+      '<tr><td class="l">History before PERMA</td><td class="l">' + esc((c.history && c.history.note) || 'none in the file') + '</td></tr>' +
+      '<tr><td class="l">Debt</td><td class="l">' + esc(m.lender || 'lender not named') + (m.rate != null ? ', ' + m.rate + ' %' : '') + (m.cov ? ', covenant net debt / EBITDA ≤ ' + fX(m.cov) : '') + '</td></tr>' +
+      '<tr><td class="l">Valuation</td><td class="l">' + esc(c.valuationMethod || 'not stated') + '</td></tr></tbody></table>' +
+      '<p class="dn2">Generated from the company\'s entry in the report file whose hash is recorded on-chain. Figures are unaudited management accounts reported by the GP; the contracts record one value for the whole portfolio, not these figures. Example data of a fictitious company.</p>')
+    return h
   }
   const CO_DOCS = [['en', 'Quarterly report', coDocEN, { kind: 'report', label: 'Report · EN', format: 'A4', lang: 'English' }],
     ['de', 'Quartalsbericht', coDocDE, { kind: 'report', label: 'Bericht · DE', format: 'A4', lang: 'Deutsch' }],
     ['hgb', 'Zwischenabschluss nach HGB', coDocHGB, { kind: 'stmt', label: 'Abschluss · HGB', format: 'A4', lang: 'Deutsch, §§ 266, 275 HGB' }],
-    ['deck', 'Investor presentation', coDocDeck, { kind: 'deck', label: 'Presentation', format: '16:9 slide', lang: 'English' }]]
+    ['deck', 'Investor presentation', coDocDeck, { kind: 'deck', label: 'Presentation', format: '16:9 · 10 slides', lang: 'English' }]]
   // SHA-256 of each generated document, filled in after rendering
   async function coFingerprints() {
     const els = document.querySelectorAll('[data-fp]'); if (!els.length || !window.crypto || !crypto.subtle) return
