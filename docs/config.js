@@ -89,9 +89,9 @@ window.PERMA_NETWORKS = {
     // 0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA had no accounts with funds
     tradingAccounts: '0x452671B65FE835fdbD748C27B7Ee86C263Fe78E5',
     tkBlock: 335454174,
-    // Relay for gas-less fast trading (relay/server.js): empty = none yet, the trading key then sends its own
-    // transactions and needs a little ETH. Needs a TradingAccountFactory with signatures (deploy_trading_accounts.ts).
-    relay: '',
+    // Relay for gas-less fast trading: relay/api/relay.js on Vercel (project perma-relay), gas paid by 0xb0e9…7Bb2.
+    // Empty = none, the trading key then sends its own transactions and needs a little ETH.
+    relay: 'https://perma-relay.vercel.app',
     // VaultFactory; deposits lock for 120 seconds here.
     // Vaults on Uniswap's periphery (positions as NFTs in the PositionManager, trades through the Universal Router),
     // configurable (VaultConfig + hooks), EIP-1167 clones, free ranges (NAV as reference), any fee tier / pool policy;
