@@ -335,25 +335,58 @@
     if (!Array.isArray(j)) throw new Error((j && j.error && j.error.message) || 'no batch support')
     const out = []; j.forEach((x) => { out[x.id] = x }); return out
   }
-  async function naHistory(fund, from, to, n) {
+  // Free endpoints limit bursts (the Tenderly gateway refuses after ~10 quick requests), so: one eth_call per point
+  // through Multicall3 (the four values and the block time together), about 8 a second, a pause and retry on
+  // "rate limit". Where Multicall3 is missing (the local chain) the values come in one JSON-RPC batch instead.
+  const MC3 = '0xcA11bde05977b3631167028862bE2a173976CA11'
+  const naSleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  async function rpcOne(url, method, params, tries) {
+    for (let k = 0; k <= (tries || 4); k++) {
+      const r = await withTimeout(fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }), 12000)
+      const j = await r.json().catch(() => null)
+      const limited = r.status === 429 || (j && j.error && /rate|limit|too many/i.test(j.error.message || ''))
+      if (limited && k < (tries || 4)) { await naSleep(900 * (k + 1)); continue }
+      if (!j || j.error) throw new Error((j && j.error && j.error.message) || 'HTTP ' + r.status)
+      return j.result
+    }
+  }
+  async function naHistory(fund, from, to, n, onProgress) {
     const key = fund + '|' + from + '|' + to + '|' + n
-    if (NAH[key] && Date.now() - NAH[key].at < 60000) return NAH[key].v
+    if (NAH[key] && Date.now() - NAH[key].at < 120000) return NAH[key].v
     const F = new E.Interface(['function netAssets() view returns (uint256)', 'function vaultCash() view returns (uint256)', 'function investedValue() view returns (uint256)', 'function outstandingSupply() view returns (uint256)'])
-    const fns = ['netAssets', 'vaultCash', 'investedValue', 'outstandingSupply'], data = fns.map((x) => F.encodeFunctionData(x, []))
+    const M = new E.Interface(['function aggregate3((address target, bool allowFailure, bytes callData)[] calls) view returns ((bool success, bytes returnData)[])', 'function getCurrentBlockTimestamp() view returns (uint256)'])
+    const fns = ['netAssets', 'vaultCash', 'investedValue', 'outstandingSupply']
     const blocks = [...new Set(Array.from({ length: n }, (_, i) => Math.round(from + (to - from) * i / (n - 1))))]
-    const calls = blocks.flatMap((b) => { const tag = '0x' + b.toString(16); return data.map((d) => ['eth_call', [{ to: fund, data: d }, tag]]).concat([['eth_getBlockByNumber', [tag, false]]]) })
+    const point = (b, v, t) => ({ b, t, na: v[0], cash: v[1], inv: v[2], pol: Math.max(0, v[0] - v[1] - v[2]), sup: v[3] })
     let lastErr = null
     for (const url of CFG.rpcUrls) {
       try {
-        const res = []
-        for (let i = 0; i < calls.length; i += 100) res.push(...await rpcBatch(url, calls.slice(i, i + 100)))
-        if (res[0] && res[0].error) throw new Error(res[0].error.message || 'no old state')
-        const per = fns.length + 1, pts = []
-        blocks.forEach((b, k) => {
-          const r = res.slice(k * per, k * per + per); if (r.some((x) => !x || x.error || !x.result || x.result === '0x')) return
-          const v = r.slice(0, 4).map((x) => Number(BigInt(x.result)) / 1e6)
-          pts.push({ b, t: Number(BigInt(r[4].result.timestamp)), na: v[0], cash: v[1], inv: v[2], pol: Math.max(0, v[0] - v[1] - v[2]), sup: v[3] })
-        })
+        const mc = (await rpcOne(url, 'eth_getCode', [MC3, 'latest'], 2)) || '0x'
+        const pts = []
+        if (mc.length > 2) {
+          const data = M.encodeFunctionData('aggregate3', [fns.map((f) => ({ target: fund, allowFailure: true, callData: F.encodeFunctionData(f, []) })).concat([{ target: MC3, allowFailure: true, callData: M.encodeFunctionData('getCurrentBlockTimestamp', []) }])])
+          // the oldest point first: an endpoint without old state fails here at once and the next is tried
+          for (let k = 0; k < blocks.length; k++) {
+            const b = blocks[k]
+            let res
+            try { res = await rpcOne(url, 'eth_call', [{ to: MC3, data }, '0x' + b.toString(16)]) } catch (e) { if (k === 0 || /historical|archive|missing trie|state/i.test(e.message)) throw e; continue }
+            const out = M.decodeFunctionResult('aggregate3', res)[0]
+            if (out.slice(0, 4).every((x) => x[0] && x[1] !== '0x')) pts.push(point(b, out.slice(0, 4).map((x) => Number(BigInt(x[1])) / 1e6), Number(BigInt(out[4][1]))))
+            if (onProgress) onProgress(k + 1, blocks.length)
+            await naSleep(120)
+          }
+        } else {
+          const data = fns.map((x) => F.encodeFunctionData(x, []))
+          const calls = blocks.flatMap((b) => { const tag = '0x' + b.toString(16); return data.map((d) => ['eth_call', [{ to: fund, data: d }, tag]]).concat([['eth_getBlockByNumber', [tag, false]]]) })
+          const res = []
+          for (let i = 0; i < calls.length; i += 100) res.push(...await rpcBatch(url, calls.slice(i, i + 100)))
+          if (res[0] && res[0].error) throw new Error(res[0].error.message || 'no old state')
+          const per = fns.length + 1
+          blocks.forEach((b, k) => {
+            const r = res.slice(k * per, k * per + per); if (r.some((x) => !x || x.error || !x.result || x.result === '0x')) return
+            pts.push(point(b, r.slice(0, 4).map((x) => Number(BigInt(x.result)) / 1e6), Number(BigInt(r[4].result.timestamp))))
+          })
+        }
         if (pts.length < 2) throw new Error('too few points')
         NAH[key] = { at: Date.now(), v: { pts, url } }
         return NAH[key].v
@@ -379,7 +412,7 @@
     box.innerHTML = '<div class="na-bg" data-naclose="1"></div>' + head0 + '<div class="na-body"><div class="na-load">Reading net assets at past blocks…</div></div></div>'
     document.body.classList.add('na-open')
     let H
-    try { H = await naHistory(f.fund, from, head, 60) } catch (e) { H = null }
+    try { H = await naHistory(f.fund, from, head, 40, (k, nn) => { const el = $('na-sub'), ld = document.querySelector('#namodal .na-load'); if (el) el.textContent = 'reading the chain… ' + k + ' of ' + nn + ' points'; if (ld) ld.innerHTML = 'Reading net assets at past blocks… <b>' + k + ' / ' + nn + '</b><span class="na-bar"><i style="width:' + Math.round(k / nn * 100) + '%"></i></span>' }) } catch (e) { H = null }
     if (!$('namodal')) return
     const body = box.querySelector('.na-body'), sub = $('na-sub')
     if (!H) {
@@ -404,10 +437,10 @@
   function naSvg(P, marks, navOnly) {
     const W = 920, H = 320, L0 = 70, R0 = navOnly ? 20 : 70, T = 14, B = 34
     const t0 = P[0].t, t1 = P[P.length - 1].t || t0 + 1, x = (t) => L0 + (W - L0 - R0) * (t - t0) / ((t1 - t0) || 1)
-    const mx = Math.max(...P.map((p) => p.na), 1) * 1.08, y = (v) => T + (H - T - B) * (1 - v / mx)
+    const vmax = Math.max(...P.map((p) => p.na)), vmin = Math.min(...P.map((p) => p.na)), lo = navOnly ? vmin - (vmax - vmin || vmax * 0.02) * 0.5 : 0, mx = navOnly ? vmax + (vmax - vmin || vmax * 0.02) * 0.5 : Math.max(vmax, 1) * 1.08, y = (v) => T + (H - T - B) * (1 - (v - lo) / ((mx - lo) || 1))
     const area = (lo, hi, cls) => '<path class="' + cls + '" d="M' + P.map((p) => x(p.t).toFixed(1) + ',' + y(hi(p)).toFixed(1)).join(' L') + ' L' + P.slice().reverse().map((p) => x(p.t).toFixed(1) + ',' + y(lo(p)).toFixed(1)).join(' L') + 'Z"/>'
     let s = '<div class="na-chart"><svg id="na-svg" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">'
-    for (let k = 0; k <= 4; k++) { const v = mx * k / 4; s += '<line x1="' + L0 + '" x2="' + (W - R0) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '" class="g"/><text x="' + (L0 - 8) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end" class="ax">' + (navOnly ? '$' + v.toFixed(3) : fM(v)) + '</text>' }
+    for (let k = 0; k <= 4; k++) { const v = lo + (mx - lo) * k / 4; s += '<line x1="' + L0 + '" x2="' + (W - R0) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '" class="g"/><text x="' + (L0 - 8) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end" class="ax">' + (navOnly ? '$' + v.toFixed(3) : fM(v)) + '</text>' }
     const days = (t1 - t0) / 86400
     for (let k = 0; k <= 4; k++) { const t = t0 + (t1 - t0) * k / 4; const dt = new Date(t * 1000); s += '<text x="' + x(t).toFixed(1) + '" y="' + (H - 10) + '" text-anchor="middle" class="ax">' + (days > 2 ? dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })) + '</text>' }
     if (!navOnly) {
