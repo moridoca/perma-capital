@@ -4848,7 +4848,7 @@
     const chips = a.chips ? '<div class="chips">' + a.chips.map((c, i) => '<button type="button" class="chip" data-chip="' + i + '">' + c.l + '</button>').join('') + '</div>' : ''
     const cls = 'btn go' + (a.ghost || o.ghost ? ' ghost' : '')
     if (a.inline || o.inline) return '<div class="act" data-a="' + a.id + '">' + fieldsHtml(a) + '<button class="' + cls + ' sm">' + a.btn + '</button>' + (a.pre ? '<p class="note pre"></p>' : '') + '<p class="note why"></p></div>'
-    return '<div class="card act" data-a="' + a.id + '"><h3>' + a.title + '</h3>' + (a.lead ? '<p class="lead">' + a.lead + '</p>' : '') + (a.picker ? pickHtml(a.picker) : '') + fieldsHtml(a) + chips +
+    return '<div class="card act" data-a="' + a.id + '"><h3>' + a.title + '</h3>' + (a.lead ? '<p class="lead">' + a.lead + '</p>' : '') + (a.picker ? pickHtml(a.picker) + '<div class="pkraw" hidden>' + fieldsHtml(a) + '</div>' : fieldsHtml(a)) + chips +
       '<p class="note pre"></p><p class="note why"></p><button class="' + cls + '">' + a.btn + '</button></div>'
   }
   const ticks = '<input class="orange" type="range" min="0" max="100" step="1" value="0" aria-label="Share of available balance"><div class="oticks">' +
@@ -4881,15 +4881,17 @@
       '<div class="pkrow pkother" hidden><label class="pk"><span>Company name</span><input data-pother placeholder="Name of the company" autocomplete="off" spellcheck="false"></label><div class="pk"><span>&nbsp;</span><small class="pkhelp">To keep it for next time, add it to the pipeline below.</small></div></div>' +
       '<div class="pkrow"><div class="pk"><span>Deal</span><div class="pkseg" role="group">' + DEALS.map(([k, l, t]) => '<button type="button" data-pdeal="' + k + '" title="' + esc(t) + '">' + l + '</button>').join('') + '</div><small class="pkhelp" data-pdealhelp></small></div>' +
         '<div class="pk pkplat"><span>Bolt onto</span>' + ddOnly('plat', '') + '<small class="pkhelp" data-pplathelp></small></div></div>' +
-      '<div class="pkrow">' + sel('sel', 'Seller wallet', '', 'Receives the price when the GP closes the deal. Holders see it in the vote.') + '<div class="pk"><span>Price</span>' + ddOnly('px', '') + '<small class="pkhelp" data-ppxhelp></small></div></div>' +
+      '<div class="pkrow">' + '<div class="pk"><span>Seller wallet</span>' + ddOnly('sel', '') + '<input class="pkin" data-pmirror="to" placeholder="0x… wallet that receives the price" autocomplete="off" spellcheck="false" hidden>' + '<small class="pkhelp">Receives the price when the GP closes the deal. Holders see it in the vote.</small></div>' +
+        '<div class="pk"><span>Price</span>' + ddOnly('px', '') + '<label class="pkamt" hidden>' + '<input class="pkin" data-pmirror="a" placeholder="0" autocomplete="off" spellcheck="false" inputmode="decimal">' + '<em>mUSDC</em></label><small class="pkhelp" data-ppxhelp></small></div></div>' +
       '<details class="pknew"><summary>Add a company to the pipeline</summary><div class="pkrow">' +
         '<label class="pk"><span>Name</span><input data-pn="name" placeholder="Company name" autocomplete="off"></label>' + sel('nsec', 'Sector', SECTORS.map((x) => opt(x, x, false, '', '', SEC_HUE[x])).join('')) + '</div><div class="pkrow">' +
         '<label class="pk"><span>City</span><input data-pn="city" placeholder="City" autocomplete="off"></label><label class="pk"><span>Asking price (mUSDC)</span><input data-pn="ask" inputmode="decimal" placeholder="0" autocomplete="off"></label></div>' +
         '<label class="pk"><span>Seller wallet</span><input data-pn="seller" placeholder="0x… (optional)" autocomplete="off" spellcheck="false"></label>' +
         '<div class="pkbtns"><button type="button" class="btn sm" data-pnsave>Save to pipeline</button><button type="button" class="btn sm ghost" data-pndel>Remove the chosen company</button></div></details>' +
-      '<p class="note pkhint">Choose from the lists or type below; the name holders vote on is built from company, sector and deal.</p></div>'
+      '<div class="pksum" data-psum></div></div>'
     return '<div class="pick" data-pick="mod"><div class="pkrow">' + sel('kind', 'Type', [['vault', 'Vault of this umbrella'], ['fund', 'Another PERMA fund'], ['custom', 'Other contract']].map(([k, l]) => '<option value="' + k + '">' + l + '</option>').join('')) + sel('item', 'Module', '') + '</div>' +
-      '<p class="note pkhint">Choosing fills the address and the name below; for another contract, type them.</p></div>'
+      '<div class="pkrow pkcustom" hidden><label class="pk"><span>Contract address</span>' + '<input class="pkin" data-pmirror="to" placeholder="0x…" autocomplete="off" spellcheck="false">' + '</label><label class="pk"><span>Name</span>' + '<input class="pkin" data-pmirror="memo" placeholder="e.g. Credit sleeve" autocomplete="off" spellcheck="false">' + '</label></div>' +
+      '<div class="pksum" data-psum></div></div>'
   }
   const opt = (v, l, on, sub, tag, hue) => '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + (sub ? ' data-s="' + esc(sub) + '"' : '') + (tag ? ' data-t="' + esc(tag) + '"' : '') + (hue != null ? ' data-h="' + hue + '"' : '') + '>' + esc(l) + '</option>'
   const setOpts = (el, html) => { if (el && el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html } }
@@ -4935,8 +4937,29 @@
       setOpts(it, items.length ? opt('', 'Choose…', !P.item) + items.map(([a, l]) => opt(a, l, P.item === a, a)).join('') : opt('', P.kind === 'custom' ? 'Type the address and name below' : 'None available', true))
       it.disabled = !items.length
     })
+    document.querySelectorAll('[data-pick]').forEach(pickSum)
     ddSync()
   }
+  // what holders will vote on, built from the choices (the action's own fields hold the values)
+  function pickSum(box) {
+    const row = box.closest('[data-a]'), raw = (k) => { const el = row.querySelector('.pkraw [data-k="' + k + '"]'); return el ? el.value.trim() : '' }
+    const acq = box.dataset.pick === 'acq'
+    if (acq) {
+      box.querySelector('[data-pmirror="to"]').hidden = PK.acq.sel !== '__type'
+      box.querySelector('.pkamt').hidden = PK.acq.px !== '__type'
+    } else box.querySelector('.pkcustom').hidden = PK.mod.kind !== 'custom'
+    const name = raw('memo'), to = raw('to'), a = raw('a'), okTo = E.isAddress(to), parts = name.split(' · ')
+    const line = (l, v, ok) => '<div class="pksl"><span>' + l + '</span><b class="' + (ok ? '' : 'miss') + '">' + v + '</b></div>'
+    const h = '<div class="pksh"><span>Holders vote on</span>' + (acq ? '<em>' + esc(DEALS.find((x) => x[0] === PK.acq.deal) ? DEALS.find((x) => x[0] === PK.acq.deal)[1] : '') + '</em>' : '<em>module</em>') + '</div>' +
+      '<div class="pkst">' + (name ? esc(parts[0]) + parts.slice(1).map((x) => ' <span class="pill">' + esc(x) + '</span>').join('') : '<i>' + (acq ? 'Choose or name a company' : 'Choose a module') + '</i>') + '</div>' +
+      (acq ? line('Price', a && Number(a) > 0 ? esc(Number(a).toLocaleString('en-US', { maximumFractionDigits: 6 })) + ' mUSDC' : 'not chosen', a && Number(a) > 0) : '') +
+      line(acq ? 'Paid to' : 'Contract', okTo ? esc(to.slice(0, 8) + '…' + to.slice(-6)) : to ? 'not a valid address' : 'not chosen', okTo)
+    const el = box.querySelector('[data-psum]'); if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h }
+  }
+  document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.dataset.pmirror) return
+    const box = t.closest('[data-pick]'), raw = box.closest('[data-a]').querySelector('.pkraw [data-k="' + t.dataset.pmirror + '"]'); if (raw) raw.value = t.value
+    if (box.dataset.pick === 'mod' && t.dataset.pmirror === 'memo') {}
+    pickSum(box); updateActions() })
   // >>> styled dropdowns
   const ddRow = (o) => { const h = o.dataset.h
     return (h != null ? '<i class="dddot" style="--h:' + h + '"></i>' : '') + '<span class="ddtx"><b>' + esc(o.textContent) + '</b>' + (o.dataset.s ? '<small>' + esc(o.dataset.s) + '</small>' : '') + '</span>' + (o.dataset.t ? '<em class="ddtag">' + esc(o.dataset.t) + '</em>' : '') }
@@ -4989,9 +5012,10 @@
       const deal = P.deal === 'addon' ? (P.plat ? 'add-on to ' + P.plat : 'add-on') : P.deal === 'stake' ? 'minority stake' : 'platform'
       if (name) put('memo', [name, P.sec, deal].filter(Boolean).join(' · '))
       if (P.sel && P.sel !== '__type') put('to', P.sel)
-      if (P.sel === '__type') { const el = row.querySelector('[data-k="to"]'); if (el) { el.value = ''; el.focus() } }
+      if (P.sel === '__type' && P.changed === 'sel') { put('to', ''); const m = box.querySelector('[data-pmirror="to"]'); m.value = ''; setTimeout(() => m.focus(), 0) }
       if (P.px && P.px !== '__type') put('a', E.formatUnits(BigInt(P.px.split(':')[1]), D))
-      if (P.px === '__type') { const el = row.querySelector('[data-k="a"]'); if (el) { el.value = ''; el.focus() } }
+      if (P.px === '__type' && P.changed === 'px') { put('a', ''); const m = box.querySelector('[data-pmirror="a"]'); m.value = ''; setTimeout(() => m.focus(), 0) }
+      P.changed = ''
     } else {
       const P = PK.mod, it = (P.kind === 'vault' ? (state.vaults || []).map((v) => [v.addr, 'Vault: ' + v.name]) : state.funds.map((f) => [f.fund, 'Fund: ' + f.name])).find((x) => x[0] === P.item)
       if (it) { put('to', it[0]); put('memo', it[1]) }
@@ -5002,7 +5026,7 @@
     PK.acq.oname = t.value; document.querySelectorAll('[data-pother]').forEach((x) => { if (x !== t) x.value = t.value }); pickApply(t.closest('[data-pick]')) })
   document.addEventListener('change', (e) => {
     const t = e.target, box = t.closest && t.closest('[data-pick]'); if (!box || !t.dataset.p || t.dataset.p === 'nsec') return
-    const P = PK[box.dataset.pick]; P[t.dataset.p] = t.value; P.touched = true
+    const P = PK[box.dataset.pick]; P[t.dataset.p] = t.value; P.touched = true; P.changed = t.dataset.p
     if (t.dataset.p === 'co') { const co = pipeAll().find((c) => c.name === t.value); P.sec = co ? co.sector || '' : P.sec; P.sel = co && co.seller ? co.seller : ''
       if (/^ask:/.test(P.px)) P.px = co && co.ask ? 'ask:' + BigInt(Math.round(co.ask)) * U6 : ''
       if (t.value === '__other') setTimeout(() => { const i = box.querySelector('[data-pother]'); if (i) i.focus() }, 0) }
