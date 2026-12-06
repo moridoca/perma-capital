@@ -2438,7 +2438,7 @@
     const t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
     const pts = pfSeries(t0, t1, 160); if (!pts) return ''
     const ys = pts.map((p) => (mode === 'profit' ? p.v - p.dep : p.v))
-    const W = 1100, H = 260, L = 4, R = 86, T = 10, B = 30, iw = W - L - R, ih = H - T - B
+    const W = 1100, H = 260, L = 4, R = 100, T = 10, B = 30, iw = W - L - R, ih = H - T - B
     let mn = Math.min(...ys), mx = Math.max(...ys); if (mx - mn < 1) { mx += 1; mn -= 1 } const pd = (mx - mn) * 0.08; mn -= pd; mx += pd
     const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn)
     const line = ys.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
@@ -2452,15 +2452,16 @@
     const fmtD = (t) => { const dt = new Date(t * 1000); return span < 2 * 86400 ? dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }
     for (let k = 0; k <= 4; k++) { const i = Math.round((pts.length - 1) * k / 4); g += '<text class="lb" x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 4 ? 'end' : 'middle') + '">' + fmtD(pts[i].t) + '</text>' }
     // the points for the pointer: x in viewBox units, the value and the time
-    const data = esc(JSON.stringify({ L, iw, T, ih, W, mn, mx, v: ys.map((v) => Math.round(v * 100) / 100), t: pts.map((p) => p.t) }))
+    const r2 = (v) => Math.round(v * 100) / 100
+    const data = esc(JSON.stringify({ L, iw, T, ih, W, H, mn, mx, v: ys.map(r2), t: pts.map((p) => p.t), a: pts.map((p) => r2(p.v)), pr: pts.map((p) => r2(p.v - p.dep)), c: pts.map((p) => r2(p.cash)), k: pts.map((p) => r2(p.tm)), dp: pts.map((p) => r2(p.dep)) }))
     const lv = ys[ys.length - 1]
     return '<div class="pfbar"><div class="seg sm">' + [['value', 'Account value'], ['profit', 'Profit']].map(([k, l]) => '<button data-pfm="' + k + '" aria-pressed="' + (mode === k) + '">' + l + '</button>').join('') + '</div>' +
       '<span class="pfread"><b id="pfrv">' + money2(lv) + '</b><small id="pfrd">' + esc(dLong(pts[pts.length - 1].t)) + '</small></span>' +
       '<div class="seg sm">' + Object.keys(PF_RANGES).map((k) => '<button data-pfr="' + k + '" aria-pressed="' + (rg === k) + '">' + k + '</button>').join('') + '</div></div>' +
-      '<svg class="pfsvg pfmain" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (mode === 'profit' ? 'Profit' : 'Account value') + ' over time" data-pfv="' + data + '" data-last="' + esc(money2(lv) + '|' + dLong(pts[pts.length - 1].t)) + '">' + g +
+      '<div class="pfwrap"><div class="pftip" id="pftip" hidden></div><svg class="pfsvg pfmain" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (mode === 'profit' ? 'Profit' : 'Account value') + ' over time" data-pfv="' + data + '" data-last="' + esc(money2(lv) + '|' + dLong(pts[pts.length - 1].t)) + '">' + g +
       '<path d="' + line + ' L' + x(pts.length - 1).toFixed(1) + ' ' + (T + ih) + ' L' + L + ' ' + (T + ih) + ' Z" fill="' + col + '" fill-opacity=".10"/><path d="' + line + '" fill="none" stroke="' + col + '" stroke-width="2" stroke-linejoin="round"/>' +
       '<line class="pfx" id="pfxl" x1="0" x2="0" y1="' + T + '" y2="' + (T + ih) + '" visibility="hidden"/><circle id="pfxd" r="4.5" fill="' + col + '" visibility="hidden"/>' +
-      '<rect x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '" fill="transparent" class="pfhit"/></svg>'
+      '<rect x="' + L + '" y="' + T + '" width="' + iw + '" height="' + ih + '" fill="transparent" class="pfhit"/></svg></div>'
   }
   function pfHover(svg, clientX) {
     let d; try { d = JSON.parse(svg.dataset.pfv) } catch (e) { return }
@@ -2471,9 +2472,19 @@
     if (l) { l.setAttribute('x1', px); l.setAttribute('x2', px); l.setAttribute('visibility', 'visible') }
     if (c) { c.setAttribute('cx', px); c.setAttribute('cy', py); c.setAttribute('visibility', 'visible') }
     const rv = $('pfrv'), rd = $('pfrd'); if (rv) rv.textContent = money2(d.v[i]); if (rd) rd.textContent = dLong(d.t[i])
+    // the field next to the pointer: what the account held at that moment
+    const tip = $('pftip'); if (!tip || !d.a) return
+    const sg = (v) => (v >= 0 ? '+' : '−') + money2(Math.abs(v)), row = (k, v, cl) => '<div><span>' + k + '</span><b' + (cl ? ' class="' + cl + '"' : '') + '>' + v + '</b></div>'
+    tip.innerHTML = '<div class="pft-h">' + esc(dLong(d.t[i])) + ' · ' + new Date(d.t[i] * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + '</div>' +
+      row('Account value', money2(d.a[i])) + row('Profit', sg(d.pr[i]), d.pr[i] >= 0 ? 'up' : 'dn') + row('Tokens at market', money2(d.k[i])) + row('Cash', money2(d.c[i])) + row('Deposited', money2(d.dp[i]))
+    tip.hidden = false
+    const box = tip.parentElement.getBoundingClientRect(), xpx = px / d.W * r.width + (r.left - box.left), ypx = py / d.H * r.height + (r.top - box.top), tw = tip.offsetWidth, th = tip.offsetHeight
+    tip.style.left = Math.round(xpx + 14 + tw > box.width ? xpx - 14 - tw : xpx + 14) + 'px'
+    tip.style.top = Math.round(Math.max(4, Math.min(box.height - th - 4, ypx - th / 2))) + 'px'
   }
   function pfHoverEnd(svg) {
     ;['#pfxl', '#pfxd'].forEach((q) => { const el = svg.querySelector(q); if (el) el.setAttribute('visibility', 'hidden') })
+    const tip = $('pftip'); if (tip) tip.hidden = true
     const [v, t] = String(svg.dataset.last || '|').split('|'), rv = $('pfrv'), rd = $('pfrd'); if (rv) rv.textContent = v; if (rd) rd.textContent = t
   }
   const PF_COL = ['#C5F442', '#9DBEFF', '#FF7A45', '#86DC8E', '#F2C94C', '#C9A0FF']
