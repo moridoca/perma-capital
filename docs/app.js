@@ -448,7 +448,7 @@
       const amt0 = e.name === 'InvestmentsMarked' ? Number(e.args[1]) / 1e6 : e.name === 'CapitalDeployed' ? Number(e.args[1]) / 1e6 : e.name === 'ProceedsReturned' ? Number(e.args[1]) / 1e6 : e.name === 'DividendPaid' ? Number(e.args[0]) / 1e6 : e.name === 'IssueHarvested' ? Number(e.args[1]) / 1e6 : null
       return { t, kind: NA_EV[e.name][1], label: NA_EV[e.name][0], amt: amt0 }
     })
-    body.innerHTML = naSvg(P, marks, false) + (marks.length ? '<div class="na-ev nalayer-mk"><h4>Events in this range</h4>' + marks.slice().reverse().slice(0, 8).map((m) => '<div><i class="mk ' + m.kind + '"></i><span>' + esc(clock(Math.round(m.t), true)) + '</span><b>' + esc(m.label) + '</b><em>' + (m.amt != null ? (m.kind === 'm' ? 'to ' : '') + f0(m.amt) : '') + '</em></div>').join('') + '</div>' : '') +
+    body.innerHTML = naSvg(P, marks, false) +
       '<p class="note">Net assets = vault cash + the fund\'s cash in its pool positions + investments at the GP\'s valuation, each read from the contract at that block. Read from ' + esc(H.url.replace(/^https?:\/\//, '').split('/')[0]) + '.</p>'
     box._pts = P; naHideCls(box)
   }
