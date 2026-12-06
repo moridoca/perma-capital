@@ -4862,11 +4862,11 @@
   const SECTORS = ['Hospitality', 'Real estate', 'Agriculture', 'Food & beverage', 'Healthcare', 'Software', 'Industrial', 'Consumer', 'Services', 'Energy', 'Other']
   const DEALS = [['addon', 'Add-on', 'bolted onto a company the fund owns'], ['platform', 'Platform', 'a new stand-alone holding'], ['stake', 'Minority stake', 'a share, not control']]
   const PIPE_EX = [
-    { name: 'Hotel am Markt GmbH', sector: 'Hospitality', city: 'Marburg', ask: 1500000, ex: true },
-    { name: 'Landgasthof Lahnblick', sector: 'Hospitality', city: 'Gießen', ask: 900000, ex: true },
-    { name: 'Bio-Hof Ohmtal', sector: 'Agriculture', city: 'Kirchhain', ask: 650000, ex: true },
-    { name: 'Pflegezentrum Burgwald', sector: 'Healthcare', city: 'Frankenberg', ask: 2200000, ex: true },
-    { name: 'Rechenwerk Software GmbH', sector: 'Software', city: 'Frankfurt', ask: 1200000, ex: true }
+    { name: 'Hotel am Markt GmbH', sector: 'Hospitality', city: 'Marburg', ask: 1500000, rev: 2100000, ebitda: 310000, staff: 28, desc: '42-room city hotel on the market square with a small restaurant; owner retiring, no successor.', ex: true },
+    { name: 'Landgasthof Lahnblick', sector: 'Hospitality', city: 'Gießen', ask: 900000, rev: 1200000, ebitda: 160000, staff: 14, desc: 'Country inn with 18 rooms and a terrace on the Lahn; strong weekend and event business.', ex: true },
+    { name: 'Bio-Hof Ohmtal', sector: 'Agriculture', city: 'Kirchhain', ask: 650000, rev: 820000, ebitda: 120000, staff: 9, desc: 'Organic farm with 60 ha, farm shop and supply contracts with regional grocers.', ex: true },
+    { name: 'Pflegezentrum Burgwald', sector: 'Healthcare', city: 'Frankenberg', ask: 2200000, rev: 3400000, ebitda: 420000, staff: 55, desc: 'Care home with 70 places, fully occupied, waiting list; building owned.', ex: true },
+    { name: 'Rechenwerk Software GmbH', sector: 'Software', city: 'Frankfurt', ask: 1200000, rev: 900000, ebitda: 210000, staff: 11, desc: 'Billing software for small hotels and restaurants; about 400 subscription customers.', ex: true }
   ]
   const pipeGet = () => { try { return JSON.parse(store.get('perma.pipeline') || '[]') } catch (e) { return [] } }
   const pipeAll = () => pipeGet().concat(PIPE_EX.filter((x) => !pipeGet().some((y) => y.name === x.name)))
@@ -4878,6 +4878,7 @@
   function pickHtml(kind) {
     if (kind === 'acq') return '<div class="pick" data-pick="acq">' +
       '<div class="pkrow">' + sel('co', 'Company', '') + sel('sec', 'Sector', '') + '</div>' +
+      '<div class="pkcard" data-pcard hidden></div>' +
       '<div class="pkrow pkother" hidden><label class="pk"><span>Company name</span><input data-pother placeholder="Name of the company" autocomplete="off" spellcheck="false"></label><div class="pk"><span>&nbsp;</span><small class="pkhelp">To keep it for next time, add it to the pipeline below.</small></div></div>' +
       '<div class="pkrow"><div class="pk"><span>Deal</span><div class="pkseg" role="group">' + DEALS.map(([k, l, t]) => '<button type="button" data-pdeal="' + k + '" title="' + esc(t) + '">' + l + '</button>').join('') + '</div><small class="pkhelp" data-pdealhelp></small></div>' +
         '<div class="pk pkplat"><span>Bolt onto</span>' + ddOnly('plat', '') + '<small class="pkhelp" data-pplathelp></small></div></div>' +
@@ -4886,6 +4887,8 @@
       '<details class="pknew"><summary>Add a company to the pipeline</summary><div class="pkrow">' +
         '<label class="pk"><span>Name</span><input data-pn="name" placeholder="Company name" autocomplete="off"></label>' + sel('nsec', 'Sector', SECTORS.map((x) => opt(x, x, false, '', '', SEC_HUE[x])).join('')) + '</div><div class="pkrow">' +
         '<label class="pk"><span>City</span><input data-pn="city" placeholder="City" autocomplete="off"></label><label class="pk"><span>Asking price (mUSDC)</span><input data-pn="ask" inputmode="decimal" placeholder="0" autocomplete="off"></label></div>' +
+        '<label class="pk"><span>Short description</span><textarea data-pn="desc" rows="2" placeholder="What the company does, why it is for sale…"></textarea></label><div class="pkrow pk3">' +
+        '<label class="pk"><span>Revenue / year</span><input data-pn="rev" inputmode="decimal" placeholder="0" autocomplete="off"></label><label class="pk"><span>EBITDA / year</span><input data-pn="ebitda" inputmode="decimal" placeholder="0" autocomplete="off"></label><label class="pk"><span>Employees</span><input data-pn="staff" inputmode="numeric" placeholder="0" autocomplete="off"></label></div>' +
         '<label class="pk"><span>Seller wallet</span><input data-pn="seller" placeholder="0x… (optional)" autocomplete="off" spellcheck="false"></label>' +
         '<div class="pkbtns"><button type="button" class="btn sm" data-pnsave>Save to pipeline</button><button type="button" class="btn sm ghost" data-pndel>Remove the chosen company</button></div></details>' +
       '<div class="pksum" data-psum></div></div>'
@@ -4903,6 +4906,7 @@
         opt('__other', 'Another company', P.co === '__other', 'type its name in the field below'))
       setOpts(box.querySelector('[data-p="sec"]'), opt('', 'Choose a sector…', !P.sec) + SECTORS.map((x) => opt(x, x, P.sec === x, '', '', SEC_HUE[x])).join(''))
       box.querySelector('.pkother').hidden = P.co !== '__other'
+      pickCard(box, pipe.find((c) => c.name === P.co))
       const plats = ax ? [...new Set(ax.acqs.map((a) => a.name.split(' · ')[0]))] : []
       // an add-on attaches to a company the fund owns: with none yet, the first deal is a platform
       if (!P.dealSet || (P.deal === 'addon' && !plats.length)) P.deal = plats.length ? 'addon' : 'platform'
@@ -4939,6 +4943,20 @@
     })
     document.querySelectorAll('[data-pick]').forEach(pickSum)
     ddSync()
+  }
+  // a short profile of the chosen company: description and key figures from the pipeline
+  function pickCard(box, c) {
+    const el = box.querySelector('[data-pcard]'); if (!el) return
+    if (!c) { el.hidden = true; el.dataset.h = ''; return }
+    const f = (l, v) => v ? '<div class="pkf"><span>' + l + '</span><b>' + v + '</b></div>' : ''
+    const mult = c.ask && c.ebitda ? (c.ask / c.ebitda).toFixed(1) + '×' : '', margin = c.rev && c.ebitda ? Math.round((c.ebitda / c.rev) * 100) + '%' : ''
+    const h = '<div class="pkch"><i class="dddot" style="--h:' + (SEC_HUE[c.sector] != null ? SEC_HUE[c.sector] : 0) + '"></i><b>' + esc(c.name) + '</b><span>' + esc([c.city, c.sector].filter(Boolean).join(' · ')) + '</span>' +
+        (c.ex ? '<em class="ddtag">example · fictitious</em>' : '<em class="ddtag">your pipeline</em>') + '</div>' +
+      (c.desc ? '<p class="pkdesc">' + esc(c.desc) + '</p>' : '<p class="pkdesc none">No description yet. Add one by saving the company to the pipeline again.</p>') +
+      '<div class="pkfs">' + f('Asking price', c.ask ? fM(c.ask) : '') + f('Revenue', c.rev ? fM(c.rev) : '') + f('EBITDA', c.ebitda ? fM(c.ebitda) : '') + f('Margin', margin) + f('Price / EBITDA', mult) + f('Employees', c.staff ? String(c.staff) : '') +
+        f('Seller wallet', c.seller ? short(c.seller) : '') + '</div>'
+    if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h }
+    el.hidden = false
   }
   // what holders will vote on, built from the choices (the action's own fields hold the values)
   function pickSum(box) {
@@ -5042,7 +5060,8 @@
     const g = (k) => (box.querySelector('[data-pn="' + k + '"]').value || '').trim(), name = g('name'), seller = g('seller'), ask = Number(g('ask').replace(/[,\s_]/g, ''))
     if (!name) return log('Give the company a name.', true)
     if (seller && !E.isAddress(seller)) return log('"' + seller + '" is not a valid address.', true)
-    const c = { name, sector: box.querySelector('[data-p="nsec"]').value, city: g('city'), ask: isFinite(ask) && ask > 0 ? ask : 0, seller: seller ? E.getAddress(seller) : '' }
+    const n = (k) => { const x = Number(g(k).replace(/[,\s_]/g, '')); return isFinite(x) && x > 0 ? x : 0 }
+    const c = { name, sector: box.querySelector('[data-p="nsec"]').value, city: g('city'), ask: isFinite(ask) && ask > 0 ? ask : 0, seller: seller ? E.getAddress(seller) : '', desc: g('desc'), rev: n('rev'), ebitda: n('ebitda'), staff: Math.round(n('staff')) }
     store.set('perma.pipeline', JSON.stringify(pipeGet().filter((x) => x.name !== name).concat([c])))
     box.querySelectorAll('[data-pn]').forEach((x) => { x.value = '' }); box.querySelector('.pknew').open = false
     PK.acq.co = name; PK.acq.sec = c.sector; PK.acq.sel = c.seller; pickApply(box)

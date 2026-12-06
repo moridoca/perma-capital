@@ -1261,3 +1261,14 @@ body.na-open { overflow: hidden; }
 .pkst { font-size: 17px; font-weight: 600; } .pkst i { font-style: normal; color: var(--faint); font-weight: 500; } .pkst .pill { font-size: 11px; vertical-align: middle; }
 .pksl { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; border-top: 1px solid var(--line); padding-top: 8px; }
 .pksl span { color: var(--muted); } .pksl b { font-family: var(--mono); font-weight: 500; } .pksl b.miss { color: var(--faint); font-family: inherit; }
+
+/* Govern picker: profile of the chosen company */
+.pkcard { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 8px; animation: ddin .15s ease-out; }
+.pkcard[hidden] { display: none; }
+.pkch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .pkch b { font-size: 15px; } .pkch span { color: var(--muted); font-size: 12.5px; } .pkch .ddtag { margin-left: auto; }
+.pkdesc { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink); } .pkdesc.none { color: var(--faint); font-size: 12.5px; }
+.pkfs { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.pkf { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: 10px; background: var(--panel2); }
+.pkf span { font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); } .pkf b { font-family: var(--mono); font-weight: 500; font-size: 13.5px; }
+.pk textarea { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; resize: vertical; width: 100%; box-sizing: border-box; }
+.pk3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
