@@ -9,7 +9,7 @@
   // The Lab's API key lives only here: never in the page's HTML, storage or a request. Leaving the Lab forgets it.
   let labKey = null
   const forgetKey = () => { labKey = null; S.lab.keyAddr = null }
-  const S = { sec: 'build', doc: 'introduction', ref: null, md: {}, copies: [], lab: { mode: 'info', type: 'allMids', hist: [] }, meta: null, codeTab: 'curl', q: '' }
+  const S = { acct: {}, sec: 'build', doc: 'introduction', ref: null, md: {}, copies: [], lab: { mode: 'info', type: 'allMids', hist: [] }, meta: null, codeTab: 'curl', q: '' }
   const ORDER_TYPES = { Order: [{ name: 'kind', type: 'uint8' }, { name: 'fundIndex', type: 'uint256' }, { name: 'amount', type: 'uint256' }, { name: 'minOut', type: 'uint256' },
     { name: 'limitPrice', type: 'uint256' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint64' }] }
 
@@ -88,6 +88,35 @@
       py: 'from eth_account import Account\nfrom perma import Exchange, Info, constants\n\nnet = constants.ARBITRUM_SEPOLIA\nprint(Info(net).all_mids())\n\n# trade with an API key (no ETH needed: the relay pays the gas)\nbot = Exchange(Account.from_key(API_KEY), net, account_address=ACCOUNT)\nprint(bot.market_buy_usdc("pBUY", 50))\nprint(bot.bulk_orders([{"coin": "pBUY", "is_buy": False, "sz": 10, "limit_px": 0.99}]))'
     }
   }
+  // Your account: trading account, balances and API keys of a wallet, from /info (no wallet connection needed).
+  function acctHtml () {
+    const A = S.acct
+    if (A.busy) return '<p class="note">Reading…</p>'
+    if (A.err) return '<p class="note bad">' + esc(A.err) + '</p>'
+    if (!A.data) return '<p class="note">Enter the wallet you trade with to see its trading account, what it holds and its API keys.</p>'
+    const d = A.data
+    if (!d.account) return '<p class="note">This wallet has no trading account yet. Make one in the app: Portfolio → Tools → Fast trading → Enable trading (one free signature).</p>'
+    const now = Date.now() / 1000
+    return '<div class="grid3"><div><span class="k">Trading account</span><div class="num">' + esc(d.account) + '</div></div>' +
+      '<div><span class="k">mUSDC</span><div class="num">' + esc(d.state.withdrawable) + '</div></div>' +
+      '<div><span class="k">Account value</span><div class="num">' + esc(d.state.accountValue) + '</div></div></div>' +
+      (d.state.assetPositions.length ? '<div class="tblwrap"><table class="xt"><thead><tr><th>Fund</th><th>Tokens</th><th>Price</th><th>Value</th></tr></thead><tbody>' + d.state.assetPositions.map((p) => '<tr><td>' + esc(p.coin) + '</td><td class="mono">' + esc(p.szi) + '</td><td class="mono">' + esc(p.markPx) + '</td><td class="mono">' + esc(p.positionValue) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+      '<div class="tblwrap"><table class="xt"><thead><tr><th>API key</th><th>Name</th><th>State</th><th>Ends</th><th>Volume used</th><th>Price band</th></tr></thead><tbody>' +
+        (d.agents.length ? d.agents.map((a) => '<tr><td class="mono">' + esc(short(a.key)) + '</td><td>' + esc(a.name || '–') + '</td><td>' + (a.active ? '<span class="tkst on">active</span>' : '<span class="tkst">ended</span>') + '</td><td>' + (a.active ? esc(Math.round((a.expiry - now) / 3600) + ' h left') : '–') + '</td><td class="mono">' + esc(a.volumeUsed + ' / ' + a.volumeCap) + '</td><td>≤ NAV +' + a.maxPremiumBps / 100 + '% · ≥ NAV −' + a.maxDiscountBps / 100 + '%</td></tr>').join('') : '<tr><td colspan="6">No keys yet.</td></tr>') +
+      '</tbody></table></div><p class="note">Revoke a key in the app (Portfolio → Fast trading → API keys) or with <code>revoke_agent</code> in the SDK. Try a key in the <a href="#lab">Lab</a>.</p>'
+  }
+  async function acctLook () {
+    const A = S.acct, w = ($('a-wallet') || {}).value || ''
+    A.wallet = w.trim(); A.err = null; A.data = null
+    if (!E.isAddress(A.wallet)) { A.err = 'Not an address'; return }
+    A.busy = true; renderBuild()
+    try {
+      const ag = (await post('/info', { type: 'agents', user: A.wallet })).json
+      if (!ag || ag.error) throw new Error(ag && ag.error || 'no answer')
+      const st = ag.account ? (await post('/info', { type: 'userState', user: ag.account })).json : null
+      A.data = { account: ag.account, agents: ag.agents || [], state: st }
+    } catch (e) { A.err = 'Could not read: ' + e.message } finally { A.busy = false }
+  }
   async function renderBuild () {
     const R = await loadRef(), D = R.deployments, sn = snippets(D)
     const addr = [['Relay (HTTP API)', D.relay], ['Chain ID', D.chainId], ['RPC', D.rpc], ['Umbrella', D.umbrella], ['mUSDC', D.usdc], ['Trading accounts (factory)', D.tradingAccounts],
@@ -108,9 +137,12 @@
           '<p>Limits: 60 orders a minute per account; per IP 120 requests a minute (<code>/info</code> 600), 5 key approvals and 20 faucet calls an hour. A refused order answers 422 with the contract\'s reason and costs nothing.</p></div>' +
         '<div class="box"><h3>Addresses · ' + esc(D.network || 'Arbitrum Sepolia') + '</h3><div class="tblwrap"><table class="xt"><tbody>' + addr.map((a) => '<tr><td>' + esc(a[0]) + '</td><td class="mono">' + link(a[1]) + '</td></tr>').join('') + '</tbody></table></div></div>' +
       '</section>' +
+      '<section class="box" id="acctbox"><div class="sechead"><h3>Your account</h3><small>read-only: nothing is signed or sent</small></div>' +
+        '<div class="acctq"><input id="a-wallet" autocomplete="off" spellcheck="false" placeholder="0x… your wallet address" value="' + esc(S.acct.wallet || '') + '"><button class="btn sm" data-acct="look">Look up</button></div>' + acctHtml() + '</section>' +
       '<section class="grid2">' +
         '<div class="box"><h3>What an API key can do</h3><p>Trade your trading account in the funds\' pools within its limits, buy in a primary sale, withdraw <b>to you</b>, end its own session. It can never send funds anywhere else, and a revoked key is dead even if someone copied it. Revoke under Portfolio → Fast trading → API keys, or <code>revoke_agent</code> in the SDK.</p></div>' +
-        '<div class="box"><h3>Python SDK</h3><p>In the repository under <code>sdk/python</code>: <code>Info</code> reads, <code>Exchange</code> acts, the same shape as Hyperliquid\'s SDK. <code>approve_agent</code> makes a key with one signature; the key then trades gas-less.</p>' + code('pip install web3 eth-account\ngit clone https://github.com/moridoca/perma-capital && cd perma-capital/sdk/python && pip install -e .') + '</div>' +
+        '<div class="box"><h3>Python SDK</h3><p>In the repository under <code>sdk/python</code>: <code>Info</code> reads, <code>Exchange</code> acts, the same shape as Hyperliquid\'s SDK. <code>approve_agent</code> makes a key with one signature; the key then trades gas-less.</p>' + code('pip install web3 eth-account\ngit clone https://github.com/moridoca/perma-capital && cd perma-capital/sdk/python && pip install -e .') +
+          '<p>JavaScript: one file on ethers v6, <a href="build/perma-api.js" target="_blank" rel="noopener">build/perma-api.js</a> (<a href="#docs/javascript">guide</a>).</p>' + code("import { PermaAPI } from 'https://moridoca.github.io/perma-capital/build/perma-api.js'\nconst bot = new PermaAPI({ ethers }).agent(new ethers.Wallet(API_KEY), ACCOUNT)\nawait bot.buy('pBUY', '50', { limitPx: '1.03' })") + '</div>' +
       '</section>'
   }
 
@@ -118,7 +150,8 @@
   const INFO_TEMPLATES = { meta: {}, allMids: {}, l2Book: { coin: 'pBUY' }, quote: { coin: 'pBUY', isBuy: true, amount: '100000000' }, userState: { user: '0x…' }, tradingAccount: { user: '0x…' }, agents: { user: '0x…' }, userFills: { user: '0x…', lookbackBlocks: 50000 } }
   function labBody () {
     const L = S.lab
-    if (L.mode === 'info') return JSON.stringify(Object.assign({ type: L.type }, INFO_TEMPLATES[L.type] || {}), null, 2)
+    // what was typed for a type is kept (a send re-renders the page)
+    if (L.mode === 'info') return (L.infoBodies && L.infoBodies[L.type]) || JSON.stringify(Object.assign({ type: L.type }, INFO_TEMPLATES[L.type] || {}), null, 2)
     return L.body || ''
   }
   async function renderLab () {
@@ -148,6 +181,8 @@
             : '<label class="lf"><small>path</small><select id="l-path">' + ['/info', '/exchange'].map((p) => '<option' + (p === (L.path || '/info') ? ' selected' : '') + '>' + p + '</option>').join('') + '</select></label>') +
         '<label class="lf"><small>request body (POST ' + esc(L.mode === 'raw' ? (L.path || '/info') : L.mode === 'info' ? '/info' : '/exchange') + ')</small><textarea id="l-body" spellcheck="false">' + esc(L.mode === 'info' ? labBody() : L.body || '') + '</textarea></label>' +
         '<div class="btns"><button class="btn sm" data-lab="send">Send</button>' + '<button class="btn ghost sm" data-lab="curl">Copy as curl</button></div>' +
+        (L.mode === 'order' ? '<div class="btns"><button class="btn ghost sm" data-lab="add">Sign → add to batch</button>' + (L.batch && L.batch.length ? '<button class="btn ghost sm" data-lab="batch">Send batch of ' + L.batch.length + '</button><button class="btn ghost sm" data-lab="clearb">Clear batch</button>' : '') + '</div><p class="note">A batch goes to <code>/exchange</code> as <code>orders</code> (up to 10): each is its own transaction and fills or fails on its own.</p>' : '') +
+        (L.mode === 'info' ? '<label class="lf"><small><input type="checkbox" id="l-auto"' + (L.auto ? ' checked' : '') + '> repeat every 2 s (prices and depth come from a 1-second cache in the relay)</small></label>' : '') +
         (L.hist.length ? '<small class="note">History</small><div class="hist">' + L.hist.map((h, i) => '<button data-lhist="' + i + '">' + esc(h.path + ' ' + h.label + ' · ' + h.status + ' · ' + h.ms + ' ms') + '</button>').join('') + '</div>' : '') +
       '</div><div class="box"><h3>Answer</h3><div class="lmeta" id="l-meta">' + (L.res ? '<span>status <b class="' + (L.res.status < 300 ? 'ok' : 'bad') + '">' + L.res.status + '</b></span><span>round trip <b>' + L.res.ms + ' ms</b></span>' + (L.res.timing ? '<span>relay <b>' + esc(L.res.timing) + '</b></span>' : '') : '<span>Send a request.</span>') + '</div>' +
         (L.why ? '<div class="lwhy"><b>' + esc(L.why.message) + '</b> comes from <code>' + esc(L.why.contract) + '</code>' + (L.why.where.length ? ' in <code>' + esc(L.why.where.join(', ')) + '</code>' : '') + (L.why.condition ? ': it requires <code>' + esc(L.why.condition) + '</code>' : '') + '. <a href="#docs/errors">All errors</a></div>' : '') +
@@ -155,7 +190,7 @@
   }
   function labState () {
     const L = S.lab, v = (id) => ($(id) ? $(id).value : undefined)
-    if ($('l-body')) L.body = v('l-body')
+    if ($('l-body')) { if (L.mode === 'info') { L.infoBodies = L.infoBodies || {}; L.infoBodies[L.type] = v('l-body') } else L.body = v('l-body') }
     if (L.mode === 'order') {
       const k = v('l-key'); if (k && k.trim()) { try { const w = new E.Wallet(k.trim()); labKey = w; L.keyAddr = w.address } catch (e) { throw new Error('API key: not a private key') } }
       L.owner = v('l-owner'); L.acct = v('l-acct'); L.kind = v('l-kind'); L.fund = v('l-fund'); L.amt = v('l-amt'); L.lim = v('l-lim'); L.wait = $('l-wait') && $('l-wait').checked }
@@ -191,7 +226,7 @@
     const L = S.lab; labState()
     const path = L.mode === 'info' ? '/info' : L.mode === 'order' ? '/exchange' : (L.path || '/info')
     let body = L.body
-    if (L.mode === 'info') { body = $('l-body').value }
+    if (L.mode === 'info') { body = $('l-body') ? $('l-body').value : labBody() }
     try { JSON.parse(body) } catch (e) { L.res = { status: 'bad JSON', ms: 0, json: e.message, timing: '' }; return }
     const res = await post(path, body)
     L.res = res
@@ -300,6 +335,7 @@
     const c = t.closest('[data-copy]'); if (c) { navigator.clipboard.writeText(S.copies[+c.dataset.copy]).then(() => { c.textContent = 'Copied' }); return }
     const sec = t.closest('[data-sec]'); if (sec) { go(sec.dataset.sec, sec.dataset.doc); return }
     const d = t.closest('[data-doc]'); if (d) { S.q = ''; go('docs', d.dataset.doc); return }
+    const ac = t.closest('[data-acct]'); if (ac) { await acctLook(); renderBuild(); return }
     const ct = t.closest('[data-code]'); if (ct) { S.codeTab = ct.dataset.code; renderBuild(); return }
     const lm = t.closest('[data-lmode]'); if (lm) { labState(); S.lab.mode = lm.dataset.lmode; if (S.lab.mode === 'raw' && !S.lab.body) S.lab.body = labBody(); renderLab(); return }
     const lh = t.closest('[data-lhist]'); if (lh) { const h = S.lab.hist[+lh.dataset.lhist]; S.lab.mode = 'raw'; S.lab.path = h.path; S.lab.body = h.body; renderLab(); return }
@@ -307,7 +343,22 @@
       const what = la.dataset.lab
       la.disabled = true
       try {
-        if (what === 'forget') { labState(); forgetKey(); S.lab.res = { status: '–', ms: 0, json: 'The key is forgotten.', timing: '' } }
+        if (what === 'add' || what === 'batch' || what === 'clearb') {
+          const L2 = S.lab
+          if (what === 'clearb') L2.batch = []
+          else if (what === 'add') {
+            await labSign()
+            const b = JSON.parse(L2.body)
+            if (L2.batch && L2.batch.length && L2.batch[0].account !== b.account) L2.batch = []
+            L2.batch = (L2.batch || []).concat([{ account: b.account, order: b.order, sig: b.sig }]).slice(-10)
+            L2.res = { status: '–', ms: 0, json: L2.batch.length + ' signed order(s) in the batch.', timing: '' }
+          } else {
+            if (!L2.batch || !L2.batch.length) throw new Error('The batch is empty')
+            L2.body = JSON.stringify({ type: 'orders', account: L2.batch[0].account, orders: L2.batch.map((x) => ({ order: x.order, sig: x.sig })), wait: false }, null, 2)
+            const res = await post('/exchange', L2.body)
+            L2.res = res; L2.why = explain(res.json); L2.hist.unshift({ path: '/exchange', label: 'orders ×' + L2.batch.length, status: res.status, ms: res.ms, body: L2.body }); L2.batch = []
+          }
+        } else if (what === 'forget') { labState(); forgetKey(); S.lab.res = { status: '–', ms: 0, json: 'The key is forgotten.', timing: '' } }
         else if (what === 'find') {
           labState()
           if (!E.isAddress(S.lab.owner || '')) throw new Error('Wallet: not an address')
@@ -321,8 +372,15 @@
       renderLab(); return
     }
   })
+  let auto = null
+  const stopAuto = () => { if (auto) clearInterval(auto); auto = null; S.lab.auto = false }
   document.addEventListener('change', (ev) => {
     if (ev.target.id === 'l-type') { S.lab.type = ev.target.value; renderLab() }
+    if (ev.target.id === 'l-auto') {
+      if (!ev.target.checked) { stopAuto(); return }
+      S.lab.auto = true
+      auto = setInterval(async () => { if (S.sec !== 'lab' || S.lab.mode !== 'info') { stopAuto(); return } try { await labSend() } catch (e) { } renderLab() }, 2000)
+    }
   })
   document.addEventListener('input', (ev) => { if (ev.target.id === 'd-q') { S.q = ev.target.value; renderDocs() } })
 

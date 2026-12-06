@@ -41,6 +41,11 @@
    "file": "08-risks.md",
    "id": "risks",
    "title": "Risks and limits"
+  },
+  {
+   "file": "09-javascript.md",
+   "id": "javascript",
+   "title": "JavaScript client"
   }
  ],
  "deployments": {
