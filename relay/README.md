@@ -50,7 +50,8 @@ It cannot change, forge or redirect anything: the contracts check every signatur
 themselves, and a key can only ever send funds to the account's owner. The relay only decides whether to spend its gas:
 
 - it relays only to trading accounts made by its own factory (otherwise anyone could burn its gas on any contract)
-- it checks the signature and simulates the call (`eth_call`, alongside the gas estimate) first: a refused message costs it nothing (HTTP 422 with the contract's reason)
+- it checks the signature and simulates the call (`eth_call`, alongside the gas estimate) first: a refused message costs it nothing (HTTP 422 with the contract's reason).
+  `"dryRun": true` on `/order` (or `/exchange` `order`/`orders`) stops there and answers what the contract would return (`out`, `used`, `gas`) without sending
 - limits: 60 orders a minute per account (owner for `/enable` and `/revoke`); per IP address 120 requests a minute
   (`/info`: 600), 5 `/enable` and 20
   faucet calls an hour; in total 100 `/enable` and 300 faucet calls an hour. Creating an account costs the relay about
@@ -61,9 +62,12 @@ themselves, and a key can only ever send funds to the account's owner. The relay
 - one sender queue with locally counted nonces; if another instance used the next nonce meanwhile, it fetches it again and retries once
 - unexpected errors are logged in full but answered without endpoint URLs (an RPC URL can contain an API key)
 
-The limits live in the memory of each relay instance. On Vercel a burst can be spread over several instances, so they
-are a brake, not a hard ceiling; for that, keep them in a shared store (e.g. Upstash Redis from the Vercel Marketplace).
-The real bound is what the relay wallet holds: keep it small and top it up.
+The limits are counted in two layers (`limits.js`): in the memory of each relay instance, always; and, when a store is
+configured, in Upstash Redis shared by all instances. Without the store a burst spread over several Vercel instances
+gets the limit once per instance (a brake, not a ceiling); with it, all instances count together (`GET /health` →
+`"limits": "shared"`). The store is asked once per request for all of its limits, side by side with the account
+check, and if it does not answer within 400 ms the request goes on under the memory limits alone (logged): a broken
+store never stops trading. The real bound is still what the relay wallet holds: keep it small and top it up.
 
 If the relay is down, nothing is lost: the dashboard says so and the investor trades with MetaMask, revokes with a
 MetaMask transaction (`endSession`) and withdraws from the wallet (`withdrawToOwner`).
@@ -90,7 +94,12 @@ route (`vercel.json` rewrites `/health`, `/order`, … to it). Environment varia
 `RELAY_PK` (sensitive), `RPC_URL`, `FACTORY`, `CHAIN_ID=421614`, `USDC`, `FAUCET=1`, `ALLOW_ORIGIN=https://moridoca.github.io`.
 The relay is then `https://<project>.vercel.app` → `relay:` in docs/config.js.
 
+Shared limits: in the project, **Storage → Create Database → Upstash (Redis)**, free plan, region next to the function
+(Washington, D.C. / iad1 by default), and connect it to the project. That adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`
+(or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`; either pair works). Redeploy; `/health` then shows `"limits": "shared"`.
+
 ## Tests
 
 `node relay.test.js` in test/: enable, faucet, a signed primary buy from a key with 0 ETH, replay / above-cap / tampered
-orders refused by simulation without gas, only its own factory's accounts, revoke, rate limit.
+orders refused by simulation without gas, only its own factory's accounts, revoke, rate limit, dry runs, and shared
+limits across two relay instances (against a small fake of Upstash's REST API) that fall back to memory if the store is down.

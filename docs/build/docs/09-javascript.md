@@ -31,5 +31,8 @@ await bot.state()                                         // balances of the tra
 | `bot.cancel(nonce)` | void a signed order that was not sent yet |
 | `bot.endSession()` | the key ends its own session |
 | `bot.sign(order)` / `bot.send(signed)` | sign now, send later |
+| `bot.simulate(signed)` | check a signed order for free: what it would do, nothing sent |
+
+Check before you trade: `await bot.simulate(await bot.sign({ kind: 0, fundIndex: 0, amount: '50', limitPx: '1.03' }))` answers `{ dryRun, out, used, gas }` (tokens out and mUSDC used for a buy) without sending anything; the same signed order can then go to `bot.send`.
 
 A refused order throws `PermaAPIError` with `status` 422 and the contract's reason; nothing was spent. Amounts are decimal strings (6 decimals on-chain). By default the relay answers as soon as a transaction is sent (`{ tx }`); pass `{ wait: true }` to get the block and status back instead.

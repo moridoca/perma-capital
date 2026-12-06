@@ -8,9 +8,10 @@
 const http = require('http')
 const E = (() => { try { return require('ethers').ethers } catch (e) { return require(require.resolve('ethers', { paths: [process.cwd(), __dirname + '/../test'] })).ethers } })()
 const { createRelay } = require('./relay')
+const { storeFromEnv } = require('./limits')
 
 async function serve ({ wallet, factory, chainId, usdc, faucet, port = 8546, origin = '*' }) {
-  const relay = createRelay({ wallet, factory, chainId, usdc, faucet })
+  const relay = createRelay({ wallet, factory, chainId, usdc, faucet, store: storeFromEnv() })
   const server = http.createServer((req, res) => {
     const head = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Private-Network': 'true', 'Access-Control-Max-Age': '7200' }
     if (req.method === 'OPTIONS') { res.writeHead(204, head); res.end(); return }
