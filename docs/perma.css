@@ -381,6 +381,11 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .pfbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 4px; }
 .pfread { margin-right: auto; font-size: 15px; font-weight: 600; } .pfread small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 4px; } .pfread small.up { color: var(--up); } .pfread small.dn { color: var(--dn); }
 .pfsvg { width: 100%; height: auto; display: block; } .pfsvg .g { stroke: var(--line); stroke-width: 1; } .pfsvg .lb { fill: var(--faint); font-family: var(--mono); font-size: 13px; }
+.pfwrap { position: relative; }
+.pftip { position: absolute; z-index: 5; pointer-events: none; min-width: 210px; padding: 9px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line2, var(--line)); box-shadow: 0 8px 24px rgba(0,0,0,.35); font-size: 12.5px; }
+.pftip .pft-h { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
+.pftip > div:not(.pft-h) { display: flex; justify-content: space-between; gap: 16px; padding: 2px 0; } .pftip span { color: var(--muted); } .pftip b { font-family: var(--mono); font-weight: 600; }
+.pftip b.up { color: var(--up); } .pftip b.dn { color: var(--dn); }
 .pfhit { fill: transparent; cursor: crosshair; } .pfx { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; }
 .pfnone { display: grid; place-items: center; min-height: 200px; color: var(--muted); font-size: 13px; }
 .pfgrid2 { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
