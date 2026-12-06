@@ -1444,8 +1444,8 @@
     { k: 'pol', t: 'The pool: the fund\'s liquidity', p: 'At the close the fund creates a plain Uniswap v4 pool (token/mUSDC, 0.30% fee, no hook) at $1.00 and puts in 5% of the sale cash plus new tokens of equal value: 75% concentrated between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00. The fund has no function to take it out. Anyone can add liquidity next to it, in any range, and earns the same fee. There is no NAV anchor: the price is what buyers and sellers make it, and the fund\'s liquidity trades with them.', act: 'poolfees' },
     { k: 'buyback', t: 'Surplus: buybacks and dividends', p: 'The pool fees the fund\'s liquidity earns go into a surplus pot (anyone can collect them; fee tokens are burned). The GP cannot invest the pot. He proposes a buyback or a dividend from it, and holders approve it by vote (more than 50% of eligible supply). A buyback runs only while the pool is below NAV, at most NAV per token on average, and the tokens bought are burned. A dividend goes as mUSDC per token to every token in a wallet at that moment; tokens in the pool or locked in a vote get nothing.' },
     { k: 'followon', t: 'New issuance', p: 'New tokens only in the amount holders approved by vote (the GP proposes, more than 50% of eligible supply says yes), at most 10% of eligible supply per vote and 20% of outstanding supply per year. The GP offers them in a range of about 6% just above the pool price, and only while the pool is at or above NAV: buyers take them as they lift the price, never below it. The mUSDC raised goes into the vault, unsold tokens are burned. An approval lapses after a quarter year.' },
-    { k: 'fee', t: 'Management fee', p: (d) => (d && d.feeCap != null ? '2% of initial supply per year, paid in new tokens. This fund still runs on an older contract that stops after ' + d.feeCap + ' tranches; the current contract has no end date and pays each tranche straight to the GP wallet.' : '2% of initial supply per year, paid in new tokens, with no end date: one tranche per year for as long as the fund exists. Anyone can mint a tranche once it is due; it goes straight to the GP wallet, without lock-up. The amount is fixed in tokens, so it shrinks as a share when new tokens are issued.'), act: 'fee' },
-    { k: 'gov', t: 'Manager and votes', p: 'The GP manages the fund for good; holders cannot replace him (decision of 2 Dec 2026). He can move his role to a new wallet in two steps: propose, then accept from the new wallet. Holders vote by locking tokens until the vote ends; the GP cannot vote. Eligible supply leaves out the GP\'s wallet, the fund\'s own tokens in the pool and unvested fee tokens. One vote runs at a time.' },
+    { k: 'fee', t: 'Management fee', p: (d) => 'Once per year, one tranche: 2% of the initial supply in new tokens. The first is due one year after the sale closes, each next one a year after the one before; a year that was not minted on time can be minted later, never more than one tranche per year. Anyone can mint a due tranche; it goes straight to the GP wallet, with no vesting and no lock-up. No end date' + (d && d.feeCap != null ? ' in the current contract; this fund runs on an older one that stops after ' + d.feeCap + ' tranches.' : '. The amount is fixed in tokens, so it shrinks as a share when new tokens are issued.'), act: 'fee' },
+    { k: 'gov', t: 'Manager and votes', p: 'The GP manages the fund for good; holders cannot replace him (decision of 2 Dec 2026). He can move his role to a new wallet in two steps: propose, then accept from the new wallet. Holders vote by locking tokens until the vote ends; the GP cannot vote. Eligible supply leaves out the GP\'s wallet (his fee tokens included) and the fund\'s own tokens in the pool. One vote runs at a time.' },
     { k: 'deploy', t: 'Capital deployment', p: 'The GP announces each investment first: at most 25% of net assets and no more than the free vault cash, one at a time. The cash leaves after one voting period; holders with more than a third of eligible supply can veto it in that time and get their tokens back afterwards (security audit, issue #1). Exit proceeds and income come back into the vault and stay invested; nothing is paid out automatically.' },
     { k: 'trust', t: 'Trust assumption', p: 'The value of off-chain investments is reported by the GP. It is the one input that is not verified on-chain. Revaluations, and proceeds that do not match the value they replace, move it by at most 20% of net assets per voting period, so a large write-down or write-up shows over several periods (security audit, issue #1). Quarterly report files are anchored by hash, so a later change to a file is visible.' }
   ]
@@ -1484,7 +1484,7 @@
       const capped = d.feeCap != null && d.feeTranchesMinted >= d.feeCap
       return [!capped && due <= 0 ? 'off' : 'ok', 'Tranches minted: <span class="num">' + trN(d) + '</span> (' + amt(d.feePerYear) + ' ' + s + ' each) · ' +
         (capped ? 'cap of this deployment reached' : due > 0 ? 'next due in ' + dur(due) : '<span class="pill warn">due now</span>') +
-        (d.feeCap == null ? '<br>Paid straight to the GP wallet, no lock-up' : '<br>Locked in vesting: <span class="num">' + amt(d.unvested) + '</span> · claimable by GP: <span class="num">' + amt(d.claimable) + '</span>') + ' · demo year: ' + dur(state.year)]
+        '<br>1 tranche per year, straight to the GP wallet, no vesting · demo year: ' + dur(state.year)]
     }
     if (k === 'gov') {
       return /^0x0+$/.test(d.pendingGP) ? ['ok', 'GP ' + link(d.gp)] : ['off', 'GP ' + link(d.gp) + ' · <span class="pill live">key change</span> to ' + link(d.pendingGP) + ' waits for acceptance from the new wallet']
@@ -1519,7 +1519,7 @@
       case 'CapitalDeployed': return 'GP deployed ' + amt(a[1]) + ' mUSDC: “' + a[2] + '”'
       case 'ProceedsReturned': return 'Proceeds of ' + amt(a[1]) + ' mUSDC returned to the vault; remaining portfolio value ' + amt(a[2])
       case 'InvestmentsMarked': return 'GP revalued the portfolio ' + amt(a[0]) + ' → ' + amt(a[1]) + ': “' + a[2] + '”'
-      case 'ManagementFeeMinted': return 'Management fee tranche ' + a[0] + ': ' + amt(a[1]) + ' ' + s + (state.detail && state.detail.feeCap == null ? ' minted to the GP wallet' : ' minted into vesting')
+      case 'ManagementFeeMinted': return 'Management fee tranche ' + a[0] + ': ' + amt(a[1]) + ' ' + s + ' minted to the GP wallet'
       case 'DividendPaid': return 'Dividend paid: ' + amt(a[0]) + ' mUSDC to the tokens in wallets'
       case 'DividendClaimed': return 'Dividend collected by ' + short(a[0]) + ': ' + amt(a[1]) + ' mUSDC'
       case 'BuybackExecuted': return 'Buyback by ' + short(a[0]) + ': ' + amt(a[1]) + ' mUSDC spent, ' + amt(a[2]) + ' ' + s + ' burned, price now ' + usd(a[3])
@@ -2374,7 +2374,7 @@
     const share = d.totalSupply > 0n ? Number((feeTok * 10000n) / d.totalSupply) / 100 : 0
     h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Manager fee</h2><small>' + s + '</small></div><div class="rtab"><table class="fin"><tbody>' +
       fr('Tranches minted', trN(d)) + fr('Fee tokens minted', amt(feeTok), '', share.toFixed(2) + '% of total supply') +
-      (d.feeCap == null ? fr('Paid to', 'GP wallet', '', 'no lock-up, the GP may hold or sell') : fr('Locked in vesting', amt(d.unvested)) + fr('Vested, not yet claimed', amt(d.claimable)) + fr('Claimed by the GP', amt(feeClaimed))) + '</tbody></table></div></div>'
+      fr('Paid to', 'GP wallet', '', 'once per year, no vesting, no lock-up') + '</tbody></table></div></div>'
     if (m) {
       const all = m.token + m.escrowed
       const own = d.outstandingSupply > 0n ? Number((all * 1000000n) / d.outstandingSupply) / 10000 : 0
@@ -4490,7 +4490,7 @@
       show: (d) => d.saleClosed,
       why: (d) => (!d.saleClosed ? 'Starts when the sale closes.' : ''),
       steps: async (c) => [['Collecting the fund\'s pool fees into the surplus pot', c.fund, 'collectFees', []]] },
-    { id: 'fee', inline: true, title: 'Mint the yearly management fee', btn: 'Mint fee tranche', fields: [],
+    { id: 'fee', inline: true, title: 'Mint this year\'s management fee', btn: 'Mint fee tranche', fields: [],
       show: (d) => d.saleClosed,
       why: (d) => !d.saleClosed ? 'Starts when the sale closes.' : d.feeCap != null && d.feeTranchesMinted >= d.feeCap ? 'This deployment stops after ' + d.feeCap + ' tranches.' :
         Number(d.lastFeeMint) + state.year > now() ? 'Not due yet: ' + dur(Number(d.lastFeeMint) + state.year - now()) + '.' : '',
@@ -4531,9 +4531,6 @@
       fields: [F.usdc('a'), F.usdc('rest', 'remaining portfolio value')],
       why: () => '',
       steps: async (c, v) => [await approval(c, c.usdc, c.f.fund, v.a, 'mUSDC'), ['Returning proceeds', c.fund, 'returnProceeds', [v.a, v.rest]]] },
-    { id: 'claim', tab: 'gp', gp: true, title: 'Claim vested fee tokens', lead: 'Fee tokens unlock one year after they were minted.', btn: 'Claim', ghost: true, fields: [], show: (d) => d.feeCap != null,
-      why: (d) => need(d.claimable > 0n, 'Nothing has vested yet.'),
-      steps: async (c) => [['Claiming vested fee tokens', c.vesting, 'claim', []]] },
     { id: 'ivote', tab: 'govern', title: 'Holder vote: vote yes', lead: 'Approve what the GP asked for: new tokens, a buyback or a dividend. Your tokens are locked in the fund until the vote ends.', btn: 'Lock tokens and vote yes',
       fields: [F.tok('a')], chips: [{ l: '50%', pct: 50, of: 'token' }, { l: 'Max', pct: 100, of: 'token' }],
       show: (d) => d.issuanceVoteActive,
