@@ -155,7 +155,11 @@
     'function buyInPool(uint256 fundIndex, uint256 usdcIn, uint256 minTokenOut, uint256 limitPrice) returns (uint256 tokenOut, uint256 spent)',
     'function sellInPool(uint256 fundIndex, uint256 tokenIn, uint256 minUSDCOut, uint256 limitPrice) returns (uint256 usdcOut, uint256 sold)',
     'function buyPrimary(uint256 fundIndex, uint256 tokenAmount)',
-    'function withdrawToOwner(address token, uint256 amount)'
+    'function withdrawToOwner(address token, uint256 amount)',
+    'function owner() view returns (address)',
+    'function executeSigned((uint8 kind,uint256 fundIndex,uint256 amount,uint256 minOut,uint256 limitPrice,uint256 nonce,uint64 deadline) o, bytes sig) returns (uint256, uint256)',
+    'event SessionStarted(address indexed key, uint64 expiry, uint128 volumeCap, uint16 maxPremiumBps, uint16 maxDiscountBps)',
+    'event SessionEnded(address indexed key, address by)'
   ].concat(POOL_ERRORS)
   ABI.vault = [
     'function info() view returns (string name, string description, address leader, bool closed, uint256 totalShares, uint256 value, uint256 sharePrice, uint256 issuePrice, uint256 cash, uint256 leaderShares, uint256 lock)',
@@ -217,7 +221,9 @@
     'function getLiquidity(bytes32 poolId) view returns (uint128)']
   ABI.accounts = [
     'function accountOf(address) view returns (address)',
-    'function create(address key, uint64 expiry, uint128 volumeCap, uint16 maxPremiumBps, uint16 maxDiscountBps) payable returns (address)'
+    'function create(address key, uint64 expiry, uint128 volumeCap, uint16 maxPremiumBps, uint16 maxDiscountBps) payable returns (address)',
+    'function nonces(address) view returns (uint256)',
+    'event KeyApproved(address indexed owner, address indexed account, address indexed key, bytes32 label, uint64 expiry)'
   ]
   const IFACE = { fund: new E.Interface(ABI.fund), pool: new E.Interface(ABI.pool), vesting: new E.Interface(ABI.vesting), vault: new E.Interface(ABI.vault) }
 
@@ -3409,35 +3415,155 @@
     else set(m && m.isGP ? 'gp' : 'investor', short(state.account) + (m && m.isGP ? ' · GP' : ''))
   }
 
-  // ---------- fast trading: trading account + session key ----------
-  // The investor's funds sit in a TradingAccount contract that only their wallet owns.
-  // A session key created in this browser may trade for it - only in this umbrella's pools
-  // and primary sales, until an expiry, up to a volume cap and within price limits around
-  // NAV - and may send funds back to the owner, never anywhere else. Like an agent key on
-  // Agent key: orders go out without a wallet pop-up. The key itself holds only gas.
+  // ---------- fast trading: trading account + trading key (like Hyperliquid's agent wallets) ----------
+  // The investor's funds sit in a TradingAccount contract that only their wallet owns. A trading key created in this
+  // browser may trade for it - only in this umbrella's pools and primary sales, until an expiry, up to a volume cap and
+  // within price limits around NAV - and may send funds back to the owner, never anywhere else.
+  // With a relay (CFG.relay) and a factory that accepts signatures it works like Hyperliquid:
+  //   enable = one EIP-712 signature in MetaMask (EnableTrading): no gas; the relay creates the account if needed
+  //   orders = EIP-712 messages signed by the key in the browser: no pop-up, no ETH on the key; the relay submits them
+  //   revoke = one signature (RevokeKey) or a transaction from the wallet
+  // Without a relay the key sends its own transactions and holds a little ETH for gas.
+  // Key storage: "tab" keeps the key in sessionStorage only (gone when the tab closes); "device" keeps it in
+  // localStorage encrypted (AES-GCM, key derived from a wallet signature: one free signature per new tab to unlock).
+  // A plain private key is never written to localStorage; one left there by an older version is offered to be secured.
   const TK = 'perma.tk.' + CFG.chainId
   const store = {
     get: (k) => { try { return localStorage.getItem(k) } catch (e) { return null } },
     set: (k, val) => { try { if (val === null) localStorage.removeItem(k); else localStorage.setItem(k, val) } catch (e) { /* memory only */ } }
   }
-  state.tk = { wallet: null, on: false, eth: null, nonce: null, del: false, acct: null, owner: null, sess: null, mode: null }
+  const tabStore = {
+    get: (k) => { try { return sessionStorage.getItem(k) } catch (e) { return null } },
+    set: (k, val) => { try { if (val === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, val) } catch (e) { /* memory only */ } }
+  }
+  state.tk = { wallet: null, on: false, eth: null, nonce: null, del: false, acct: null, owner: null, sess: null, mode: null,
+    relay: null, facSig: null, enc: null, legacy: false, aes: null, keys: null, kscan: null, storeSel: null }
   try {
-    const pk = store.get(TK)
-    if (pk) { state.tk.wallet = new E.Wallet(pk); state.tk.on = store.get(TK + '.on') === '1'; state.tk.acct = store.get(TK + '.acct'); state.tk.owner = store.get(TK + '.owner') }
+    const t = tabStore.get(TK), legacy = store.get(TK), enc = store.get(TK + '.enc')
+    if (t) state.tk.wallet = new E.Wallet(t)
+    else if (legacy) { state.tk.wallet = new E.Wallet(legacy); state.tk.legacy = true }
+    if (enc) { try { state.tk.enc = JSON.parse(enc) } catch (e) { state.tk.enc = null } }
+    state.tk.on = store.get(TK + '.on') === '1'; state.tk.acct = store.get(TK + '.acct'); state.tk.owner = store.get(TK + '.owner')
   } catch (e) { state.tk.wallet = null }
   const TK_LOW = E.parseEther(CFG.tkLow || '0.0002')
   const SESSION_ONLY = { swapbuy: 1, sell: 1, limitbuy: 1, limitsell: 1, buy: 1, faucet: 1, mint: 1 }      // routed through the trading account
   const SESSION_DIRECT = { poolfees: 1, fee: 1, close: 1, execute: 1 }          // need no funds: the key calls the fund itself
+  const tkKeyAddr = () => (state.tk.wallet ? state.tk.wallet.address : state.tk.enc ? state.tk.enc.addr : null)
   const sessActive = () => !!(state.tk.sess && Number(state.tk.sess.expiry) > now())
   function tkOn() { return !!(state.tk.on && state.tk.wallet && state.tk.acct && sessActive()) }
+  // Signed orders through the relay: the relay answers for our factory and chain, and the factory knows signatures.
+  const sigMode = () => !!(state.tk.relay && state.tk.relay.ok && state.tk.facSig)
   function keySigner() { if (!state.provider) state.provider = makeProvider(state.rpcIndex); return state.tk.wallet.connect(state.provider) }
   // Nonce kept locally: public endpoints behind load balancers can lag one block behind.
   async function tkNonce() {
     const n = await read((p) => p.getTransactionCount(state.tk.wallet.address, 'pending'))
     return state.tk.nonce == null ? n : Math.max(n, state.tk.nonce)
   }
+
+  // >>> EIP-712 messages (contracts/perma/TradingAccount.sol)
+  const T712 = {
+    ENABLE: { EnableTrading: [{ name: 'owner', type: 'address' }, { name: 'key', type: 'address' }, { name: 'expiry', type: 'uint64' }, { name: 'volumeCap', type: 'uint128' },
+      { name: 'maxPremiumBps', type: 'uint16' }, { name: 'maxDiscountBps', type: 'uint16' }, { name: 'label', type: 'bytes32' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint64' }] },
+    REVOKE: { RevokeKey: [{ name: 'owner', type: 'address' }, { name: 'key', type: 'address' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint64' }] },
+    ORDER: { Order: [{ name: 'kind', type: 'uint8' }, { name: 'fundIndex', type: 'uint256' }, { name: 'amount', type: 'uint256' }, { name: 'minOut', type: 'uint256' },
+      { name: 'limitPrice', type: 'uint256' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint64' }] }
+  }
+  const facDomain = () => ({ name: 'PERMA Trading', version: '1', chainId: CFG.chainId, verifyingContract: CFG.tradingAccounts })
+  const acctDomain = () => ({ name: 'PERMA TradingAccount', version: '1', chainId: CFG.chainId, verifyingContract: state.tk.acct })
+  const KIND = { buyInPool: 0, sellInPool: 1, buyPrimary: 2, withdraw: 3, end: 4 }
+  // Unordered nonces (one per order), like Hyperliquid's: the time in ms plus a random tail.
+  const orderNonce = () => BigInt(Date.now()) * 1000n + BigInt(Math.floor(Math.random() * 1000))
+  // Labels are bytes32: cut to 31 bytes of UTF-8.
+  const label32 = (s) => { let t = String(s || '').trim() || 'Trading key'; while (E.toUtf8Bytes(t).length > 31) t = t.slice(0, -1); return E.encodeBytes32String(t) }
+  const jsonBig = (o) => JSON.stringify(o, (k, v) => (typeof v === 'bigint' ? v.toString() : v))
+  async function relayPost(path, body) {
+    let r, j
+    try { r = await fetch(CFG.relay.replace(/\/+$/, '') + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: jsonBig(body) }) } catch (e) { throw new Error('The relay does not answer (' + CFG.relay + '). Use MetaMask meanwhile.') }
+    try { j = await r.json() } catch (e) { j = {} }
+    if (!r.ok) throw new Error((r.status === 422 ? 'Blocked by the contract: ' : 'Relay: ') + String(j.error || r.status).replace(/^refused by the contract: /, ''))
+    return j
+  }
+  async function tkRelay() {
+    if (!CFG.relay || !CFG.tradingAccounts) { state.tk.relay = null; return null }
+    if (state.tk.relay && Date.now() - state.tk.relay.at < 60000) return state.tk.relay
+    try {
+      const j = await (await fetch(CFG.relay.replace(/\/+$/, '') + '/health')).json()
+      state.tk.relay = { ok: !!j.ok && String(j.factory).toLowerCase() === CFG.tradingAccounts.toLowerCase() && Number(j.chainId) === CFG.chainId, faucet: !!j.faucet, relayer: j.relayer, at: Date.now() }
+    } catch (e) { state.tk.relay = { ok: false, at: Date.now() } }
+    if (state.tk.facSig === null) {
+      try { await read((p) => new E.Contract(CFG.tradingAccounts, ABI.accounts, p).nonces(E.ZeroAddress)); state.tk.facSig = true } catch (e) { state.tk.facSig = false }
+    }
+    return state.tk.relay
+  }
+  // A signed order: the key signs in the browser, the contract is asked first (eth_call), then the relay submits.
+  async function tkOrder(label, kind, fundIndex, amount, minOut = 0n, limitPrice = 0n) {
+    const o = { kind, fundIndex, amount, minOut, limitPrice, nonce: orderNonce(), deadline: BigInt(Math.floor(now() + 120)) }
+    const sig = await state.tk.wallet.signTypedData(acctDomain(), T712.ORDER, o)
+    try { await read((p) => new E.Contract(state.tk.acct, ABI.account, p).executeSigned.staticCall(o, sig)) } catch (e) { throw new Error('Blocked by the contract: ' + reason(e)) }
+    log(label + ' – signed by the trading key, sent through the relay…')
+    const t0 = Date.now(), j = await relayPost('/order', { account: state.tk.acct, order: o, sig })
+    log('  confirmed in block ' + j.block + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s · gas paid by the relay.')
+    return j
+  }
+  // <<< EIP-712 messages
+
+  // >>> key storage
+  const UNLOCK_MSG = (owner) => 'PERMA fast trading\n\nUnlock the trading key stored encrypted in this browser.\nThis signature is free and sends nothing.\n\nWallet: ' + owner + '\nNetwork: ' + CFG.network + ' (' + CFG.chainId + ')'
+  const storeMode = () => state.tk.storeSel || store.get(TK + '.store') || (sigMode() ? 'tab' : 'device')
+  async function tkAes(owner) {
+    if (state.tk.aes && state.tk.aes.owner === owner.toLowerCase()) return state.tk.aes.key
+    const mm = state.mm || {}
+    if (!mm.signer) throw new Error('Connect MetaMask: the stored key is locked with your wallet.')
+    if (mm.account.toLowerCase() !== owner.toLowerCase()) throw new Error('The stored key is locked with ' + short(owner) + ': switch MetaMask to that account.')
+    log('Key storage – sign the unlock message in your wallet (free, sends nothing)…')
+    const sig = await mm.signer.signMessage(UNLOCK_MSG(E.getAddress(owner)))
+    const key = await crypto.subtle.importKey('raw', E.getBytes(E.sha256(E.getBytes(sig))), 'AES-GCM', false, ['encrypt', 'decrypt'])
+    state.tk.aes = { owner: owner.toLowerCase(), key }
+    return key
+  }
+  // Keep `pk` for this tab, and with mode "device" also encrypted for later tabs.
+  async function tkSaveKey(pk, mode, owner) {
+    tabStore.set(TK, pk); store.set(TK, null)
+    if (mode === 'device') {
+      const key = await tkAes(owner), iv = crypto.getRandomValues(new Uint8Array(12))
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, E.getBytes(pk)))
+      state.tk.enc = { v: 1, owner: E.getAddress(owner), addr: new E.Wallet(pk).address, iv: E.hexlify(iv), ct: E.hexlify(ct) }
+      store.set(TK + '.enc', JSON.stringify(state.tk.enc))
+    } else { state.tk.enc = null; store.set(TK + '.enc', null) }
+    store.set(TK + '.store', mode); state.tk.legacy = false
+  }
+  async function tkUnlock() {
+    const e = state.tk.enc
+    if (!e) return
+    const key = await tkAes(e.owner)
+    let pk
+    try { pk = E.hexlify(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: E.getBytes(e.iv) }, key, E.getBytes(e.ct)))) } catch (x) {
+      state.tk.aes = null
+      throw new Error('Could not unlock: the wallet signed differently than when the key was stored (some wallets do). Start a new session instead.')
+    }
+    const w = new E.Wallet(pk)
+    if (w.address !== e.addr) throw new Error('The stored key does not match. Start a new session instead.')
+    tabStore.set(TK, pk); state.tk.wallet = w
+    log('Trading key ' + short(w.address) + ' unlocked for this tab.')
+  }
+  function tkForget() {
+    tabStore.set(TK, null); store.set(TK, null); store.set(TK + '.enc', null)
+    state.tk.wallet = null; state.tk.enc = null; state.tk.legacy = false; state.tk.on = false; state.tk.eth = null; state.tk.nonce = null
+    store.set(TK + '.on', '0')
+  }
+  const tkNames = () => { try { return JSON.parse(store.get(TK + '.names') || '{}') } catch (e) { return {} } }
+  const tkName = (addr, name) => { const n = tkNames(); n[addr.toLowerCase()] = name; store.set(TK + '.names', JSON.stringify(n)) }
+  const defaultKeyName = () => {
+    const ua = navigator.userAgent || ''
+    const br = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'
+    const os = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
+    return br + (os ? ' · ' + os : '')
+  }
+  // <<< key storage
+
   async function tkLoad() {
     const mm = state.mm || {}
+    await tkRelay()
     if (CFG.tradingAccounts && mm.account) {
       try {
         const a = await read((p) => new E.Contract(CFG.tradingAccounts, ABI.accounts, p).accountOf(mm.account))
@@ -3446,49 +3572,137 @@
         store.set(TK + '.acct', state.tk.acct); store.set(TK + '.owner', state.tk.acct ? mm.account : null)
       } catch (e) { /* keep what we had */ }
     }
-    if (state.tk.acct && state.tk.wallet) {
-      try { state.tk.sess = await read((p) => new E.Contract(state.tk.acct, ABI.account, p).sessions(state.tk.wallet.address)) } catch (e) { /* keep */ }
+    const k = tkKeyAddr()
+    if (state.tk.acct && k) {
+      try { state.tk.sess = await read((p) => new E.Contract(state.tk.acct, ABI.account, p).sessions(k)) } catch (e) { /* keep */ }
     } else state.tk.sess = null
+    if (state.tk.acct) tkKeysLoad(false)
   }
   async function tkBalance() {
     if (state.tk.wallet) { try { state.tk.eth = await read((p) => p.getBalance(state.tk.wallet.address)) } catch (e) { /* keep */ } }
-    if (state.tk.acct && state.tk.wallet) { try { state.tk.sess = await read((p) => new E.Contract(state.tk.acct, ABI.account, p).sessions(state.tk.wallet.address)) } catch (e) { /* keep */ } }
+    const k = tkKeyAddr()
+    if (state.tk.acct && k) { try { state.tk.sess = await read((p) => new E.Contract(state.tk.acct, ABI.account, p).sessions(k)) } catch (e) { /* keep */ } }
     // Session ran out while in use: fall back to MetaMask.
     if (state.tk.on && state.account && state.tk.acct && state.account === state.tk.acct && !tkOn()) { log('The session has ended: signing with MetaMask again.', true); await syncWallet() }
     renderTk()
   }
+
+  // >>> API keys: every key ever approved for the account, from its events (and the factory's names)
+  async function tkKeysLoad(force) {
+    const acct = state.tk.acct
+    if (!acct) { state.tk.keys = null; return }
+    let sc = state.tk.kscan
+    if (!sc || sc.acct !== acct) sc = state.tk.kscan = { acct, next: CFG.tkBlock || CFG.deployBlock, map: {}, at: 0 }
+    if (sc.busy || (!force && Date.now() - sc.at < 30000)) return
+    sc.busy = true
+    try {
+      const ai = new E.Interface(ABI.account), fi = new E.Interface(ABI.accounts)
+      const tS = ai.getEvent('SessionStarted').topicHash, tE = ai.getEvent('SessionEnded').topicHash, tK = fi.getEvent('KeyApproved').topicHash
+      const bn = await read((p) => p.getBlockNumber())
+      const hit = (key, blk) => { const k = key.toLowerCase(), r = sc.map[k] || (sc.map[k] = { key: E.getAddress(key), first: blk, last: blk, label: '' }); r.last = Math.max(r.last, blk); return r }
+      while (sc.next <= bn) {
+        const from = sc.next, to = Math.min(from + CFG.logChunk - 1, bn)
+        const [la, lf] = await Promise.all([
+          read((p) => p.getLogs({ address: acct, fromBlock: from, toBlock: to, topics: [[tS, tE]] })),
+          read((p) => p.getLogs({ address: CFG.tradingAccounts, fromBlock: from, toBlock: to, topics: [tK, null, E.zeroPadValue(acct, 32)] })).catch(() => [])])
+        for (const l of la) { const x = ai.parseLog(l); if (x) hit(x.args.key, l.blockNumber) }
+        for (const l of lf) { const x = fi.parseLog(l); if (x) { try { hit(x.args.key, l.blockNumber).label = E.decodeBytes32String(x.args.label) } catch (e) { /* not text */ } } }
+        sc.next = to + 1
+      }
+      const mine = tkKeyAddr()
+      if (mine && !sc.map[mine.toLowerCase()] && sessActive()) hit(mine, bn)
+      const keys = Object.values(sc.map)
+      const ss = await Promise.all(keys.map((k) => read((p) => new E.Contract(acct, ABI.account, p).sessions(k.key)).catch(() => null)))
+      keys.forEach((k, i) => { k.s = ss[i] })
+      state.tk.keys = keys.sort((a, b) => b.last - a.last)
+      sc.at = Date.now()
+    } catch (e) { /* keep what we had; next try in 30 s */ } finally { sc.busy = false }
+    renderTkKeys()
+  }
+  function renderTkKeys() {
+    const el = $('tk-keys')
+    if (!el) return
+    const keys = state.tk.keys, mine = (tkKeyAddr() || '').toLowerCase(), names = tkNames(), mm = state.mm || {}
+    if (!state.tk.acct) { PUT('tk-keys').h = ''; return }
+    let h = '<div class="tkkeys"><div class="tkkh"><b>API keys</b><small>every key approved for this account · names are saved with the approval</small><button class="tlink" data-tk="keys">reload</button></div>'
+    if (!keys) h += '<p class="note">Reading the account\'s keys…</p>'
+    else if (!keys.length) h += '<p class="note">No key approved yet.</p>'
+    else {
+      h += '<table class="tktab"><thead><tr><th>Name</th><th>Key</th><th>Status</th><th>Ends</th><th class="r">Volume used</th><th>Limits</th><th></th></tr></thead><tbody>'
+      for (const k of keys) {
+        const s = k.s, exp = s ? Number(s.expiry) : 0, live = exp > now()
+        const st = !s ? '–' : live ? '<span class="tkst on">active</span>' : exp === 0 ? '<span class="tkst">ended</span>' : '<span class="tkst">expired</span>'
+        const nm = k.label || names[k.key.toLowerCase()] || '–'
+        h += '<tr' + (live ? '' : ' class="off"') + '><td>' + esc(nm) + (k.key.toLowerCase() === mine ? ' <span class="tkme">this browser</span>' : '') + '</td><td>' + link(k.key) + '</td><td>' + st + '</td>' +
+          '<td>' + (live ? fmtLeft(exp - now()) : exp ? clock(exp) : '–') + '</td>' +
+          '<td class="r num">' + (s && live ? amt(s.volumeUsed) + ' / ' + cmp(num(s.volumeCap)) : '–') + '</td>' +
+          '<td>' + (s && live ? '≤ NAV +' + (Number(s.maxPremiumBps) / 100) + '% · ≥ NAV −' + (Number(s.maxDiscountBps) / 100) + '%' : '–') + '</td>' +
+          '<td>' + (live ? '<button class="btn ghost sm" data-tkrevoke="' + k.key + '"' + (mm.signer ? '' : ' disabled title="Connect MetaMask"') + '>Revoke</button>' : '') + '</td></tr>'
+      }
+      h += '</tbody></table>'
+    }
+    h += '<p class="note">' + (sigMode() ? 'Revoke = one free signature in MetaMask (no gas), submitted by the relay.' : 'Revoke = one MetaMask transaction.') + ' A revoked key can no longer trade or withdraw, even if someone copied it. Revoke keys you no longer use.</p></div>'
+    PUT('tk-keys').h = h
+  }
+  async function tkRevoke(key) {
+    const mm = state.mm || {}
+    if (!mm.signer) throw new Error('Connect MetaMask: only your wallet can revoke a key.')
+    if (sigMode()) {
+      const nonce = await read((p) => new E.Contract(CFG.tradingAccounts, ABI.accounts, p).nonces(mm.account))
+      const msg = { owner: mm.account, key, nonce, deadline: BigInt(Math.floor(now() + 900)) }
+      log('Revoking key ' + short(key) + ' – sign the RevokeKey message in your wallet (free, no gas)…')
+      const sig = await mm.signer.signTypedData(facDomain(), T712.REVOKE, msg)
+      const t0 = Date.now(), j = await relayPost('/revoke', Object.assign({ sig }, msg))
+      log('  revoked in block ' + j.block + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s.')
+    } else {
+      await mmSend('Revoking key ' + short(key), (s) => new E.Contract(state.tk.acct, ABI.account, s).endSession(key, feeOverrides()))
+    }
+    if (key.toLowerCase() === (tkKeyAddr() || '').toLowerCase()) { if (!(state.tk.eth > 0n)) tkForget(); else { state.tk.on = false; store.set(TK + '.on', '0') } }
+  }
+  // <<< API keys
+
   function signLine() {
     if (!CFG.tradingAccounts) return ''
-    if (tkOn()) return '<div class="qrow"><span>Signing</span><span>⚡ session key · <button class="tlink" data-tk="off">use MetaMask</button></span></div>'
+    if (tkOn()) return '<div class="qrow"><span>Signing</span><span>⚡ trading key' + (sigMode() ? ' · no gas' : '') + ' · <button class="tlink" data-tk="off">use MetaMask</button></span></div>'
     const ready = state.tk.wallet && state.tk.acct && sessActive()
-    return '<div class="qrow"><span>Signing</span><span>MetaMask · <button class="tlink" data-tk="' + (ready ? 'on">use session key' : 'goto">set up fast trading') + '</button></span></div>'
+    return '<div class="qrow"><span>Signing</span><span>MetaMask · <button class="tlink" data-tk="' + (ready ? 'on">use trading key' : 'goto">set up fast trading') + '</button></span></div>'
   }
-  const fmtLeft = (s) => s <= 0 ? 'expired' : s < 3600 ? Math.ceil(s / 60) + ' min left' : Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min left'
+  const fmtLeft = (s) => s <= 0 ? 'expired' : s < 3600 ? Math.ceil(s / 60) + ' min left' : s < 172800 ? Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min left' : Math.floor(s / 86400) + ' days left'
   function tkForm(btn, act) {
     const f = (id, label, val, unit, pre) => '<label class="tkf"><small>' + label + '</small><span class="field"><input id="' + id + '" inputmode="decimal" autocomplete="off" value="' + val + '"><span class="unit">' + unit + '</span></span>' +
       '<span class="tkpre">' + pre.map(([v, l]) => '<button type="button" data-tkp="' + id + '|' + v + '"' + (String(v) === String(val) ? ' class="on"' : '') + '>' + l + '</button>').join('') + '</span></label>'
+    const sm = storeMode(), sig = sigMode()
     return '<div class="tkform">' + f('tk-h', 'Session length', '24', 'hours', [[1, '1h'], [8, '8h'], [24, '24h'], [168, '7d']]) + f('tk-cap', 'Volume cap', '1000000', 'mUSDC', [[10000, '10k'], [100000, '100k'], [1000000, '1M'], [5000000, '5M']]) +
-      f('tk-prem', 'Buy at most', '10', '% above NAV', [[2, '2%'], [5, '5%'], [10, '10%'], [25, '25%']]) + f('tk-disc', 'Sell at least', '20', '% below NAV', [[5, '5%'], [10, '10%'], [20, '20%'], [50, '50%']]) + '</div>' +
+      f('tk-prem', 'Buy at most', '10', '% above NAV', [[2, '2%'], [5, '5%'], [10, '10%'], [25, '25%']]) + f('tk-disc', 'Sell at least', '20', '% below NAV', [[5, '5%'], [10, '10%'], [20, '20%'], [50, '50%']]) +
+      '<label class="tkf"><small>Key name</small><span class="field"><input id="tk-name" maxlength="31" autocomplete="off" value="' + esc(defaultKeyName()) + '"></span><span class="tkpre"><i>shown in API keys</i></span></label>' +
+      '<label class="tkf"><small>Keep the key</small><span class="tkpre tkstore"><button type="button" data-tkst="tab"' + (sm === 'tab' ? ' class="on"' : '') + '>This tab only</button><button type="button" data-tkst="device"' + (sm === 'device' ? ' class="on"' : '') + '>This device, encrypted</button></span>' +
+      '<span class="tkpre"><i>' + (sm === 'tab' ? 'forgotten when the tab closes' + (sig ? ': nothing is lost, a new key costs one free signature' : '') : 'locked with your wallet: one free signature per new tab') + '</i></span></label></div>' +
       '<button class="btn" data-tk="' + act + '"' + ((state.mm || {}).signer ? '' : ' disabled') + '>' + btn + '</button>' +
-      '<p class="note">One MetaMask confirmation. It also sends ' + esc(CFG.tkGas || '0.002') + ' ETH to the session key for gas.</p>'
+      '<p class="note">' + (sig ? 'One signature in MetaMask: free, no gas. The key holds no ETH; the relay pays the gas of every order and cannot change one.' + (sm === 'device' ? ' Encrypting the key for this device asks for one more free signature.' : '')
+        : 'One MetaMask confirmation. It also sends ' + esc(CFG.tkGas || '0.002') + ' ETH to the trading key for gas.') + '</p>'
   }
   function renderTk() {
-    const w = state.tk.wallet, mm = state.mm || {}, acct = state.tk.acct, s = state.tk.sess
-    const mode = !CFG.tradingAccounts ? 'none' : !acct ? (mm.account ? 'create' : 'connect') : sessActive() ? 'active' : 'start'
-    if (state.tk.mode !== mode + !!mm.signer) {
-      state.tk.mode = mode + !!mm.signer
-      let h = '<div class="card tkcard"><h3>Fast trading</h3>'
+    const w = state.tk.wallet, mm = state.mm || {}, acct = state.tk.acct, s = state.tk.sess, sig = sigMode()
+    const mode = !CFG.tradingAccounts ? 'none' : !acct ? (mm.account ? 'create' : 'connect') : sessActive() ? (w ? 'active' : 'locked') : 'start'
+    const mkey = mode + !!mm.signer + sig + state.tk.legacy + storeMode()
+    if (state.tk.mode !== mkey) {
+      state.tk.mode = mkey
+      let h = '<div class="card tkcard"><h3>Fast trading' + (sig ? ' <span class="tkbadge">gas-less</span>' : '') + '</h3>'
       if (mode === 'none') h += '<p class="lead">Fast trading needs the trading-account contract, which is not deployed on ' + esc(CFG.network) + ' yet.</p>'
       else if (mode === 'connect') h += '<p class="lead">Connect MetaMask: the trading account belongs to your wallet.</p>'
-      else if (mode === 'create') h += '<p class="lead">Trade without a wallet pop-up for every order, with a separate trading key. Your funds sit in a trading account that only your wallet owns. ' +
-        'A session key in this browser may trade for it within the limits below and can send funds back to you, never anywhere else.</p>' + tkForm('Create trading account and start session', 'create')
-      else if (mode === 'start') h += '<p class="lead">No active session in this browser. Start one: a new session key is allowed to trade for your account within these limits.</p>' + tkForm('Start session', 'start')
-      else h += '<p class="lead">Orders are signed by the session key: no pop-ups. It can only trade within the limits shown and send funds back to your wallet.</p>'
+      else if (mode === 'create') h += '<p class="lead">Trade without a wallet pop-up for every order, like an agent wallet on Hyperliquid. Your funds sit in a trading account that only your wallet owns. ' +
+        'A trading key in this browser signs the orders within the limits below and can send funds back to you, never anywhere else.</p>' + tkSteps() + tkForm(sig ? 'Enable trading (sign once)' : 'Create trading account and start session', 'create')
+      else if (mode === 'start') h += '<p class="lead">No active key in this browser. Approve a new one: it may trade for your account within these limits.</p>' + tkSteps() + tkForm(sig ? 'Enable trading (sign once)' : 'Start session', 'start')
+      else if (mode === 'locked') h += '<p class="lead">The trading key of this browser is stored encrypted and locked with your wallet. Unlock it for this tab with one free signature.</p><button class="btn" data-tk="unlock"' + (mm.signer ? '' : ' disabled') + '>Unlock trading key</button>'
+      else h += '<p class="lead">' + (sig ? 'Orders are signed by the trading key in this browser and sent through the relay: no pop-ups, no gas.' : 'Orders are signed by the trading key: no pop-ups.') + ' It can only trade within the limits shown and send funds back to your wallet.</p>'
+      if (state.tk.legacy && w) h += '<div class="tkwarn"><b>The trading key is stored unencrypted in this browser.</b> Anyone with access to this browser profile could copy it. ' +
+        '<button class="btn ghost sm" data-tk="secure-device"' + (mm.signer ? '' : ' disabled') + '>Encrypt it (1 signature)</button><button class="btn ghost sm" data-tk="secure-tab">Keep it for this tab only</button></div>'
       h += '<div id="tk-status"></div><div class="tkbtns" id="tk-btns"></div>'
-      if (mode === 'active' || mode === 'start') h += '<div class="tkdep"><label class="tkf"><small>Deposit from your wallet</small><span class="field"><input id="tk-dep" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mUSDC</span></span></label><button class="btn ghost sm" data-tk="deposit">Deposit (MetaMask)</button></div>'
-      h += '<p class="note">If this browser is lost or the key is stolen, the worst case is bad trades within these limits until the session ends. The key can never withdraw: everything goes back to your wallet only. ' +
-        'You can end the session from MetaMask at any time. The contract is a prototype and not audited.</p></div>'
-      $('tk').innerHTML = h; $('tk').__h = null
+      if (mode === 'active' || mode === 'start' || mode === 'locked') h += '<div class="tkdep"><label class="tkf"><small>Deposit from your wallet</small><span class="field"><input id="tk-dep" inputmode="decimal" autocomplete="off" placeholder="0"><span class="unit">mUSDC</span></span></label><button class="btn ghost sm" data-tk="deposit">Deposit (MetaMask)</button></div>'
+      if (acct) h += '<div id="tk-keys"></div>'
+      h += '<p class="note">If this browser is lost or the key is stolen, the worst case is bad trades within these limits until the session ends or you revoke the key. The key can never withdraw to anyone but you. ' +
+        'The contract is a prototype and not audited.</p></div>'
+      $('tk').innerHTML = h; $('tk').__h = null; $('tk-keys') && ($('tk-keys').__h = null)
     }
     if (mode === 'none' || mode === 'connect') {
       // A key from before may still hold gas or tokens of its own: let it send them home.
@@ -3498,31 +3712,38 @@
     }
     let st = ''
     if (acct) {
+      const k = tkKeyAddr(), nm = k ? (tkNames()[k.toLowerCase()] || ((state.tk.keys || []).find((x) => x.key.toLowerCase() === k.toLowerCase()) || {}).label) : ''
       st = '<dl class="kv"><dt>Trading account</dt><dd>' + link(acct) + '</dd>'
-      if (w) st += '<dt>Session key</dt><dd>' + link(w.address) + '</dd>'
+      if (k) st += '<dt>Trading key</dt><dd>' + link(k) + (nm ? ' · ' + esc(nm) : '') + '</dd>'
       if (s && Number(s.expiry) > 0) {
         st += '<dt>Session</dt><dd' + (sessActive() ? '' : ' class="dn"') + '>' + fmtLeft(Number(s.expiry) - now()) + '</dd>' +
           '<dt>Volume used</dt><dd>' + amt(s.volumeUsed) + ' of ' + amt(s.volumeCap) + ' mUSDC</dd>' +
           '<dt>Price limits</dt><dd>buy ≤ NAV +' + (Number(s.maxPremiumBps) / 100) + '% · sell ≥ NAV −' + (Number(s.maxDiscountBps) / 100) + '%</dd>'
       }
-      if (w) st += '<dt>Key gas</dt><dd' + (state.tk.eth !== null && state.tk.eth < TK_LOW ? ' class="dn"' : '') + '>' + (state.tk.eth === null ? '–' : Number(E.formatEther(state.tk.eth)).toFixed(5) + ' ETH') + '</dd>'
-      st += '<dt>Signing now</dt><dd>' + (tkOn() ? '⚡ session key' : 'MetaMask') + '</dd></dl>'
+      st += '<dt>Orders</dt><dd>' + (sig ? 'EIP-712 messages via the relay · gas paid by the relay' : 'transactions from the key') + '</dd>'
+      if (k) st += '<dt>Key storage</dt><dd' + (state.tk.legacy ? ' class="dn"' : '') + '>' + (state.tk.legacy ? 'unencrypted (older version)' : state.tk.enc && state.tk.enc.addr === k ? 'this device, encrypted' + (w ? ' · unlocked' : ' · locked') : 'this tab only') + '</dd>'
+      if (w && (!sig || state.tk.eth > 0n)) st += '<dt>Key gas</dt><dd' + (!sig && state.tk.eth !== null && state.tk.eth < TK_LOW ? ' class="dn"' : '') + '>' + (state.tk.eth === null ? '–' : Number(E.formatEther(state.tk.eth)).toFixed(5) + ' ETH') + '</dd>'
+      st += '<dt>Signing now</dt><dd>' + (tkOn() ? '⚡ trading key' : 'MetaMask') + '</dd></dl>'
     }
     PUT('tk-status').h = st
     let b = ''
     if (mode === 'active') {
-      b += '<button class="btn' + (tkOn() ? ' ghost' : '') + ' sm" data-tk="' + (tkOn() ? 'off">Use MetaMask' : 'on">Use session key') + '</button>'
+      b += '<button class="btn' + (tkOn() ? ' ghost' : '') + ' sm" data-tk="' + (tkOn() ? 'off">Use MetaMask' : 'on">Use trading key') + '</button>'
       b += '<button class="btn ghost sm" data-tk="withdraw">Send everything to my wallet</button>'
-      b += '<button class="btn ghost sm" data-tk="end">End session, return gas</button>'
-    } else if (mode === 'start') {
+      b += '<button class="btn ghost sm" data-tk="end">' + (sig && !(state.tk.eth > 0n) ? 'End session' : 'End session, return gas') + '</button>'
+    } else if (mode === 'start' || mode === 'locked') {
       b += '<button class="btn ghost sm" data-tk="withdraw"' + (mm.signer ? '' : ' disabled') + '>Send everything to my wallet (MetaMask)</button>'
       if (w && state.tk.eth > 0n) b += '<button class="btn ghost sm" data-tk="gas">Return the key\'s gas</button>'
+      if (mode === 'locked' || (w && !sessActive() && !(state.tk.eth > 0n))) b += '<button class="btn ghost sm" data-tk="forget">Forget the stored key</button>'
     }
     PUT('tk-btns').h = b
+    renderTkKeys()
   }
+  // The three steps, as on Hyperliquid: who signs what, and who pays the gas.
+  const tkSteps = () => '<ol class="tksteps"><li><b>Enable</b><span>' + (sigMode() ? 'one free signature in MetaMask' : 'one MetaMask transaction') + '</span></li><li><b>Trade</b><span>the key signs in the browser' + (sigMode() ? ', the relay pays the gas' : '') + '</span></li><li><b>Revoke</b><span>any time, under API keys</span></li></ol>'
   async function tkSend(label, make) {
     const s = keySigner(), k = await tkNonce()
-    log(label + ' – signed by the session key…')
+    log(label + ' – signed by the trading key…')
     const tx = await make(s, k)
     state.tk.nonce = k + 1
     const t0 = Date.now(), rc = await confirmFast(tx)
@@ -3551,6 +3772,7 @@
       if (bal > 0n) await tkSend('Returning ' + amt(bal) + ' ' + sym + ' held by the key', (s, nonce) => new E.Contract(t, ABI.erc20, s).transfer(to, bal, Object.assign(feeOverrides(), { nonce })))
     }
     const bal = await read((p) => p.getBalance(addr))
+    if (bal === 0n) return
     const blk = await read((p) => p.getBlock('latest'))
     const tip = CFG.fees ? E.parseUnits(CFG.fees.priorityGwei, 'gwei') : 0n
     const maxFee = (blk && blk.baseFeePerGas ? blk.baseFeePerGas * 2n : E.parseUnits('1', 'gwei')) + tip
@@ -3559,44 +3781,87 @@
     if (value > 0n) await tkSend('Returning ' + Number(E.formatEther(value)).toFixed(5) + ' ETH of gas', (s, nonce) => s.sendTransaction({ to, value, gasLimit: gas, maxFeePerGas: maxFee, maxPriorityFeePerGas: tip, nonce }))
   }
   // A fresh key for every session, so a key that may have been copied is never re-enabled.
-  // Whatever the old key still holds goes back to the owner first.
+  // Whatever the old key still holds goes back to the owner first. The new key is kept for this tab at once;
+  // it is encrypted for the device (if chosen) only after the approval went through.
   async function freshKey(to) {
     if (state.tk.wallet) {
       try { state.tk.eth = await read((p) => p.getBalance(state.tk.wallet.address)) } catch (e) { /* ignore */ }
       if (state.tk.eth > 0n) { try { await returnKeyFunds(to) } catch (e) { log('Could not return the old key\'s gas: ' + reason(e), true) } }
     }
     const w = E.Wallet.createRandom()
-    state.tk.wallet = new E.Wallet(w.privateKey); state.tk.nonce = null; state.tk.eth = null; state.tk.sess = null
-    store.set(TK, w.privateKey)
+    state.tk.wallet = new E.Wallet(w.privateKey); state.tk.nonce = null; state.tk.eth = null; state.tk.sess = null; state.tk.legacy = false
+    tabStore.set(TK, w.privateKey); store.set(TK, null)
     return state.tk.wallet
+  }
+  // A step of an action, when the trading key signs and the relay submits: orders through the account, test mUSDC
+  // from the relay's faucet. false = not a relay step (the key sends it as a transaction itself).
+  async function tkRelayStep(c, step, i, total) {
+    const [label, contract, method, args] = step
+    const pre = total > 1 ? 'Step ' + (i + 1) + '/' + total + ': ' : ''
+    if (contract === c.acct && KIND[method] !== undefined) {
+      if (method === 'buyPrimary') await tkOrder(pre + label, KIND.buyPrimary, BigInt(args[0]), args[1])
+      else await tkOrder(pre + label, KIND[method], BigInt(args[0]), args[1], args[2], args[3])
+      return true
+    }
+    if (contract === c.usdc && method === 'mint') {
+      if (!(state.tk.relay && state.tk.relay.faucet)) throw new Error('The relay has no faucet here: switch to MetaMask to mint test mUSDC.')
+      log(pre + label + ' – from the relay\'s faucet…')
+      const t0 = Date.now(), j = await relayPost('/faucet', { account: state.tk.acct, amount: args[1] })
+      log('  confirmed in block ' + j.block + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s.')
+      return true
+    }
+    if (!(state.tk.eth > 0n)) throw new Error('This is not a trade: the trading key would need gas of its own. Switch to MetaMask for this.')
+    return false
   }
   async function tkClick(what) {
     if (state.busy) return
-    if (what === 'goto') { setTab('portfolio'); return }
+    if (what === 'goto') { setTab('portfolio'); setPfTool('tk'); return }
     if (what === 'on' || what === 'off') {
       state.tk.on = what === 'on'; state.tk.nonce = null; store.set(TK + '.on', state.tk.on ? '1' : '0')
       await syncWallet(); renderTk(); return
     }
+    if (what === 'keys') { tkKeysLoad(true); return }
+    if (what === 'forget') { tkForget(); state.tk.mode = null; renderTk(); return }
     const mm = state.mm || {}
     state.busy = true; updateActions()
     try {
       if (what === 'create' || what === 'start') {
         if (!mm.signer) throw new Error('Connect MetaMask on ' + CFG.network + ' first.')
-        const params = sessionParams()
+        const params = sessionParams(), name = String(($('tk-name') || {}).value || '').trim() || defaultKeyName(), smode = storeMode()
         const key = await freshKey(mm.account)
-        const value = E.parseEther(CFG.tkGas || '0.002')
-        if (what === 'create') {
-          const fac = new E.Contract(CFG.tradingAccounts, ABI.accounts, mm.signer)
-          try { await fac.create.staticCall(key.address, ...params, { value }) } catch (e) { throw new Error('Blocked by the contract: ' + reason(e)) }
-          await mmSend('Creating the trading account and starting a session', (s) => fac.connect(s).create(key.address, ...params, Object.assign({ value }, feeOverrides())))
+        if (sigMode()) {
+          // Hyperliquid's approveAgent: one typed-data signature, no gas; the relay submits it.
+          const nonce = await read((p) => new E.Contract(CFG.tradingAccounts, ABI.accounts, p).nonces(mm.account))
+          const g = { owner: mm.account, key: key.address, expiry: params[0], volumeCap: params[1], maxPremiumBps: params[2], maxDiscountBps: params[3], label: label32(name), nonce, deadline: BigInt(Math.floor(now() + 900)) }
+          log('Enable fast trading – sign the EnableTrading message in your wallet (free, no gas)…')
+          const sig = await mm.signer.signTypedData(facDomain(), T712.ENABLE, g)
+          const t0 = Date.now(), j = await relayPost('/enable', { grant: g, sig })
+          log('  enabled in block ' + j.block + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s · trading account ' + short(j.account) + ' · gas paid by the relay.')
         } else {
-          const acc = new E.Contract(state.tk.acct, ABI.account, mm.signer)
-          try { await acc.startSession.staticCall(key.address, ...params, { value }) } catch (e) { throw new Error('Blocked by the contract: ' + reason(e)) }
-          await mmSend('Starting a session', (s) => acc.connect(s).startSession(key.address, ...params, Object.assign({ value }, feeOverrides())))
+          const value = E.parseEther(CFG.tkGas || '0.002')
+          if (what === 'create') {
+            const fac = new E.Contract(CFG.tradingAccounts, ABI.accounts, mm.signer)
+            try { await fac.create.staticCall(key.address, ...params, { value }) } catch (e) { throw new Error('Blocked by the contract: ' + reason(e)) }
+            await mmSend('Creating the trading account and starting a session', (s) => fac.connect(s).create(key.address, ...params, Object.assign({ value }, feeOverrides())))
+          } else {
+            const acc = new E.Contract(state.tk.acct, ABI.account, mm.signer)
+            try { await acc.startSession.staticCall(key.address, ...params, { value }) } catch (e) { throw new Error('Blocked by the contract: ' + reason(e)) }
+            await mmSend('Starting a session', (s) => acc.connect(s).startSession(key.address, ...params, Object.assign({ value }, feeOverrides())))
+          }
         }
+        tkName(key.address, name)
+        try { await tkSaveKey(key.privateKey, smode, mm.account) } catch (e) { tkSaveKey(key.privateKey, 'tab', mm.account); log('The key is kept for this tab only: ' + reason(e), true) }
         state.tk.on = true; store.set(TK + '.on', '1')
+        await tkLoad(); await syncWallet(); tkKeysLoad(true)
+        log('Fast trading is on. Orders are now signed by the trading key. Mint test mUSDC or deposit from your wallet, then trade.')
+      } else if (what === 'unlock') {
+        await tkUnlock(); state.tk.on = true; store.set(TK + '.on', '1')
         await tkLoad(); await syncWallet()
-        log('Session started. Orders are now signed by the session key. Mint test mUSDC or deposit from your wallet, then trade.')
+      } else if (what === 'secure-device' || what === 'secure-tab') {
+        const owner = mm.account || state.tk.owner
+        if (what === 'secure-device' && !mm.signer) throw new Error('Connect MetaMask: the key is locked with your wallet.')
+        await tkSaveKey(state.tk.wallet.privateKey, what === 'secure-device' ? 'device' : 'tab', owner)
+        log(what === 'secure-device' ? 'The trading key is now stored encrypted; the unencrypted copy is deleted.' : 'The trading key is now kept for this tab only; the stored copy is deleted.')
       } else if (what === 'deposit') {
         const raw = String($('tk-dep').value).replace(/[,\s_]/g, '')
         if (!raw || !(Number(raw) > 0)) throw new Error('Enter an amount to deposit.')
@@ -3604,32 +3869,39 @@
         await mmSend('Depositing ' + amt(a) + ' mUSDC into the trading account', (s) => new E.Contract(CFG.usdc, ABI.erc20, s).transfer(state.tk.acct, a, feeOverrides()))
         $('tk-dep').value = ''
       } else if (what === 'withdraw') {
-        const assets = [[CFG.usdc, 'mUSDC'], ...state.funds.map((f) => [f.token, f.symbol || 'tokens'])]
+        const assets = [[CFG.usdc, 'mUSDC', E.MaxUint256], ...state.funds.map((f, i) => [f.token, f.symbol || 'tokens', BigInt(i)])]
         let moved = 0
-        for (const [t, sym] of assets) {
+        for (const [t, sym, fi] of assets) {
           const bal = await read((p) => new E.Contract(t, ABI.erc20, p).balanceOf(state.tk.acct))
           if (bal === 0n) continue
           const label = 'Sending ' + amt(bal) + ' ' + sym + ' to your wallet'
-          if (tkOn()) await tkSend(label, (s, nonce) => new E.Contract(state.tk.acct, ABI.account, s).withdrawToOwner(t, bal, Object.assign(feeOverrides(), { nonce })))
+          if (tkOn() && sigMode()) await tkOrder(label, KIND.withdraw, fi, bal)
+          else if (tkOn()) await tkSend(label, (s, nonce) => new E.Contract(state.tk.acct, ABI.account, s).withdrawToOwner(t, bal, Object.assign(feeOverrides(), { nonce })))
           else { if (!mm.signer) throw new Error('Connect MetaMask first.'); await mmSend(label, (s) => new E.Contract(state.tk.acct, ABI.account, s).withdrawToOwner(t, bal, feeOverrides())) }
           moved++
         }
         if (!moved) log('The trading account is empty.')
       } else if (what === 'end' || what === 'gas') {
         const to = mm.account || state.tk.owner
-        if (!to) throw new Error('Connect MetaMask: the gas goes back to your wallet.')
         if (what === 'end' && sessActive()) {
-          await tkSend('Ending the session', (s, nonce) => new E.Contract(state.tk.acct, ABI.account, s).endSession(state.tk.wallet.address, Object.assign(feeOverrides(), { nonce })))
+          if (sigMode()) await tkOrder('Ending the session', KIND.end, 0n, 0n)
+          else await tkSend('Ending the session', (s, nonce) => new E.Contract(state.tk.acct, ABI.account, s).endSession(state.tk.wallet.address, Object.assign(feeOverrides(), { nonce })))
         }
-        await returnKeyFunds(to)
-        if (what === 'end') { state.tk.on = false; store.set(TK + '.on', '0') }
-        await tkLoad(); await syncWallet()
+        if (state.tk.wallet) { try { state.tk.eth = await read((p) => p.getBalance(state.tk.wallet.address)) } catch (e) { /* keep */ } }
+        if (state.tk.eth > 0n) {
+          if (!to) throw new Error('Connect MetaMask: the gas goes back to your wallet.')
+          await returnKeyFunds(to)
+        }
+        // A key whose session has ended is of no use any more: it is forgotten.
+        if (what === 'end') tkForget()
+        await tkLoad(); await syncWallet(); tkKeysLoad(true)
       }
     } catch (e) {
-      log('Fast trading: ' + (e.message && e.message.startsWith('Blocked') ? e.message : reason(e)), true)
+      log('Fast trading: ' + (e.message && /^(Blocked|Relay|The relay|Could not|The stored|Connect|This is not)/.test(e.message) ? e.message : reason(e)), true)
     } finally {
       state.busy = false
       await refresh(true); tkBalance(); updateActions()
+      if (state.tk.acct) tkKeysLoad(true)
     }
   }
 
@@ -3682,7 +3954,7 @@
     const have = m ? (buying ? m.usdc : m.token) : null, out = []
     if (have !== null && amount > have) out.push(['More than you hold', amt(have) + (buying ? ' mUSDC' : ' ' + d.symbol) + (tkOn() ? ' in the trading account' : '')])
     const stop = sessionStop(d, buying)
-    if (stop !== null && (buying ? d.marketPrice >= stop : d.marketPrice <= stop)) out.push(['Session limit', 'the session key ' + (buying ? 'buys only up to ' : 'sells only down to ') + usd(stop) + ' and the pool is at ' + usd(d.marketPrice) + ': nothing would fill. Use MetaMask, or start a session with wider limits.'])
+    if (stop !== null && (buying ? d.marketPrice >= stop : d.marketPrice <= stop)) out.push(['Session limit', 'the trading key ' + (buying ? 'buys only up to ' : 'sells only down to ') + usd(stop) + ' and the pool is at ' + usd(d.marketPrice) + ': nothing would fill. Use MetaMask, or start a session with wider limits.'])
     else if (stop !== null) out.push(['Session limit', 'the trade stops at ' + usd(stop) + '; what the pool cannot fill before that stays in the account'])
     return out
   }
@@ -4112,7 +4384,9 @@
       let why = '', soft = false
       if (!d) { why = 'Loading…'; soft = true }
       else if (!state.signer) { why = a.why(d, null); if (!why) { why = 'Connect a wallet on ' + CFG.network + ' to send this.'; soft = true } }
-      else why = (tkOn() && !SESSION_ONLY[a.id] && !SESSION_DIRECT[a.id] ? 'The session key can only trade: switch to MetaMask for this.' : '') ||
+      else why = (tkOn() && !SESSION_ONLY[a.id] && !SESSION_DIRECT[a.id] ? 'The trading key can only trade: switch to MetaMask for this.' : '') ||
+        (tkOn() && sigMode() && SESSION_DIRECT[a.id] && !(state.tk.eth > 0n) ? 'The trading key holds no gas for this: switch to MetaMask.' : '') ||
+        (tkOn() && sigMode() && (a.id === 'faucet' || a.id === 'mint') && !(state.tk.relay && state.tk.relay.faucet) ? 'The relay has no faucet here: switch to MetaMask to mint.' : '') ||
         (a.gp && m && !m.isGP ? 'Only the GP of this sub-fund can do this.' : '') || a.why(d, m)
       if (a.term) row.hidden = a.term !== state.side || (a.otype || 'market') !== state.otype
       else if (a.show && (row.classList.contains('card') || row.closest('.light'))) row.hidden = !!d && !a.show(d, m)
@@ -4183,8 +4457,8 @@
     if (state.busy || !state.signer || !state.detail) return
     let v
     try { v = readFields(a, row) } catch (e) { log(a.title + ': ' + e.message, true); return }
+    if (tkOn() && !sigMode() && state.tk.eth !== null && state.tk.eth < TK_LOW) { log('The trading key has almost no gas left: start a new session under Portfolio › Tools › Fast trading.', true); return }
     state.busy = true; updateActions()
-    if (tkOn() && state.tk.eth !== null && state.tk.eth < TK_LOW) { log('The session key has almost no gas left: start a new session under Portfolio › Fast trading.', true); return }
     const f = cur(), s = tkOn() ? keySigner() : state.signer
     const c = {
       account: state.account, f, d: state.detail,
@@ -4197,10 +4471,12 @@
     try {
       const steps = (await (tkOn() && SESSION_STEPS[a.id] ? SESSION_STEPS[a.id] : a.steps)(c, v)).filter(Boolean)
       for (let i = 0; i < steps.length; i++) {
+        // gas-less: the trading key signs an order, the relay submits it
+        if (tkOn() && sigMode() && await tkRelayStep(c, steps[i], i, steps.length)) continue
         const [label, contract, method, args] = steps[i]
         const fn = contract.getFunction(method)
         try { await fn.staticCall(...args) } catch (e) { throw new Error('Blocked by the contract: ' + reason(e)) }
-        log((steps.length > 1 ? 'Step ' + (i + 1) + '/' + steps.length + ': ' : '') + label + (tkOn() ? ' – signed by the session key…' : ' – confirm in your wallet…'))
+        log((steps.length > 1 ? 'Step ' + (i + 1) + '/' + steps.length + ': ' : '') + label + (tkOn() ? ' – signed by the trading key…' : ' – confirm in your wallet…'))
         const opts = feeOverrides(), k = tkOn() ? await tkNonce() : null
         if (k !== null) opts.nonce = k
         // headroom over the estimate: a trade runs PoolManager -> FundPool -> token transfer, and nested calls are
@@ -4225,6 +4501,7 @@
       if (done && a.id === 'vaddlp') { state.vview = 'detail'; state.vpstep = 1; state.vfull = false; renderVaults() }
       if (done && a.id === 'vcreatepool') { state.vpools = {}; loadLpPools() }
       updateActions(); tkBalance()
+      if (tkOn()) tkKeysLoad(true)
     }
   }
 
@@ -4255,6 +4532,8 @@
   document.addEventListener('click', (e) => {
     const t = e.target
     const tkB = t.closest('[data-tk]'); if (tkB) { if (!tkB.disabled) tkClick(tkB.dataset.tk); return }
+    const tkSt = t.closest('[data-tkst]'); if (tkSt) { state.tk.storeSel = tkSt.dataset.tkst; state.tk.mode = null; const keep = {}; document.querySelectorAll('#tk input').forEach((i) => { keep[i.id] = i.value }); renderTk(); for (const id in keep) { const i = $(id); if (i) i.value = keep[id] } return }
+    const tkRv = t.closest('[data-tkrevoke]'); if (tkRv) { if (!tkRv.disabled && !state.busy) { state.busy = true; updateActions(); tkRevoke(tkRv.dataset.tkrevoke).catch((e) => log('Revoke: ' + (/^(Blocked|Relay|The relay|Connect)/.test(e.message || '') ? e.message : reason(e)), true)).finally(async () => { state.busy = false; await tkLoad(); await syncWallet(); tkKeysLoad(true); updateActions() }) } return }
     const tabB = t.closest('[data-tab]'); if (tabB) { setTab(tabB.dataset.tab); return }
     const vRow = t.closest('[data-vault]'); if (vRow && !t.closest('a')) { state.vsel = Number(vRow.dataset.vault); state.vview = 'detail'; renderVaults(); updateActions(); renderStrat(); window.scrollTo(0, 0); return }
     const vCt = t.closest('[data-vctab]'); if (vCt) { state.vctab = vCt.dataset.vctab; renderVaults(); return }

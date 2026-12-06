@@ -914,3 +914,26 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 .tkpre button:hover { color: var(--ink); border-color: var(--muted); } .tkpre button.on { color: var(--bg); background: var(--accent); border-color: var(--accent); }
 @media (max-width: 900px) { .pftoolgrid { grid-template-columns: 1fr; } .pftoolsel { display: none; } .pftoolhead .pftoolsel2 { display: block; } .tkform { grid-template-columns: 1fr; } }
 @media (min-width: 901px) { .pftoolhead .pftoolsel2 { display: none; } }
+
+/* fast trading: gas-less (Hyperliquid-style) enable, key storage, API keys */
+.tkbadge { font-family: var(--mono); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); border: 1px solid var(--accent-line); background: var(--accent-soft); padding: 2px 7px; border-radius: 999px; vertical-align: 2px; margin-left: 6px; }
+.tksteps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; counter-reset: tks; }
+.tksteps li { counter-increment: tks; border: 1px solid var(--line); background: var(--panel2); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tksteps li b { font-size: 13px; } .tksteps li b::before { content: counter(tks); display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-line); font-family: var(--mono); font-size: 10.5px; margin-right: 6px; }
+.tksteps li span { font-size: 12px; color: var(--muted); }
+.tkpre i { font-style: normal; font-size: 11.5px; color: var(--faint); }
+.tkstore button { flex: 1; }
+#tk-name { font-size: 15px; font-family: var(--body); }
+.tkwarn { border: 1px solid #6b4a1a; background: #22190c; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: var(--ink); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tkwarn b { color: #f2b45a; }
+.tkkeys { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.tkkh { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .tkkh b { font-size: 14px; } .tkkh small { color: var(--faint); font-size: 12px; } .tkkh .tlink { margin-left: auto; }
+.tktab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tktab th { text-align: left; font-family: var(--mono); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tktab td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+.tktab .r { text-align: right; } .tktab tr.off td { color: var(--faint); } .tktab tr.off td a { color: var(--faint); }
+.tkst { font-family: var(--mono); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--faint); }
+.tkst.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.tkme { font-family: var(--mono); font-size: 10px; color: var(--accent); border: 1px solid var(--accent-line); border-radius: 4px; padding: 1px 5px; margin-left: 4px; }
+.tkkeys { overflow-x: auto; }
+@media (max-width: 640px) { .tksteps { grid-template-columns: 1fr; } }

@@ -165,5 +165,96 @@ const reverts = async (p, text) => {
   await send(acct.connect(carol).endSession(key.address))
   await reverts(acct.sellInPool(0, 1n, 0, 0, G), 'no active session')
   ok('Carol batches a sell and a buy in one transaction without limits, then ends the session; the key can no longer trade')
+
+  // ================= Hyperliquid-style: gas-less enable, signed orders through a relay =================
+  // Dave has no trading account yet. His wallet signs one EnableTrading message; a fresh key in the
+  // browser (0 ETH) signs orders; a relayer (here: stranger) submits everything and pays the gas.
+  const relayer = stranger, afAddr = await af.getAddress(), cid = 421614
+  const fdom = { name: 'PERMA Trading', version: '1', chainId: cid, verifyingContract: afAddr }
+  const ENABLE = { EnableTrading: [{ name: 'owner', type: 'address' }, { name: 'key', type: 'address' }, { name: 'expiry', type: 'uint64' }, { name: 'volumeCap', type: 'uint128' },
+    { name: 'maxPremiumBps', type: 'uint16' }, { name: 'maxDiscountBps', type: 'uint16' }, { name: 'label', type: 'bytes32' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint64' }] }
+  const REVOKE = { RevokeKey: [{ name: 'owner', type: 'address' }, { name: 'key', type: 'address' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint64' }] }
+  const ORDER = { Order: [{ name: 'kind', type: 'uint8' }, { name: 'fundIndex', type: 'uint256' }, { name: 'amount', type: 'uint256' }, { name: 'minOut', type: 'uint256' },
+    { name: 'limitPrice', type: 'uint256' }, { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint64' }] }
+  const afR = at('TradingAccountFactory', afAddr, relayer)
+  const ts = async () => (await provider.getBlock('latest')).timestamp
+  const agent = E.Wallet.createRandom()
+  const label = E.encodeBytes32String('MacBook · Chrome')
+  let t0s = await ts()
+  const g1 = { owner: dave.address, key: agent.address, expiry: t0s + 86400, volumeCap: U(40000), maxPremiumBps: 300, maxDiscountBps: 1000, label, nonce: 0, deadline: t0s + 600 }
+  const sg1 = await dave.signTypedData(fdom, ENABLE, g1)
+  assert.strictEqual(await af.enableDigest(g1), E.TypedDataEncoder.hash(fdom, ENABLE, g1), 'the wallet and the factory hash EnableTrading the same way')
+  await reverts(afR.enableTradingBySig(Object.assign({}, g1, { volumeCap: U(4000000) }), sg1), 'not signed by the owner')
+  const rcE = await send(afR.enableTradingBySig(g1, sg1))
+  const dAddr = await af.accountOf(dave.address), dAcct = at('TradingAccount', dAddr, relayer)
+  const ev = rcE.logs.map((l) => { try { return af.interface.parseLog(l) } catch (e) { return null } }).find((x) => x && x.name === 'KeyApproved')
+  assert(dAddr !== E.ZeroAddress && (await dAcct.owner()) === dave.address, 'account created for Dave')
+  assert.strictEqual(E.decodeBytes32String(ev.args.label), 'MacBook · Chrome')
+  assert.strictEqual((await dAcct.sessions(agent.address)).volumeCap, U(40000))
+  assert.strictEqual(await provider.getBalance(agent.address), 0n, 'the key holds no ETH')
+  await reverts(afR.enableTradingBySig(g1, sg1), 'bad nonce')
+  ok('gas-less enable: Dave signs one EnableTrading message (named "MacBook · Chrome"); a relayer submits it, the factory creates his account and starts the session; the key has 0 ETH; a changed cap or a replay is refused')
+
+  const odom = { name: 'PERMA TradingAccount', version: '1', chainId: cid, verifyingContract: dAddr }
+  let nonceSeq = 1000
+  const order = async (kind, fundIndex, amount, extra = {}) => {
+    const o = Object.assign({ kind, fundIndex, amount, minOut: 0n, limitPrice: 0n, nonce: nonceSeq++, deadline: (await ts()) + 30 }, extra)
+    return { o, sig: await agent.signTypedData(odom, ORDER, o) }
+  }
+  await send(usdc.connect(dave).transfer(dAddr, U(60000)))
+  const navD = await fund.navPerToken(), pD = await fund.marketPrice()
+  if (pD > navD) await send(pool.connect(bob).swap(false, U(100000), 0, navD, bob.address, G))
+  const b1 = await order(0, 0, U(15000))
+  assert.strictEqual(await dAcct.orderDigest(b1.o), E.TypedDataEncoder.hash(odom, ORDER, b1.o), 'the browser and the account hash an Order the same way')
+  const tD0 = await token.balanceOf(dAddr)
+  await send(dAcct.executeSigned(b1.o, b1.sig, G))
+  const tD1 = await token.balanceOf(dAddr), pD1 = await fund.marketPrice()
+  assert(tD1 > tD0, 'tokens bought')
+  assert(pD1 <= (await fund.navPerToken()) * 10300n / 10000n + 1000n, 'the signed order stops at NAV +3% too: ' + f6(pD1))
+  assert.strictEqual(await provider.getBalance(agent.address), 0n)
+  await reverts(dAcct.executeSigned(b1.o, b1.sig, G), 'nonce used')
+  ok('a signed buy (key with 0 ETH, relayer pays gas) buys ' + f6(tD1 - tD0) + ' tokens and stops at the session\'s NAV +3% ($' + f6(pD1) + '); the same signature a second time is refused')
+
+  const bad = await order(0, 0, U(100))
+  await reverts(dAcct.executeSigned(Object.assign({}, bad.o, { amount: U(30000) }), bad.sig, G), 'no active session')
+  const old = await order(1, 0, U(1), { deadline: (await ts()) - 1 })
+  await reverts(dAcct.executeSigned(old.o, old.sig, G), 'order expired')
+  const far = await order(1, 0, U(1), { deadline: (await ts()) + 2 * 86400 })
+  await reverts(dAcct.executeSigned(far.o, far.sig, G), 'deadline too far')
+  const big = await order(0, 0, U(30000))
+  await reverts(dAcct.executeSigned(big.o, big.sig, G), 'session volume cap reached')
+  const strange = await order(0, 0, U(100)); const forged = await E.Wallet.createRandom().signTypedData(odom, ORDER, strange.o)
+  await reverts(dAcct.executeSigned(strange.o, forged, G), 'no active session')
+  ok('a changed amount, an expired order, a deadline more than a day ahead, an order above the volume cap and a signature of an unknown key are all refused')
+
+  const s1 = await order(1, 0, tD1 / 4n)
+  await send(dAcct.executeSigned(s1.o, s1.sig, G))
+  const later = await order(1, 0, U(1))
+  const cx = await order(5, 0, BigInt(later.o.nonce))
+  await send(dAcct.executeSigned(cx.o, cx.sig, G))
+  await reverts(dAcct.executeSigned(later.o, later.sig, G), 'nonce used')
+  const rU0 = await usdc.balanceOf(relayer.address), dU0 = await usdc.balanceOf(dave.address)
+  const w1 = await order(3, E.MaxUint256, U(5000))
+  await send(dAcct.executeSigned(w1.o, w1.sig, G))
+  assert.strictEqual((await usdc.balanceOf(dave.address)) - dU0, U(5000)); assert.strictEqual(await usdc.balanceOf(relayer.address), rU0)
+  const wt = await order(3, 0, await token.balanceOf(dAddr))
+  await send(dAcct.executeSigned(wt.o, wt.sig, G))
+  assert.strictEqual(await token.balanceOf(dAddr), 0n)
+  ok('a signed sell; a signed cancel voids a signed order before it is sent; signed withdrawals of mUSDC and tokens go to Dave only, the relayer gets nothing')
+
+  await reverts(dAcct.startSessionFor(relayer.address, (await ts()) + 100, U(1), 0, 0), 'only factory')
+  t0s = await ts()
+  const rv = { owner: dave.address, key: agent.address, nonce: 1, deadline: t0s + 600 }
+  const sgR = await dave.signTypedData(fdom, REVOKE, rv)
+  assert.strictEqual(await af.revokeDigest(rv.owner, rv.key, rv.nonce, rv.deadline), E.TypedDataEncoder.hash(fdom, REVOKE, rv))
+  await send(afR.revokeKeyBySig(rv.owner, rv.key, rv.nonce, rv.deadline, sgR))
+  const after = await order(0, 0, U(10))
+  await reverts(dAcct.executeSigned(after.o, after.sig, G), 'no active session')
+  const agent2 = E.Wallet.createRandom()
+  const g2 = Object.assign({}, g1, { key: agent2.address, label: E.encodeBytes32String('Phone'), nonce: 2, deadline: t0s + 600, expiry: t0s + 3600 })
+  await send(afR.enableTradingBySig(g2, await dave.signTypedData(fdom, ENABLE, g2)))
+  assert.strictEqual(await af.accountOf(dave.address), dAddr, 'same account')
+  assert((await dAcct.sessions(agent2.address)).expiry > 0n && (await dAcct.sessions(agent.address)).expiry === 0n)
+  ok('gas-less revoke: Dave signs RevokeKey, the old key can no longer trade; a second key ("Phone") is approved on the same account by signature; only the factory can start sessions for the owner')
   console.log('# ' + n + ' checks passed')
 })().catch((e) => { console.error(e); process.exit(1) })
