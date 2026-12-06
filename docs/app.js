@@ -977,7 +977,7 @@
         } else if (ev.name === 'Swapped' && lastNav !== null) {
           // average price of the trade: mUSDC per token
           const [u, tk] = ev.args[2] ? [ev.args[3], ev.args[4]] : [ev.args[4], ev.args[3]]
-          if (tk > 0n) pts.push({ t, nav: lastNav, price: num((u * 10n ** 6n) / tk) })
+          if (tk > 0n) pts.push({ t, nav: lastNav, price: num((u * 10n ** 6n) / tk), side: ev.args[2] ? 1 : -1 })
         }
       }
     }
@@ -2399,7 +2399,10 @@
     const ext = new Set(), out = new Set()
     funds.forEach((f, i) => { const sc = state.scan[i]; (sc ? sc.events : []).forEach((e) => { if (e.name === 'CapitalDeployed' && String(e.args[0]).toLowerCase() === acct) ext.add(e.tx); if (e.name === 'ProceedsReturned') out.add(e.tx) }) })
     const isDep = (x) => x.asset === -1 && ((x.d > 0n && (x.from === ZERO || ext.has(x.tx))) || (x.d < 0n && (x.to === ZERO || out.has(x.tx))))
-    const at = (i, t, key) => { let v = null; for (const pt of series[i]) { if (pt.t > t) break; v = pt[key] } return v == null ? 1 : v }
+    // a trade's average price carries the pool fee (a buy pays above the pool price, a sale gets below it); take
+    // the fee out so the history is valued at the pool price, like the last point and the tiles above the chart
+    const fee = funds.map((f, i) => ((metaOf(i) || {}).fee || 3000) / 1e6)
+    const at = (i, t, key) => { let v = null, sd = 0; for (const pt of series[i]) { if (pt.t > t) break; v = pt[key]; sd = pt.side || 0 } if (v == null) return 1; return key === 'price' && sd ? (sd > 0 ? v * (1 - fee[i]) : v / (1 - fee[i])) : v }
     // cost basis per fund: the mUSDC that left the wallet in the same transaction as tokens came in (average cost on the way out)
     const usdcByTx = {}; h.xf.forEach((x) => { if (x.asset === -1) usdcByTx[x.tx] = (usdcByTx[x.tx] || 0) + num(x.d) })
     const bal = funds.map(() => 0), cost = funds.map(() => 0); let cash = 0, dep = 0, j = 0
@@ -2435,14 +2438,18 @@
     const t0 = Math.max(first, rg === 'All' ? first : t1 - PF_RANGES[rg])
     const pts = pfSeries(t0, t1, 160); if (!pts) return ''
     const ys = pts.map((p) => (mode === 'profit' ? p.v - p.dep : p.v))
-    const W = 1100, H = 260, L = 4, R = 62, T = 10, B = 30, iw = W - L - R, ih = H - T - B
+    const W = 1100, H = 260, L = 4, R = 86, T = 10, B = 30, iw = W - L - R, ih = H - T - B
     let mn = Math.min(...ys), mx = Math.max(...ys); if (mx - mn < 1) { mx += 1; mn -= 1 } const pd = (mx - mn) * 0.08; mn -= pd; mx += pd
     const x = (i) => L + iw * i / (pts.length - 1), y = (v) => T + ih * (mx - v) / (mx - mn)
     const line = ys.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
     const col = '#5DCAA5'
     let g = ''
-    for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 8) + '" y="' + (yy + 4).toFixed(1) + '">' + fM(v) + '</text>' }
-    const fmtD = (t) => new Date(t * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+    // axis labels as precise as the gap between grid lines needs: fM would print 99,993 and 100,001 both as "100k"
+    const gap = (mx - mn) / 4, fy = (v) => (gap >= 2000 ? fM(v) : '$' + v.toLocaleString('en-US', { minimumFractionDigits: gap < 10 ? 2 : 0, maximumFractionDigits: gap < 10 ? 2 : 0 }))
+    for (let k = 0; k <= 4; k++) { const v = mn + (mx - mn) * k / 4, yy = y(v); g += '<line class="g" x1="' + L + '" x2="' + (W - R) + '" y1="' + yy.toFixed(1) + '" y2="' + yy.toFixed(1) + '"/><text class="lb" x="' + (W - R + 8) + '" y="' + (yy + 4).toFixed(1) + '">' + fy(v) + '</text>' }
+    // dates along the bottom; within two days the time of day, else every label would read the same day
+    const span = pts[pts.length - 1].t - pts[0].t
+    const fmtD = (t) => { const dt = new Date(t * 1000); return span < 2 * 86400 ? dt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }
     for (let k = 0; k <= 4; k++) { const i = Math.round((pts.length - 1) * k / 4); g += '<text class="lb" x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 ? 'start' : k === 4 ? 'end' : 'middle') + '">' + fmtD(pts[i].t) + '</text>' }
     // the points for the pointer: x in viewBox units, the value and the time
     const data = esc(JSON.stringify({ L, iw, T, ih, W, mn, mx, v: ys.map((v) => Math.round(v * 100) / 100), t: pts.map((p) => p.t) }))
@@ -2500,7 +2507,7 @@
     let today = '', prof = '', profSub = ''
     const divs = state.funds.reduce((a0, f, i) => a0 + ((state.scan[i] || {}).events || []).filter((e) => e.name === 'DividendClaimed' && String(e.args[0]).toLowerCase() === state.account.toLowerCase()).reduce((b0, e) => b0 + num(e.args[1]), 0), 0)
     let unr = '', unrSub = ''
-    if (cur2) { const [p0, p1] = cur2, d0 = (p1.v - p1.dep) - (p0.v - p0.dep); today = (d0 >= 0 ? '+' : '−') + money2(Math.abs(d0)).replace('−', '') + ' today (' + (p0.v ? pcs(d0 / p0.v) : '–') + ')'
+    if (cur2) { const [p0, p1] = cur2, d0 = (p1.v - p1.dep) - (p0.v - p0.dep); const base = p0.v > 0 ? p0.v : p1.dep; today = (d0 >= 0 ? '+' : '−') + money2(Math.abs(d0)).replace('−', '') + ' today' + (base > 0 ? ' (' + pcs(d0 / base) + ')' : '')
       const pr = p1.v - p1.dep + divs; prof = (pr >= 0 ? '+' : '−') + money2(Math.abs(pr)); profSub = p1.dep > 0 ? pcs(pr / p1.dep) + ' on ' + money2(p1.dep).replace(/\.\d\d$/, '') + ' deposited' : 'no deposits found'
       const u = p1.tm - p1.cost; unr = (u >= 0 ? '+' : '−') + money2(Math.abs(u)); unrSub = 'value ' + money2(p1.tm).replace(/\.\d\d$/, '') + ' · cost ' + money2(p1.cost).replace(/\.\d\d$/, '') }
     // the page: KPIs, the account chart, allocation next to the holdings
