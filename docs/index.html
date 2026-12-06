@@ -7,6 +7,11 @@
 <meta name="description" content="University prototype of a tokenized permanent-capital fund. Live numbers from the Sepolia testnet. Play money only.">
 <meta name="theme-color" content="#0D0E0C">
 <link rel="icon" href="data:,">
+<!-- Content-Security-Policy: the page can hold a trading key (fast trading), so it runs only its own scripts and connects
+     only to the relay, the RPC endpoints of config.js and the places report files are fetched from (this site, IPFS,
+     GitHub raw). MetaMask is not affected: it talks to the page through the extension. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://perma-relay.vercel.app https://arbitrum-sepolia-rpc.publicnode.com https://sepolia-rollup.arbitrum.io https://arbitrum-sepolia.gateway.tenderly.co https://ethereum-sepolia-rpc.publicnode.com https://1rpc.io https://sepolia.gateway.tenderly.co https://ipfs.io https://raw.githubusercontent.com http://127.0.0.1:8545 http://127.0.0.1:8546; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <style>
 /* Fonts are served from this site (SIL Open Font License, see vendor/fonts), so the page needs no third-party request to render. */
 @font-face { font-family: 'DM Sans'; font-style: normal; font-weight: 400; font-display: swap; src: url('vendor/fonts/dm-sans-latin-400-normal.woff2') format('woff2'); }
