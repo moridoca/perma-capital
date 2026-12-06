@@ -1452,18 +1452,19 @@
   // a proposal name is 'company · sector · deal', optionally followed by ' | ' and a description of the company
   const splitName = (s) => { s = s || ''; const i = s.indexOf(' | '); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 3)] }
   // the description may end with the company's figures in braces: {rev:2100000,ebitda:310000,...}
-  const FIN_KEYS = { rev: 'Revenue', ebitda: 'EBITDA', ni: 'Net income', debt: 'Net debt', staff: 'Employees', yr: 'Fiscal year' }
+  const FIN_KEYS = { pct: 'Share acquired', rev: 'Revenue', ebitda: 'EBITDA', ni: 'Net income', debt: 'Net debt', staff: 'Employees', yr: 'Fiscal year' }
   const parseDesc = (s) => { const m = /\s*\{((?:[a-z]+:-?[\d.]+,?)+)\}\s*$/.exec(s || ''); if (!m) return [s || '', null]
     const o = {}; for (const kv of m[1].split(',')) { const [k, v] = kv.split(':'); if (k && FIN_KEYS[k] && isFinite(Number(v))) o[k] = Number(v) } return [(s || '').slice(0, m.index).trim(), o] }
-  const finText = (o) => o ? '{' + Object.keys(FIN_KEYS).filter((k) => o[k] != null && o[k] !== '' && isFinite(o[k]) && (k === 'debt' || o[k] > 0)).map((k) => k + ':' + Math.round(o[k])).join(',') + '}' : ''
+  const finText = (o) => o ? '{' + Object.keys(FIN_KEYS).filter((k) => o[k] != null && o[k] !== '' && isFinite(o[k]) && (k === 'debt' || o[k] > 0)).map((k) => k + ':' + (k === 'pct' ? Math.round(o[k] * 100) / 100 : Math.round(o[k]))).join(',') + '}' : ''
   // key figures and the multiples the price implies (enterprise value = price + net debt)
   function finHtml(o, price) {
     if (!o || !Object.keys(o).length) return ''
     const f = (l, v, hi) => v ? '<div class="pkf' + (hi ? ' hi' : '') + '"><span>' + l + '</span><b>' + v + '</b></div>' : ''
-    const ev = price ? price + (o.debt || 0) : 0
-    return '<div class="pkfs">' + f('Revenue', o.rev ? fM(o.rev) : '') + f('EBITDA', o.ebitda ? fM(o.ebitda) : '') + f('EBITDA margin', o.rev && o.ebitda ? Math.round((o.ebitda / o.rev) * 100) + '%' : '') +
+    // the price buys pct% of the shares: the whole company's equity is price / share, enterprise value adds net debt
+    const pc = o.pct > 0 && o.pct <= 100 ? o.pct : 100, eq = price ? price / (pc / 100) : 0, ev = eq ? eq + (o.debt || 0) : 0
+    return '<div class="pkfs">' + f('Share acquired', o.pct ? pc + '%' + (pc < 50 ? ' · minority' : pc < 100 ? ' · majority' : ' · all') : '', true) + f('Value of 100%', price && pc < 100 ? fM(eq) : '', true) + f('Revenue', o.rev ? fM(o.rev) : '') + f('EBITDA', o.ebitda ? fM(o.ebitda) : '') + f('EBITDA margin', o.rev && o.ebitda ? Math.round((o.ebitda / o.rev) * 100) + '%' : '') +
       f('Net income', o.ni ? fM(o.ni) : '') + f('Net debt', o.debt != null && o.debt !== 0 ? fM(o.debt) : '') + f('EV / EBITDA', ev && o.ebitda ? (ev / o.ebitda).toFixed(1) + '×' : '', true) +
-      f('Price / revenue', price && o.rev ? (price / o.rev).toFixed(2) + '×' : '', true) + f('Employees', o.staff ? String(o.staff) : '') + f('Figures for', o.yr ? 'FY ' + o.yr : '') + '</div>'
+      f('Equity / revenue', eq && o.rev ? (eq / o.rev).toFixed(2) + '×' : '', true) + f('Employees', o.staff ? String(o.staff) : '') + f('Figures for', o.yr ? 'FY ' + o.yr : '') + '</div>'
   }
   const voteWhat = (d) => { const k = Number(d.issueKind), x = d.addons, nm = x && x.name ? splitName(x.name)[0] : ''
     return k === 2 ? 'add the module ' + (nm ? '"' + nm + '" ' : '') + '(' + short(x ? x.target : '') + ')'
@@ -4915,6 +4916,7 @@
       '<div class="pkrow"><div class="pk"><span>Deal</span><div class="pkseg" role="group">' + DEALS.map(([k, l, t]) => '<button type="button" data-pdeal="' + k + '" title="' + esc(t) + '">' + l + '</button>').join('') + '</div></div>' +
         '<div class="pk pkplat"><span>Bolt onto</span>' + ddOnly('plat', '') + '<small class="pkhelp" data-pplathelp></small></div></div>' +
       '<div class="pkdeal" data-pdealhelp></div>' +
+      '<div class="pkrow"><div class="pk"><span>Share in the company</span>' + ddOnly('pct', '') + '<label class="pkamt" data-ppctin hidden><input class="pkin" data-ppct inputmode="decimal" placeholder="e.g. 35" autocomplete="off"><em>%</em></label><small class="pkhelp" data-ppcthelp></small></div><div class="pk"><span>&nbsp;</span><small class="pkhelp">The price buys this share of the company. The figures below show what that implies for the whole company.</small></div></div>' +
       '<div class="pkrow">' + '<div class="pk"><span>Seller wallet</span>' + ddOnly('sel', '') + '<input class="pkin" data-pmirror="to" placeholder="0x… wallet that receives the price" autocomplete="off" spellcheck="false" hidden>' + '<small class="pkhelp">Receives the price when the GP closes the deal. Holders see it in the vote.</small></div>' +
         '<div class="pk"><span>Price</span>' + ddOnly('px', '') + '<label class="pkamt" hidden>' + '<input class="pkin" data-pmirror="a" placeholder="0" autocomplete="off" spellcheck="false" inputmode="decimal">' + '<em>mUSDC</em></label><small class="pkhelp" data-ppxhelp></small></div></div>' +
       '<details class="pknew"><summary>Add a company to the pipeline</summary><div class="pkrow">' +
@@ -4968,6 +4970,14 @@
       for (const pc of [5, 10, 25, 50]) px.push(['p' + pc, pc + '% of free cash', (free * BigInt(pc)) / 100n])
       px.push(['all', 'All free cash', free])
       const tagOf = (v) => free === 0n ? 'no free cash yet' : v > free ? 'above free cash' : ''
+      // share bought: all of it for a platform or an add-on by default, a minority for a minority stake
+      if (P.fin.pct == null || (!P.pctSet && P.pctDeal !== P.deal)) { P.fin.pct = P.deal === 'stake' ? 25 : 100; P.pctDeal = P.deal }
+      const PCTS = [[100, 'All of it', 'full ownership'], [75, '75%', 'majority, can block some decisions alone'], [51, '51%', 'majority: control'], [49, '49%', 'minority'], [33, '33%', 'minority'], [25, '25%', 'minority'], [10, '10%', 'small minority']]
+      const pcv = P.fin.pct, known = PCTS.some((x) => x[0] === pcv), pcSel = P.pctOther ? '__type' : known ? String(pcv) : '__type'
+      setOpts(box.querySelector('[data-p="pct"]'), PCTS.map(([v, l, sub]) => opt(String(v), l, pcSel === String(v), sub, P.deal === 'stake' && v >= 50 ? 'not a minority' : P.deal !== 'stake' && v < 50 ? 'not control' : '')).join('') + opt('__type', 'Another share', pcSel === '__type', 'type it below'))
+      box.querySelector('[data-ppctin]').hidden = pcSel !== '__type'
+      const pin = box.querySelector('[data-ppct]'); if (pin !== document.activeElement && pcSel === '__type' && !known && pin.value !== String(pcv || '')) pin.value = pcv || ''
+      box.querySelector('[data-ppcthelp]').textContent = P.deal === 'stake' && pcv >= 50 ? 'A minority stake is below 50%: with this share the fund gets control.' : P.deal !== 'stake' && pcv < 50 ? 'Below 50% the fund has no control: choose Minority stake for this.' : pcv >= 100 ? 'The fund owns the whole company.' : pcv >= 50 ? 'The fund controls the company; other owners keep ' + (100 - pcv) + '%.' : 'The fund holds a share; the other owners stay in charge.'
       setOpts(box.querySelector('[data-p="px"]'), opt('', 'Choose a price…', !P.px) + px.map(([k, l, v]) => opt(k + ':' + v, l, P.px.split(':')[0] === k, amt(v) + ' mUSDC', tagOf(v))).join('') +
         opt('__type', 'Another amount', P.px === '__type', 'type it in the field below'))
       const ph = box.querySelector('[data-ppxhelp]'); if (ph) ph.textContent = free === 0n ? 'The fund has no free vault cash yet: it comes with the closed sale.' : 'Free vault cash: ' + amt(free) + ' mUSDC. A vote can ask for at most this.'
@@ -5002,7 +5012,7 @@
     const acq = box.dataset.pick === 'acq'
     if (acq) {
       box.querySelector('[data-pmirror="to"]').hidden = PK.acq.sel !== '__type'
-      box.querySelector('.pkamt').hidden = PK.acq.px !== '__type'
+      box.querySelector('[data-pmirror="a"]').closest('.pkamt').hidden = PK.acq.px !== '__type'
     } else box.querySelector('.pkcustom').hidden = PK.mod.kind !== 'custom'
     const [name, desc0] = splitName(raw('memo')), [desc, fin] = parseDesc(desc0), to = raw('to'), a = raw('a'), okTo = E.isAddress(to), parts = name.split(' · ')
     const line = (l, v, ok) => '<div class="pksl"><span>' + l + '</span><b class="' + (ok ? '' : 'miss') + '">' + v + '</b></div>'
@@ -5042,8 +5052,9 @@
     pop.style.left = (r.left + scrollX) + 'px'; pop.style.width = r.width + 'px'
     pop.style.top = (below < h + 12 && r.top > h + 12 ? r.top + scrollY - h - 6 : r.bottom + scrollY + 6) + 'px'
     ddOpen = btn; btn.setAttribute('aria-expanded', 'true'); pop._sel = s
-    const q = pop.querySelector('.ddq'); if (q) { q.focus(); q.oninput = () => { const t = q.value.toLowerCase(); pop.querySelectorAll('[data-ddv]').forEach((x) => { x.hidden = !x.textContent.toLowerCase().includes(t) }) } }
-    else (pop.querySelector('[aria-selected="true"]') || pop.querySelector('[data-ddv]')).focus()
+    pop._at = Date.now()
+    const q = pop.querySelector('.ddq'); if (q) { q.focus({ preventScroll: true }); q.oninput = () => { const t = q.value.toLowerCase(); pop.querySelectorAll('[data-ddv]').forEach((x) => { x.hidden = !x.textContent.toLowerCase().includes(t) }) } }
+    else (pop.querySelector('[aria-selected="true"]') || pop.querySelector('[data-ddv]')).focus({ preventScroll: true })
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-dd]')
@@ -5058,7 +5069,7 @@
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const xs = [...p.querySelectorAll('[data-ddv]')].filter((x) => !x.hidden), i = xs.indexOf(document.activeElement); const n = xs[Math.max(0, Math.min(xs.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]; if (n) n.focus() }
     if (e.key === 'Enter' && document.activeElement && document.activeElement.classList.contains('ddq')) { const f = [...p.querySelectorAll('[data-ddv]')].find((x) => !x.hidden); if (f) f.click() }
   })
-  window.addEventListener('scroll', (e) => { if (ddOpen && !(e.target.closest && e.target.closest('#ddpop'))) ddClose() }, true)
+  window.addEventListener('scroll', (e) => { const p = $('ddpop'); if (ddOpen && p && Date.now() - p._at > 250 && !(e.target.closest && e.target.closest('#ddpop'))) ddClose() }, true)
   // the chosen values fill the action's own fields
   function pickApply(box) {
     const row = box.closest('[data-a]'), put = (k, v) => { const el = row.querySelector('[data-k="' + k + '"]'); if (el && v != null) el.value = v }
@@ -5084,6 +5095,9 @@
   // 2.1m, 310k, 1,200,000 and 1.2 million all read as numbers
   const numIn = (v) => { const t = String(v || '').trim().toLowerCase().replace(/[\s_]/g, '').replace(/,(?=\d{3}(\D|$))/g, '').replace(',', '.'); const m = /^(-?[\d.]+)(k|m|mio|million|mn|bn|b)?$/.exec(t); if (!m) return null
     const x = Number(m[1]) * ({ k: 1e3, m: 1e6, mio: 1e6, million: 1e6, mn: 1e6, b: 1e9, bn: 1e9 }[m[2]] || 1); return isFinite(x) ? x : null }
+  document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.hasAttribute('data-ppct')) return
+    const v = Number(String(t.value).replace(',', '.').replace('%', '')); if (isFinite(v) && v > 0 && v <= 100) PK.acq.fin.pct = Math.round(v * 100) / 100
+    PK.acq.pctSet = true; pickApply(t.closest('[data-pick]')) })
   document.addEventListener('input', (e) => { const t = e.target; if (!t.dataset || !t.dataset.pfin) return
     const k = t.dataset.pfin, v = numIn(t.value); if (v == null) delete PK.acq.fin[k]; else PK.acq.fin[k] = k === 'yr' || k === 'staff' ? Math.round(v) : v
     PK.acq.finAuto = false; pickApply(t.closest('[data-pick]')) })
@@ -5096,10 +5110,11 @@
     const P = PK[box.dataset.pick]; P[t.dataset.p] = t.value; P.touched = true; P.changed = t.dataset.p
     if (t.dataset.p === 'co') { const co = pipeAll().find((c) => c.name === t.value); P.sec = co ? co.sector || '' : P.sec; P.sel = co && co.seller ? co.seller : ''
       if (P.descAuto || !P.desc) { P.desc = co && co.desc ? co.desc : ''; P.descAuto = true }
-      if (P.finAuto || !Object.keys(P.fin).length) { P.fin = {}; if (co) for (const k of ['rev', 'ebitda', 'ni', 'debt', 'staff', 'yr']) if (co[k] != null && co[k] !== '' && co[k] !== 0) P.fin[k] = co[k]; P.finAuto = true }
+      if (P.finAuto || !Object.keys(P.fin).length) { P.fin = { pct: P.fin.pct }; if (co) for (const k of ['rev', 'ebitda', 'ni', 'debt', 'staff', 'yr']) if (co[k] != null && co[k] !== '' && co[k] !== 0) P.fin[k] = co[k]; P.finAuto = true }
       if (/^ask:/.test(P.px)) P.px = co && co.ask ? 'ask:' + BigInt(Math.round(co.ask)) * U6 : ''
       if (t.value === '__other') setTimeout(() => { const i = box.querySelector('[data-pother]'); if (i) i.focus() }, 0) }
     if (t.dataset.p === 'kind') P.item = ''
+    if (t.dataset.p === 'pct') { P.pctSet = true; P.pctOther = t.value === '__type'; if (t.value !== '__type') P.fin.pct = Number(t.value); else { box.querySelectorAll('[data-ppct]').forEach((i) => { i.value = '' }); setTimeout(() => { const i = box.querySelector('[data-ppct]'); if (i) i.focus() }, 0) } }
     pickApply(box)
   })
   document.addEventListener('click', (e) => {
