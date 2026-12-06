@@ -5154,13 +5154,16 @@
     deal: '<path d="M4 20.5h16M6.5 17V9.5M12 17V6M17.5 17v-4"/><path d="M5 9.5l7-6 7 6"/>',
     xcircle: '<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>',
     send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>',
+    chart: '<path d="M4 19.5h16"/><path d="M6.5 16l4-5 3.5 3 5-7"/><circle cx="19" cy="7" r="1.2"/>',
+    doc: '<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4M9 12h6M9 15.5h6"/>',
     globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5z"/>'
   }
   const gIcon = (k) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (GI[k] || '') + '</svg>'
   const GOV_ACTS = [
     ['Holders', 'people', 'Vote and veto with your tokens', [['ivote', 'Vote yes', 'vote'], ['iexecute', 'Approve a passed vote', 'pass'], ['iwithdraw', 'Take vote tokens back', 'unlock'], ['dveto', 'Veto a deployment', 'shield'], ['dvwithdraw', 'Take veto tokens back', 'unlock']]],
     ['GP proposes', 'crown', 'The GP asks, holders vote', [['followon', 'Propose new tokens', 'plus'], ['bbpropose', 'Propose a buyback', 'loop'], ['modpropose', 'Propose a module', 'puzzle'], ['acqpropose', 'Propose an add-on acquisition', 'build'], ['vcancel', 'Withdraw the running vote', 'xcircle']]],
-    ['GP acts', 'key', 'What an approval lets the GP do', [['offer', 'Offer approved tokens', 'tag'], ['bbexec', 'Buy back and burn', 'flame'], ['acqclose', 'Close the acquisition', 'deal'], ['acqdrop', 'Drop the acquisition', 'xcircle'], ['deploy', 'Announce a deployment', 'send'], ['modretire', 'Retire a module', 'puzzle'], ['gpkey', 'Move the GP role', 'key']]],
+    ['GP acts', 'key', 'What an approval lets the GP do', [['offer', 'Offer approved tokens', 'tag'], ['bbexec', 'Buy back and burn', 'flame'], ['acqclose', 'Close the acquisition', 'deal'], ['acqdrop', 'Drop the acquisition', 'xcircle'], ['modretire', 'Retire a module', 'puzzle'], ['gpkey', 'Move the GP role', 'key']]],
+    ['GP manages', 'chart', 'Capital, valuations and reports', [['deploy', 'Announce a deployment', 'send'], ['dexec', 'Send the queued deployment', 'pass'], ['dcancel', 'Cancel the queued deployment', 'xcircle'], ['mark', 'Revalue the portfolio', 'chart'], ['proceeds', 'Return exit proceeds', 'coins'], ['publishreport', 'Publish a report', 'doc'], ['harvest', 'Collect an issuance range', 'tag']]],
     ['Anyone', 'globe', 'Any wallet, no permission', [['poolfees', 'Collect pool fees', 'coins'], ['fee', 'Mint the yearly fee', 'cal'], ['gpaccept', 'Accept the GP role', 'hand']]]
   ]
   const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic]) => [id, { g, gi, l, ic }])))
@@ -5170,10 +5173,37 @@
       '<div class="gagrp"><div class="gahd"><span class="gaic">' + gIcon(gi) + '</span><span class="gat"><b>' + g + '</b><small>' + sub + '</small></span><span class="gacnt" data-gcnt="' + g + '"></span></div>' +
       xs.map(([id, l, ic]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><span class="gi">' + gIcon(ic) + '</span><span class="gtx"><b>' + l + '</b><small></small></span><span class="gchev">›</span></button>').join('') + '</div>').join('') + '</div>' +
       GOV_ACTS.flatMap(([, , , xs]) => xs).map(([id]) => { const m = GOV_META[id]
-        return '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '><div class="gfhd"><span class="gi">' + gIcon(m.ic) + '</span><span><small>' + m.g + '</small><b>' + m.l + '</b></span><span class="gfst" data-gfst="' + id + '"></span></div>' + actHtml(ACT[id]) + '</div>' }).join('')
+        return '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '>' + (id === 'publishreport' ? rbHtml() : '') + '<div class="gfhd"><span class="gi">' + gIcon(m.ic) + '</span><span><small>' + m.g + '</small><b>' + m.l + '</b></span><span class="gfst" data-gfst="' + id + '"></span></div>' + actHtml(ACT[id]) + '</div>' }).join('')
   }
   // each choice shows whether it is open now and, if not, why (read from the form's own check)
+  // Funds -> Manager: what the GP has done and has open; every action itself lives in Govern
+  function mgrRefresh() {
+    const box = $('mgrSum'); if (!box) return
+    const d = state.detail, f = cur(); if (!d || !f) { box.innerHTML = '<p class="note">Loading…</p>'; return }
+    const t = now(), ax = d.addons, sc = state.scan[state.selected], marks = sc ? sc.events.filter((e) => e.name === 'InvestmentsMarked') : []
+    const last = marks[marks.length - 1], kv = (l, v) => '<div class="mgk"><span>' + l + '</span><b>' + v + '</b></div>'
+    const open = []
+    if (d.deployAmount > 0n) open.push(['dexec', 'Deployment queued: ' + amt(d.deployAmount) + ' mUSDC to ' + short(d.deployTo) + (Number(d.deployReadyAt) > t ? ' · veto window ' + dur(Number(d.deployReadyAt) - t) : ' · ready to send')])
+    if (d.issuanceVoteActive) open.push(['vcancel', 'Holder vote running: ' + voteWhat(d)])
+    if (ax && ax.amount > 0n && ax.expiry >= t) open.push(['acqclose', 'Acquisition approved: ' + splitName(ax.aName)[0] + ' · ' + amt(ax.amount) + ' mUSDC'])
+    if (d.buybackApproved > 0n) open.push(['bbexec', 'Buyback approved: ' + amt(d.buybackApproved) + ' mUSDC'])
+    if (d.issuable > 0n) open.push(['offer', 'New tokens approved: ' + amt(d.issuable) + ' can be offered'])
+    const go = (id, l) => '<button type="button" class="gact mgo" data-gogov="' + id + '"><span class="gi">' + gIcon((GOV_META[id] || {}).ic || 'key') + '</span><span class="gtx"><b>' + esc(l || (GOV_META[id] || {}).l || id) + '</b><small>' + esc((GOV_META[id] || {}).g || '') + '</small></span><span class="gchev">›</span></button>'
+    const h = '<div class="mgkv">' + kv('GP', link(d.gp) + (state.me && state.me.isGP ? ' <span class="pill warn">you</span>' : '')) + kv('Portfolio value', amt(d.investedValue) + ' mUSDC') + kv('Free vault cash', amt(d.freeCash) + ' mUSDC') +
+        kv('Last valuation', last ? amt(last.args[1]) + ' mUSDC' + (sc.ts[last.block] !== undefined ? ' · ' + clock(sc.ts[last.block], true) : '') : 'none yet') + kv('Holdings', ax ? ax.acqs.length + ' acquisition' + (ax.acqs.length === 1 ? '' : 's') + ' · ' + ax.modules.filter((m) => m.on).length + ' module' + (ax.modules.filter((m) => m.on).length === 1 ? '' : 's') : '–') + '</div>' +
+      '<div class="sechead"><h3>Open now</h3></div>' + (open.length ? '<div class="mgopen">' + open.map(([id, l]) => go(id, l)).join('') + '</div>' : '<p class="note">Nothing is waiting for the GP in ' + esc(f.symbol) + '.</p>') +
+      '<div class="sechead"><h3>Act in Govern</h3><small>every GP action is in one place</small></div><div class="mggo">' +
+        ['deploy', 'mark', 'proceeds', 'publishreport', 'acqpropose', 'modpropose', 'followon', 'bbpropose', 'gpkey'].map((id) => go(id)).join('') + '</div>'
+    if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h }
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gogov]'); if (!b) return
+    const id = b.dataset.gogov; state.govAct = id; setTab('govern')
+    setTimeout(() => { const t = document.querySelector('[data-gact="' + id + '"]'); if (t) t.click(); const fm = document.querySelector('[data-gform="' + id + '"]'); if (fm) fm.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, 60) })
   function govActsRefresh() {
+    mgrRefresh()
+    // the report builder sits above Publish a report; it needs the fund, which may load after the first build
+    const prf = document.querySelector('[data-gform="publishreport"]')
+    if (prf && !$('rbuild') && cur()) { const h = rbHtml(); if (h) { prf.insertAdjacentHTML('afterbegin', h); rbRefresh(false) } }
     fxRefresh()
     pickRefresh()
     const box = $('act-govern'); if (!box) return
@@ -5209,7 +5239,8 @@
       '</div><p class="note pre"></p><p class="qwarn why"></p><button class="ogo b go">Buy at $1.00</button></div>' +
       '<div class="oacct"><div class="oh">Account</div><div id="oacct2"></div><div data-a="faucet"><button class="oclaim go">Get 100,000 test mUSDC</button><p class="qwarn why"></p></div>' +
       '<div data-a="close"><button class="btn ghost sm go" style="width:100%">Close the sale, open the market</button><p class="qwarn why"></p></div></div>'
-    for (const tab of ['gp', 'pf']) $('act-' + tab).innerHTML = ACTIONS.filter((x) => x.tab === tab).map((a) => (a.id === 'publishreport' ? rbHtml() : '') + actHtml(a)).join('')
+    $('act-pf').innerHTML = ACTIONS.filter((x) => x.tab === 'pf').map((a) => actHtml(a)).join('')
+    $('act-gp').innerHTML = '<div id="mgrSum"></div>'
     $('act-govern').innerHTML = govActsHtml()
     rbRefresh(false)
     buildVaultForms(true)

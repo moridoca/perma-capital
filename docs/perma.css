@@ -1321,3 +1321,12 @@ body.na-open { overflow: hidden; }
 @media (max-width: 760px) { .fxgrid { grid-template-columns: 1fr; } }
 .pk > span.fxin, .pk > span.fxpick { font: inherit; letter-spacing: normal; text-transform: none; color: inherit; }
 .fx .chips { margin: 8px 0 0; }
+
+/* Govern: five groups; Funds -> Manager as an overview that links into Govern */
+.gacts { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)) !important; }
+.mgkv { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 18px; }
+.mgk { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+.mgk span { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); } .mgk b { font-family: var(--mono); font-weight: 500; font-size: 14px; }
+.mgopen, .mggo { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; margin-bottom: 18px; }
+.mgo { border: 1px solid var(--line) !important; background: var(--panel); } .mgopen .mgo { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)) !important; }
+.mgo .gchev { opacity: 1; transform: none; }
