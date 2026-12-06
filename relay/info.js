@@ -158,10 +158,19 @@ function createInfo ({ E, provider, factory, usdc, fromBlock = null, logChunk = 
     }
   }
 
+  // Market reads are the same for everyone for a block or so: one answer serves a second of requests, so a burst of
+  // /info calls costs the RPC endpoint one read instead of hundreds.
+  const cache = new Map(), CACHED = { meta: 1000, allMids: 1000, l2Book: 1000 }
   return async (body) => {
     const t = body && body.type
     if (!types[t]) bad('type: one of ' + Object.keys(types).join(', '))
-    return types[t](body)
+    if (!CACHED[t]) return types[t](body)
+    const k = t + '|' + (body.coin || ''), hit = cache.get(k)
+    if (hit && Date.now() - hit.at < CACHED[t]) return hit.v
+    const v = await types[t](body)
+    if (cache.size > 200) cache.clear()
+    cache.set(k, { v, at: Date.now() })
+    return v
   }
 }
 

@@ -7,6 +7,9 @@
 <meta name="description" content="Developers: PERMA's HTTP API, Python SDK, API keys, a live API playground and the documentation.">
 <meta name="theme-color" content="#0D0E0C">
 <link rel="icon" href="data:,">
+<!-- Content-Security-Policy: this page can hold an API key in memory (Lab), so it runs only its own scripts and talks only to the relay and the RPC endpoints of docs/config.js. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://perma-relay.vercel.app https://arbitrum-sepolia-rpc.publicnode.com https://sepolia-rollup.arbitrum.io https://arbitrum-sepolia.gateway.tenderly.co https://ethereum-sepolia-rpc.publicnode.com https://1rpc.io https://sepolia.gateway.tenderly.co http://127.0.0.1:8545 http://127.0.0.1:8546; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <style>
 @font-face { font-family: 'DM Sans'; font-weight: 400; font-display: swap; src: url('vendor/fonts/dm-sans-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'DM Sans'; font-weight: 600; font-display: swap; src: url('vendor/fonts/dm-sans-latin-600-normal.woff2') format('woff2'); }
@@ -17,7 +20,7 @@
 @font-face { font-family: 'JetBrains Mono'; font-weight: 600; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-600-normal.woff2') format('woff2'); }
 </style>
 <link rel="stylesheet" href="perma.css?v=30">
-<link rel="stylesheet" href="build.css?v=4">
+<link rel="stylesheet" href="build.css?v=5">
 </head>
 <body>
 <div class="dev">
@@ -35,6 +38,6 @@
 </div>
 <script src="vendor/ethers.umd.min.js"></script>
 <script src="config.js?v=16"></script>
-<script src="build.js?v=2"></script>
+<script src="build.js?v=3"></script>
 </body>
 </html>
