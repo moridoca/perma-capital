@@ -14,8 +14,6 @@ interface ISubFundForVault {
     function pool() external view returns (address);
     function navPerToken() external view returns (uint256);
     function marketPrice() external view returns (uint256);
-    function dividendOf(address who) external view returns (uint256);
-    function claimDividend(address who) external returns (uint256);
 }
 
 /// @notice What a vault's creator chooses at creation, like a Uniswap v4 pool's PoolKey (fee, tick
@@ -241,24 +239,19 @@ contract Vault is ERC20 {
         return (m > n) == forIssue ? m : n;
     }
 
-    /// @notice mUSDC the vault owns: free, in its liquidity ranges (at today's pool price), and
-    ///         dividends it has not collected yet. Pool fees not collected yet are not counted.
+    /// @notice mUSDC the vault owns: free and in its liquidity ranges (at today's pool price).
+    ///         Pool fees not collected yet are not counted.
     function cashTotal() public view returns (uint256 c) {
         c = usdc.balanceOf(address(this));
-        for (uint256 k = 0; k < funds.length; k++) c += _fund(funds[k]).dividendOf(address(this));
         for (uint256 k = 0; k < ranges.length; k++) {
             (, , , uint256 u, ) = VaultUniswap.position(_fp(ranges[k].fund), posm, ranges[k].pos);
             c += u;
         }
     }
 
-    /// @notice Collects the dividends of the fund tokens the vault holds and the pool fees its
-    ///         ranges have earned. Anyone can call it; deposits and withdrawals call it first.
-    function collectDividends() public {
-        for (uint256 k = 0; k < funds.length; k++) {
-            ISubFundForVault f = _fund(funds[k]);
-            if (f.dividendOf(address(this)) > 0) f.claimDividend(address(this));
-        }
+    /// @notice Collects the pool fees the vault's ranges have earned. Anyone can call it;
+    ///         deposits and withdrawals call it first.
+    function collectFees() public {
         for (uint256 k = 0; k < ranges.length; k++) {
             (uint256 u, uint256 t) = VaultUniswap.decrease(_fp(ranges[k].fund), posm, ranges[k].pos, 0, false);
             if (u > 0 || t > 0) emit FeesCollected(ranges[k].fund, ranges[k].pos, u, t);
@@ -331,7 +324,7 @@ contract Vault is ERC20 {
         require(usdcAmount >= cfg.minDeposit, "Vault: below the minimum deposit");
         require(!cfg.allowlist || msg.sender == leader || allowed[msg.sender], "Vault: not on the allowlist");
         if (_hook(HOOK_BEFORE_DEPOSIT)) IVaultHooks(cfg.hooks).beforeDeposit(msg.sender, usdcAmount);
-        collectDividends();
+        collectFees();
         uint256 v = _value(true);
         require(v > 0 && totalSupply > 0, "Vault: no value");
         require(cfg.depositCap == 0 || _value(false) + usdcAmount <= cfg.depositCap, "Vault: above the deposit cap");
@@ -376,7 +369,7 @@ contract Vault is ERC20 {
         require(closed || block.timestamp >= unlockAt[msg.sender], "Vault: deposit still locked");
         // Redeem hooks are told, never asked: a hook cannot keep depositors' money in the vault.
         if (_hook(HOOK_BEFORE_REDEEM)) try IVaultHooks(cfg.hooks).beforeRedeem{gas: 200_000}(msg.sender, shareAmount) {} catch {}
-        collectDividends();
+        collectFees();
 
         uint256 supply = totalSupply;
         uint256 burned = shareAmount;

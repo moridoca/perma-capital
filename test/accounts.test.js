@@ -97,7 +97,7 @@ const reverts = async (p, text) => {
   const lr2 = await vault.liquidityRanges()
   assert(lr2[6][0] > U(10000) && lr2[5][0] < U(100), 'the range bought: ' + f6(lr2[6][0]))
   const fu0 = await usdc.balanceOf(vAddr), ft0 = await token.balanceOf(vAddr)
-  await send(vault.connect(dave).collectDividends(G))
+  await send(vault.connect(dave).collectFees(G))
   const feeT = (await token.balanceOf(vAddr)) - ft0
   assert(feeT > 0n, 'fees in tokens from Bob\'s sale')
   ok('Bob\'s sale goes through the range: it now holds ' + f6(lr2[6][0]) + ' tokens bought on the way down; anyone collects its fees into the vault (' + f6(feeT) + ' tokens, ' + f6((await usdc.balanceOf(vAddr)) - fu0) + ' mUSDC)')

@@ -12,7 +12,7 @@ Prototype for the Remix VM and testnets. mUSDC is play money.
 | File | Role |
 |---|---|
 | UmbrellaFactory.sol | The umbrella. Launches sub-funds and lists them. One call, overview(i), returns addresses, NAV, market price and premium/discount. |
-| SubFund.sol | One sub-fund: primary sale, vault, NAV, fee, surplus pot with buyback and dividend, holder votes on issuance and the surplus, new tokens offered in the pool, two-step GP key change. |
+| SubFund.sol | One sub-fund: primary sale, vault, NAV, fee, surplus pot with buyback (no dividends), holder votes on issuance and the surplus, new tokens offered in the pool, two-step GP key change. |
 | ../pool/FundPool.sol | The fund's liquidity in a plain Uniswap v4 pool (fund token / mUSDC, 0.30% fee, no hook), controlled by the sub-fund. Also a small router (swap with minimum output and limit price), a quoter, and provide/collect/remove so anyone can add liquidity next to the fund's. |
 | ../pool/LocalPoolManager.sol | Uniswap's PoolManager, unchanged, so the Remix VM demo has one; on a testnet Uniswap's own deployment is used. |
 | FundToken.sol | The sub-fund's share token. Freely transferable ERC-20; only the sub-fund can mint. |
@@ -43,13 +43,12 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 | Fee payout | each tranche is minted straight to the GP wallet, no lock-up; the GP may hold or sell it (in the pool or elsewhere) | mintManagementFee |
 | Surplus pot | the pool fees the fund's liquidity earns, collected by anyone (mUSDC into the pot, fee tokens burned); part of vault cash and of NAV, but the GP cannot invest it | surplus, collectFees, freeCash |
 | Buyback | only from the surplus pot, only the amount holders approved, carried out by the GP in the pool, only while the pool is below NAV, at most NAV per token on average; tokens are burned | proposeSurplusUse, buyback |
-| Dividend | only from the surplus pot, same vote; the GP pays it as mUSDC per token to every token in a wallet at that moment (tokens in the pool get nothing); holders collect it; a declared dividend leaves NAV | proposeSurplusUse, payDividend, claimDividend |
 | Manager | holders cannot replace the GP (decision of 2 Dec 2026); he can move his role to a new wallet in two steps | proposeGPKey, acceptGPKey |
 | Eligible supply | total supply minus unvested fee tokens, the fund's own tokens in the pool and the GP's wallet | eligibleSupply |
 
 ## NAV
 
-    NAV per token = (vault cash - declared dividends + the fund's mUSDC in the pool + investedValue) / outstanding supply
+    NAV per token = (vault cash + the fund's mUSDC in the pool + investedValue) / outstanding supply
 
 - Vault cash and the fund's pool holdings (at today's pool price) are read on-chain.
 - investedValue is reported by the GP (deployCapital books at cost,
@@ -83,7 +82,7 @@ strategy the leader likes, in the same pools as everyone else.
 |---|---|---|
 | Opening | anyone, with at least 100 mUSDC of their own; the opener is the leader | VaultFactory.create |
 | What the leader can do | buy and sell in the pools of this umbrella's sub-funds, and provide liquidity there in price ranges like a Uniswap LP manager; at most 6 sub-funds and 8 ranges per vault; no transfer out, no other contract | Vault.buy, sell, addLiquidity, removeLiquidity |
-| Liquidity ranges | free by default (NAV is a reference), full range allowed, in the fund's pool or any v4 pool of the pair the vault's pool policy allows (fee tier, tick spacing, hook). With an optional band set at creation, the whole range must lie inside it when it is added, so a range can never buy above NAV +5% or sell below NAV -55% at that moment; it earns the 0.30% pool fee; ranges count in the vault's value at today's pool price (fees once collected); anyone collects fees and dividends into the vault, deposits and withdrawals do it first | MAX_RANGES, collectDividends, liquidityRanges |
+| Liquidity ranges | free by default (NAV is a reference), full range allowed, in the fund's pool or any v4 pool of the pair the vault's pool policy allows (fee tier, tick spacing, hook). With an optional band set at creation, the whole range must lie inside it when it is added, so a range can never buy above NAV +5% or sell below NAV -55% at that moment; it earns the 0.30% pool fee; ranges count in the vault's value at today's pool price (fees once collected); anyone collects the fees into the vault, deposits and withdrawals do it first | MAX_RANGES, collectFees, liquidityRanges |
 | Price bounds | none by default; an optional band (maxPremiumBps / maxDiscountBps, 65535 = free) stops buys and sells at its edges; the leader can set a tighter limit per trade. A withdrawal never sells below the band, or NAV -55% without one | MAX_PREMIUM_BPS, MAX_DISCOUNT_BPS |
 | Leader's own stake | at least 5% of the shares; larger deposits by others and smaller holdings by the leader are refused | LEADER_MIN_BPS |
 | Price of new shares | vault value per share with fund tokens at the higher of market price and NAV | issuePrice, deposit |
@@ -92,7 +91,6 @@ strategy the leader likes, in the same pools as everyone else.
 | Withdrawal | in mUSDC: the depositor's fraction of the cash, the same fraction of every liquidity range taken out of the pool, plus what the sale of the same fraction of every token position brings in the pool, down to NAV -55% (the depositor's slippage). What the pool does not take is paid out as tokens | redeem |
 | Shares | an ERC-20 token per vault, with the ERC-4626 views asset, totalAssets, convertToShares, convertToAssets; what was paid for shares and their lock travel with them; the leader's shares are not transferable | Vault is ERC20 |
 | Agents | the leader can let other addresses trade for the vault; they can do nothing else | setAgent |
-| Dividends | a vault collects the dividends of the fund tokens it holds; anyone can trigger it | collectDividends |
 | Profit share | 10% of a depositor's profit, moved to the leader in shares at redemption; no management fee | PROFIT_SHARE_BPS |
 | Closing | once every range is removed and every position sold: no trading, no deposits, withdrawal without lock | close |
 
@@ -214,11 +212,8 @@ ComponentDeployer 4,191 · UmbrellaFactory 3,142 bytes; all below 24,576.
   do. With widely spread holders that is a high bar for a routine decision.
 - Buybacks and the offering of new tokens are visible transactions; a trader
   can front-run them (MEV). The approved amounts and the NAV bounds limit the damage.
-- Dividends go to tokens in wallets only. Tokens in the pool or locked in a vote
-  at the moment of payment get nothing, the yes-voters' tokens included unless
-  they are withdrawn first.
-- Every token transfer also updates the dividend account of sender and receiver
-  in the fund, which costs gas on each trade.
+- No dividends: the surplus pot only pays for buybacks, everything else the fund earns
+  stays in it. Token transfers carry no hook into the fund.
 - The GP cannot vote from his own wallet, but nothing stops him from moving
   vested tokens to another wallet first.
 - No whitelist and no identity checks. That is deliberate for a prototype that
