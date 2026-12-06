@@ -448,11 +448,13 @@
       const amt0 = e.name === 'InvestmentsMarked' ? Number(e.args[1]) / 1e6 : e.name === 'CapitalDeployed' ? Number(e.args[1]) / 1e6 : e.name === 'ProceedsReturned' ? Number(e.args[1]) / 1e6 : e.name === 'DividendPaid' ? Number(e.args[0]) / 1e6 : e.name === 'IssueHarvested' ? Number(e.args[1]) / 1e6 : null
       return { t, kind: NA_EV[e.name][1], label: NA_EV[e.name][0], amt: amt0 }
     })
-    body.innerHTML = naSvg(P, marks, false) + (marks.length ? '<div class="na-ev"><h4>Events in this range</h4>' + marks.slice().reverse().slice(0, 8).map((m) => '<div><i class="mk ' + m.kind + '"></i><span>' + esc(clock(Math.round(m.t), true)) + '</span><b>' + esc(m.label) + '</b><em>' + (m.amt != null ? (m.kind === 'm' ? 'to ' : '') + f0(m.amt) : '') + '</em></div>').join('') + '</div>' : '') +
+    body.innerHTML = naSvg(P, marks, false) + (marks.length ? '<div class="na-ev nalayer-mk"><h4>Events in this range</h4>' + marks.slice().reverse().slice(0, 8).map((m) => '<div><i class="mk ' + m.kind + '"></i><span>' + esc(clock(Math.round(m.t), true)) + '</span><b>' + esc(m.label) + '</b><em>' + (m.amt != null ? (m.kind === 'm' ? 'to ' : '') + f0(m.amt) : '') + '</em></div>').join('') + '</div>' : '') +
       '<p class="note">Net assets = vault cash + the fund\'s cash in its pool positions + investments at the GP\'s valuation, each read from the contract at that block. Read from ' + esc(H.url.replace(/^https?:\/\//, '').split('/')[0]) + '.</p>'
-    box._pts = P
+    box._pts = P; naHideCls(box)
   }
   // Stacked areas (investments, pool cash, vault cash), the net assets line, NAV per token on its own axis, event marks.
+  const NAHIDE = new Set(['mk'])
+  const naHideCls = (box) => { ['inv', 'pol', 'cash', 'nav', 'mk'].forEach((k) => box.classList.toggle('hide-' + k, NAHIDE.has(k))) }
   function naSvg(P, marks, navOnly) {
     const W = 920, H = 320, L0 = 70, R0 = navOnly ? 20 : 70, T = 14, B = 34
     const t0 = P[0].t, t1 = P[P.length - 1].t || t0 + 1, x = (t) => L0 + (W - L0 - R0) * (t - t0) / ((t1 - t0) || 1)
@@ -469,7 +471,10 @@
       if (nv.length > 1) { s += '<polyline class="nav" points="' + P.map((p, i) => (isNum(navs[i]) ? x(p.t).toFixed(1) + ',' + ny(navs[i]).toFixed(1) : '')).filter(Boolean).join(' ') + '"/>'; s += [nmn, (nmn + nmx) / 2, nmx].map((v) => '<text x="' + (W - R0 + 8) + '" y="' + (ny(v) + 4).toFixed(1) + '" class="ax nv">$' + v.toFixed(3) + '</text>').join('') }
     }
     s += '<polyline class="na" points="' + P.map((p) => x(p.t).toFixed(1) + ',' + y(p.na).toFixed(1)).join(' ') + '"/><line id="na-cur" class="cur" x1="0" x2="0" y1="' + T + '" y2="' + (H - B) + '" visibility="hidden"/><rect class="hit" x="' + L0 + '" y="' + T + '" width="' + (W - L0 - R0) + '" height="' + (H - T - B) + '"/></svg><div class="na-tip" id="na-tip" hidden></div></div>'
-    s += '<div class="na-leg">' + (navOnly ? '<span><i class="na"></i>NAV per token</span>' : '<span><i class="na"></i>Net assets</span><span><i class="a-inv"></i>Investments (GP valuation)</span><span><i class="a-pol"></i>Cash in the pool</span><span><i class="a-cash"></i>Vault cash</span><span><i class="nav"></i>NAV per token (right)</span>' + (marks.length ? '<span><i class="mk"></i>Events</span>' : '')) + '</div>'
+    // legend entries switch their layer on and off (kept for the session; events start off)
+    const tg = (k, ic, lab) => '<button type="button" data-natog="' + k + '" aria-pressed="' + !NAHIDE.has(k) + '"><i class="' + ic + '"></i>' + lab + '</button>'
+    s += '<div class="na-leg">' + (navOnly ? '<span><i class="na"></i>NAV per token</span>' : '<span><i class="na"></i>Net assets</span>' + tg('inv', 'a-inv', 'Investments (GP valuation)') + tg('pol', 'a-pol', 'Cash in the pool') + tg('cash', 'a-cash', 'Vault cash') +
+      tg('nav', 'nav', 'NAV per token (right)') + (marks.length ? tg('mk', 'mk', 'Events') : '')) + '</div>'
     return s
   }
   function naHover(ev) {
@@ -5022,6 +5027,8 @@
   document.addEventListener('change', (e) => { if (e.target && e.target.id === 'rbfile' && e.target.files && e.target.files.length) { const fs = [...e.target.files]; e.target.value = ''; rbImport(fs).catch((x) => log('Import failed: ' + (x.message || x), true)) } })
   // Net assets history: open from any [data-nachart], switch range, close on ✕ / backdrop / Esc, hover for values
   document.addEventListener('click', (e) => {
+    const g = e.target.closest && e.target.closest('[data-natog]')
+    if (g) { const k = g.dataset.natog; if (NAHIDE.has(k)) NAHIDE.delete(k); else NAHIDE.add(k); g.setAttribute('aria-pressed', String(!NAHIDE.has(k))); const box = $('namodal'); if (box) naHideCls(box); return }
     const t = e.target.closest && e.target.closest('[data-nachart],[data-narange],[data-naclose]'); if (!t) return
     if (t.dataset.naclose) { closeNA(); return }
     openNA(t.dataset.narange || null).catch(() => {})
