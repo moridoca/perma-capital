@@ -936,4 +936,10 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 .tkst.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
 .tkme { font-family: var(--mono); font-size: 10px; color: var(--accent); border: 1px solid var(--accent-line); border-radius: 4px; padding: 1px 5px; margin-left: 4px; }
 .tkkeys { overflow-x: auto; }
+.tkbot { border-top: 1px dashed var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.tkbotform { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.tkbot > .btn { align-self: flex-start; }
+.tkbotrow { display: grid; grid-template-columns: 130px 1fr auto; gap: 8px; align-items: start; font-size: 12.5px; }
+.tkbotrow > span { color: var(--faint); padding-top: 4px; }
+.tkbotrow code, .tkbotrow pre { font-family: var(--mono); font-size: 12px; background: var(--bg, #0d0f0e); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; margin: 0; word-break: break-all; white-space: pre-wrap; }
 @media (max-width: 640px) { .tksteps { grid-template-columns: 1fr; } }

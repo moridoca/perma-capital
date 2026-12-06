@@ -16,6 +16,34 @@ the caller watches for the receipt itself (the dashboard does, every 100 ms). Ev
 `Server-Timing` header): the time spent checking, sending and, without `"wait": false`, waiting for the receipt.
 The dashboard posts as `text/plain`, which the browser sends without a CORS preflight round trip.
 
+## The HTTP API (Hyperliquid-style)
+
+`POST /info` reads; nothing costs gas. Amounts come back as decimal strings (6 decimals on-chain).
+
+| `type` | Fields | Answer |
+|---|---|---|
+| `meta` | – | `{ universe: [{ name, fullName, index, szDecimals, fund, token, pool }] }` |
+| `allMids` | – | `{ pBUY: "1.0121", … }` pool price per fund (funds still in their sale are left out) |
+| `l2Book` | `coin` | `{ coin, mid, levels: [bids, asks] }`, read by quoting the pool at 100 … 100,000 tokens (fee included) |
+| `quote` | `coin`, `isBuy`, `amount` (6-decimal integer in) | `{ amountOut, avgPx }` |
+| `userState` | `user` | mUSDC, fund tokens at the pool price, account value, ETH for gas |
+| `tradingAccount` | `user` (wallet) | `{ account }` or `null` |
+| `agents` | `user` (wallet) | the account's API keys: name, active, expiry, volume cap and used, price band |
+| `userFills` | `user`, `lookbackBlocks` (≤ 200,000) | trades through FundPool by or for this address |
+
+`POST /exchange` acts: `{ "type": "order" | "orders" | "enable" | "revoke" | "faucet", … }` with the same fields
+as the routes above. `"orders"`: `{ account, orders: [{ order, sig }, …], wait }`, up to 10; each is its own
+transaction and fills or fails on its own (`{ statuses: [...] }`).
+
+An order is an EIP-712 message signed by the API key, domain `{ name: "PERMA TradingAccount", version: "1",
+chainId, verifyingContract: <trading account> }`, type
+`Order(uint8 kind,uint256 fundIndex,uint256 amount,uint256 minOut,uint256 limitPrice,uint256 nonce,uint64 deadline)`.
+Kinds: 0 buy in the pool (amount = mUSDC in), 1 sell (amount = tokens in), 2 buy in the primary sale, 3 withdraw
+to the owner (`fundIndex` 2^256-1 = mUSDC), 4 end the key's session, 5 cancel a nonce. Prices have 6 decimals;
+`limitPrice` 0 = none. The nonce is any unused number (the dashboard and SDK use time in ms × 1000 + random); the
+deadline at most a day ahead. Send integers as strings: JSON numbers lose precision above 2^53.
+An API key is approved by the owner's `EnableTrading` signature (`/enable`; domain `PERMA Trading`, the factory).
+
 ## What the relay can and cannot do
 
 It cannot change, forge or redirect anything: the contracts check every signature, nonce, deadline and session limit
@@ -23,7 +51,8 @@ themselves, and a key can only ever send funds to the account's owner. The relay
 
 - it relays only to trading accounts made by its own factory (otherwise anyone could burn its gas on any contract)
 - it checks the signature and simulates the call (`eth_call`, alongside the gas estimate) first: a refused message costs it nothing (HTTP 422 with the contract's reason)
-- limits: 30 requests a minute per owner or account; per IP address 120 requests a minute, 5 `/enable` and 20
+- limits: 60 orders a minute per account (owner for `/enable` and `/revoke`); per IP address 120 requests a minute
+  (`/info`: 600), 5 `/enable` and 20
   faucet calls an hour; in total 100 `/enable` and 300 faucet calls an hour. Creating an account costs the relay about
   2.5M gas, so `/enable` is what an abuser would repeat to drain it
 - a reserve: below `MIN_BALANCE_ETH` (default 0.001) it pauses `/enable` and the faucet (503); orders and revokes keep working

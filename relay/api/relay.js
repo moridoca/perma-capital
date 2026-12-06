@@ -1,6 +1,7 @@
 // Vercel function: every path (/health, /order, …) is rewritten here (vercel.json) and handled by relay.js.
 // Environment: RELAY_PK, RPC_URL, FACTORY, CHAIN_ID, optional USDC + FAUCET=1, ALLOW_ORIGIN,
 // MAX_GWEI (fee cap per gas, default 1), MIN_BALANCE_ETH (reserve below which /enable and /faucet pause, default 0.001).
+// FROM_BLOCK: the factory's deploy block, for /info event searches (found by bisection if not given).
 const { ethers: E } = require('ethers')
 const { createRelay } = require('../relay')
 
@@ -12,7 +13,8 @@ function get () {
   const provider = new E.JsonRpcProvider(process.env.RPC_URL, chainId, { staticNetwork: true })
   const wallet = new E.Wallet(process.env.RELAY_PK, provider)
   relay = createRelay({ wallet, factory: E.getAddress(process.env.FACTORY), chainId, usdc: process.env.USDC || null, faucet: process.env.FAUCET === '1',
-    maxFeeGwei: process.env.MAX_GWEI || '1', minBalance: E.parseEther(process.env.MIN_BALANCE_ETH || '0.001') })
+    maxFeeGwei: process.env.MAX_GWEI || '1', minBalance: E.parseEther(process.env.MIN_BALANCE_ETH || '0.001'),
+    fromBlock: process.env.FROM_BLOCK ? Number(process.env.FROM_BLOCK) : null })
   return relay
 }
 

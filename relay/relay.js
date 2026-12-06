@@ -4,6 +4,9 @@
 //   POST /order   { account, order, sig }              key's Order           -> account.executeSigned
 //   POST /faucet  { account, amount }                  testnet only: mint test mUSDC into a trading account
 //   GET  /health                                       relayer address, ETH balance, chain, factory
+//   POST /info    { type, ... }                         reads, shaped like Hyperliquid's /info (relay/info.js)
+//   POST /exchange { type: order | orders | enable | revoke | faucet, ... }   the routes above under one path;
+//                 "orders": { account, orders: [{ order, sig }], wait } sends up to 10 signed orders at once
 // /order and /faucet take "wait": false to answer as soon as the transaction is sent ({ tx }); the caller then
 // watches for the receipt itself. Every answer carries "ms": where the time went inside the relay.
 //
@@ -32,6 +35,7 @@ const ACCOUNT_ABI = [
   'function executeSigned((uint8 kind,uint256 fundIndex,uint256 amount,uint256 minOut,uint256 limitPrice,uint256 nonce,uint64 deadline) o, bytes sig) returns (uint256, uint256)'
 ]
 const ERC20_ABI = ['function mint(address to, uint256 amount)']
+const { createInfo } = require('./info')
 
 const TYPES = {
   ENABLE: { EnableTrading: [{ name: 'owner', type: 'address' }, { name: 'key', type: 'address' }, { name: 'expiry', type: 'uint64' }, { name: 'volumeCap', type: 'uint128' },
@@ -48,8 +52,8 @@ const uint = (x, what) => { try { const v = BigInt(x); if (v < 0n) throw 0; retu
 const sigOf = (x) => { if (typeof x !== 'string' || !/^0x[0-9a-fA-F]{130}$/.test(x)) bad('sig: expected 65 bytes hex'); return x }
 const why = (e) => (e && (e.reason || (e.revert && e.revert.args && e.revert.args[0]) || e.shortMessage || e.message)) || String(e)
 
-function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, maxFaucet = 1000000n * 10n ** 6n, perMinute = 30, wait = true, pollMs = 250,
-  maxFeeGwei = null, minBalance = 0n, ipLimits = {} }) {
+function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, maxFaucet = 1000000n * 10n ** 6n, perMinute = 60, wait = true, pollMs = 250,
+  maxFeeGwei = null, minBalance = 0n, ipLimits = {}, fromBlock = null, logChunk = 50000 }) {
   const fac = new E.Contract(factory, FACTORY_ABI, wallet)
   // ethers checks for a receipt every 4 s by default; Arbitrum makes a block about every 0.25 s.
   if (wallet.provider && !(wallet.provider.pollingInterval <= pollMs)) wallet.provider.pollingInterval = pollMs
@@ -57,8 +61,9 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
   // never pays more than this per gas. Arbitrum charges only the base fee (0.02 gwei on Sepolia), never the cap.
   const fees = maxFeeGwei == null ? {} : { maxFeePerGas: E.parseUnits(String(maxFeeGwei), 'gwei'), maxPriorityFeePerGas: 0n }
   const fdom = { name: 'PERMA Trading', version: '1', chainId, verifyingContract: factory }
+  const info = createInfo({ E, provider: wallet.provider, factory, usdc, fromBlock, logChunk })
   // Limits: [requests, window in ms]. Per instance of the relay (memory), see README.
-  const L = Object.assign({ signer: [perMinute, 60000], ipAll: [120, 60000], ipEnable: [5, 3600000], ipFaucet: [20, 3600000], enable: [100, 3600000], faucet: [300, 3600000] }, ipLimits)
+  const L = Object.assign({ signer: [perMinute, 60000], ipAll: [120, 60000], ipInfo: [600, 60000], ipEnable: [5, 3600000], ipFaucet: [20, 3600000], enable: [100, 3600000], faucet: [300, 3600000] }, ipLimits)
   const hits = new Map()
   const limit = (k, [max, win], what) => {
     const t = Date.now(), h = (hits.get(k) || []).filter((x) => t - x < win)
@@ -69,6 +74,7 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
   const limitSigner = (who) => limit('s:' + who.toLowerCase(), L.signer, 'for ' + who)
   const limitIp = (ip, kind) => {
     if (!ip) return
+    if (kind === 'info') { limit('ipi:' + ip, L.ipInfo, 'to /info from this address'); return }
     limit('ip:' + ip, L.ipAll, 'from this address')
     if (kind === 'enable') limit('ipe:' + ip, L.ipEnable, 'to enable trading from this address')
     if (kind === 'faucet') limit('ipf:' + ip, L.ipFaucet, 'to the faucet from this address')
@@ -100,7 +106,13 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
       const t1 = Date.now()
       // Another instance of the relay (serverless) may have used our next nonce: fetch it again and retry once.
       for (let attempt = 0; ; attempt++) {
-        if (nextNonce === null) nextNonce = await wallet.getNonce('pending')
+        // Asked with provider.send: ethers caches identical calls for 250 ms, which would hand a retry the stale count.
+        // 'pending' counts our transactions still on their way; some nodes (Hardhat) let it lag behind 'latest'.
+        if (nextNonce === null) {
+          const count = (tag) => wallet.provider.send('eth_getTransactionCount', [wallet.address, tag]).then((x) => Number(x))
+          const [p, l] = await Promise.all([count('pending'), count('latest')])
+          nextNonce = p > l ? p : l
+        }
         try {
           const tx = await fn(...args, Object.assign({ gasLimit, nonce: nextNonce }, fees))
           nextNonce++
@@ -134,6 +146,34 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
   }
 
   const routes = {
+    'POST /info': async (b, m) => { limitIp(m.ip, 'info'); return info(b) },
+
+    'POST /exchange': async (b, m, ms) => {
+      const t = b && b.type
+      if (t === 'orders') {
+        const list = Array.isArray(b.orders) ? b.orders : bad('orders: a list of { order, sig }')
+        if (!list.length || list.length > 10) bad('orders: 1 to 10 at once')
+        // Each signed order is its own transaction (the account's batch() needs the key as sender). They are checked
+        // at the same time and sent back to back as each check passes (not necessarily in the list's order); each
+        // succeeds or fails on its own. A nonce used twice in one call is refused before any check: checked side by
+        // side, both copies would pass, and the second would revert on-chain at the relay's cost.
+        const seen = new Set()
+        const res = await Promise.all(list.map(async (x) => {
+          const one = { check: 0, send: 0, wait: 0 }
+          const n = x && x.order && String(x.order.nonce)
+          if (seen.has(n)) return { error: 'nonce used twice in this call', status: 400 }
+          seen.add(n)
+          try { return await routes['POST /order']({ account: b.account, order: x && x.order, sig: x && x.sig, wait: b.wait }, m, one) } catch (e) {
+            return { error: e.status ? e.message : 'relay error', status: e.status || 500 }
+          }
+        }))
+        return { statuses: res }
+      }
+      const r = { order: 'POST /order', enable: 'POST /enable', revoke: 'POST /revoke', faucet: 'POST /faucet' }[t]
+      if (!r) bad('type: one of order, orders, enable, revoke, faucet')
+      return routes[r](b, m, ms)
+    },
+
     'GET /health': async () => ({ ok: true, relayer: wallet.address, chainId, factory, faucet: !!(faucet && usdc), balance: String(await wallet.provider.getBalance(wallet.address)) }),
 
     'POST /enable': async (b, m, ms) => {
