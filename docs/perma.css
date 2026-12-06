@@ -152,7 +152,7 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .crumbs button { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; }
 .crumbs i { font-style: normal; color: var(--faint); } .crumbs span { color: var(--ink); font-weight: 600; }
-.rtiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.rtiles { --n: 4; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .rtiles > div { background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rtiles .k { font-size: 11.5px; color: var(--muted); } .rtiles .v { font-family: var(--mono); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; } .rtiles .s { font-size: 11.5px; color: var(--faint); }
 .rcnt b { font-family: var(--mono); font-weight: 600; margin: 0 2px; } .rcnt .g, .rpill.g { color: var(--ok); } .rcnt .y, .rpill.y { color: #E3B341; } .rcnt .r, .rpill.r { color: var(--bad); }
@@ -206,7 +206,7 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
   nav.tabs { top: 0; bottom: 0; right: auto; width: 96px; border-top: 0; border-right: 1px solid var(--line); padding: calc(76px + env(safe-area-inset-top, 0px)) 0 0 env(safe-area-inset-left, 0px); }
   nav.tabs .in { grid-template-columns: 1fr; max-width: none; gap: 6px; }
   nav.tabs button { padding: 12px 4px; font-size: 11.5px; }
-  main:not(.wide) { max-width: 760px; width: 100%; margin: 0 auto; }
+  main:not(.wide) { width: 100%; }
   main.wide { gap: 26px; }
   .toast { bottom: 24px; }
   .rt, .fin { font-size: 13px; }
@@ -249,7 +249,7 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .bspread { grid-template-columns: auto auto auto 1fr; gap: 12px; background: var(--panel2); color: var(--muted); padding: 5px 10px; margin: 3px 0; } .bspread .bnav { text-align: right; color: var(--navline); }
 .bempty { padding: 10px; color: var(--faint); font-family: var(--body); }
 .bfoot { padding: 6px 10px 0; color: var(--faint); font-family: var(--body); font-size: 10.5px; line-height: 1.35; }
-.torder { grid-area: order; padding: 10px; display: flex; flex-direction: column; gap: 9px; align-self: start; }
+.torder { grid-area: order; padding: 10px; display: flex; flex-direction: column; gap: 9px; align-self: stretch; }
 .oside { display: grid; grid-template-columns: 1fr 1fr; gap: 0; background: var(--panel2); border-radius: 7px; padding: 2px; }
 .oside button { border: 0; background: none; padding: 7px; border-radius: 6px; font-weight: 700; color: var(--muted); }
 .oside button.b.on { background: var(--up); color: #0D0E0C; } .oside button.s.on { background: var(--dn); color: #0D0E0C; }
@@ -899,7 +899,7 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 /* Tools: a rail of tools on the left, the chosen one on the right */
 .pftools { padding: 16px; }
 .pftoolhead { justify-content: flex-start; gap: 10px; } .pftoolhead small { color: var(--faint); font-size: 12px; } .pftoolhead .pftoolsel2 { margin-left: auto; }
-.pftoolgrid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 18px; align-items: start; }
+.pftoolgrid { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 18px; align-items: stretch; }
 .pftoolsel { display: flex; flex-direction: column; gap: 6px; }
 .pft { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel2); color: var(--ink); cursor: pointer; transition: border-color .15s, background .15s; }
 .pft:hover { border-color: var(--muted); } .pft[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel2)); }
@@ -943,3 +943,29 @@ a.lk { color: inherit; cursor: pointer; text-decoration: none; border-bottom: 1p
 .tkbotrow > span { color: var(--faint); padding-top: 4px; }
 .tkbotrow code, .tkbotrow pre { font-family: var(--mono); font-size: 12px; background: var(--bg, #0d0f0e); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; margin: 0; word-break: break-all; white-space: pre-wrap; }
 @media (max-width: 640px) { .tksteps { grid-template-columns: 1fr; } }
+
+/* ---------- Symmetry: one page width for every tab, equal heights side by side ---------- */
+/* Header: the network chips and the fund chip keep to one line, nothing overlaps. */
+.brand { flex: none; white-space: nowrap; } .brand .net { white-space: nowrap; }
+.fbtn .fbt { flex: 0 1 auto; min-width: 44px; overflow: hidden; } .fbtn .fbt b { white-space: nowrap; } .fbtn .fbp { flex: none; }
+/* Side-by-side panels end on one line: the tool list and the tool, the order panel and the chart + bottom panel. */
+.pftoolgrid > * { min-height: 100%; }
+/* Summary tiles: as many columns as tiles, so a row never ends half full; halved on medium screens, 2 on phones. */
+.rtiles:has(> :nth-child(2):last-child) { --n: 2; } .rtiles:has(> :nth-child(3):last-child) { --n: 3; } .rtiles:has(> :nth-child(5):last-child) { --n: 5; }
+.rtiles:has(> :nth-child(6):last-child) { --n: 6; } .rtiles:has(> :nth-child(7):last-child) { --n: 7; } .rtiles:has(> :nth-child(8):last-child) { --n: 8; }
+@media (max-width: 1199px) { .rtiles:has(> :nth-child(8):last-child), .rtiles:has(> :nth-child(7):last-child) { --n: 4; } .rtiles:has(> :nth-child(6):last-child) { --n: 3; } }
+@media (max-width: 699px) { .rtiles { --n: 2 !important; } }
+/* Phone tab bar: one row, however many tabs (the markup's fixed column count left one alone on a second row). */
+@media (max-width: 999px) { nav.tabs .in#tabs { grid-template-columns: none !important; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } nav.tabs button, nav.tabs .navlink { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+/* Crowded header: the block number and the fund's long name give way first (the dot and the symbol + price stay). */
+@media (max-width: 1599px) { .fundsel + .clock span, .fbtn .fbt small { display: none; } }
+/* Header links: the tabs and Build / Lab / Docs keep the same spacing. */
+header.top .topnav .navlink { padding: 8px 12px; font-size: 14px; }
+@media (max-width: 1699px) { .fbtn .fbp em { display: none; } }
+.fundsel { flex: none; }
+@media (max-width: 1599px) {
+  header.top .topnav .navlink, header.top .topnav [data-tab] { padding-left: 7px; padding-right: 7px; font-size: 13.5px; }
+  .brand .net.alt { display: none; }
+  .fbtn .fbp { display: none !important; }
+}
+@media (max-width: 1099px) { header.top .topnav .navlink, header.top .topnav [data-tab] { padding-left: 5px; padding-right: 5px; font-size: 13px; } }
