@@ -353,11 +353,12 @@
   async function naHistory(fund, from, to, n, onProgress) {
     const key = fund + '|' + from + '|' + to + '|' + n
     if (NAH[key] && Date.now() - NAH[key].at < 120000) return NAH[key].v
-    const F = new E.Interface(['function netAssets() view returns (uint256)', 'function vaultCash() view returns (uint256)', 'function investedValue() view returns (uint256)', 'function outstandingSupply() view returns (uint256)'])
+    const F = new E.Interface(['function netAssets() view returns (uint256)', 'function vaultCash() view returns (uint256)', 'function investedValue() view returns (uint256)', 'function outstandingSupply() view returns (uint256)', 'function navPerToken() view returns (uint256)', 'function marketPrice() view returns (uint256)'])
     const M = new E.Interface(['function aggregate3((address target, bool allowFailure, bytes callData)[] calls) view returns ((bool success, bytes returnData)[])', 'function getCurrentBlockTimestamp() view returns (uint256)'])
-    const fns = ['netAssets', 'vaultCash', 'investedValue', 'outstandingSupply']
+    const fns = ['netAssets', 'vaultCash', 'investedValue', 'outstandingSupply', 'navPerToken', 'marketPrice'], NF = fns.length
     const blocks = [...new Set(Array.from({ length: n }, (_, i) => Math.round(from + (to - from) * i / (n - 1))))]
-    const point = (b, v, t) => ({ b, t, na: v[0], cash: v[1], inv: v[2], pol: Math.max(0, v[0] - v[1] - v[2]), sup: v[3] })
+    const point = (b, v, t) => ({ b, t, na: v[0], cash: v[1], inv: v[2], pol: Math.max(0, v[0] - v[1] - v[2]), sup: v[3], nav: v[4], px: v[5] })
+    const val = (ok, hex) => (ok && hex && hex !== '0x' ? Number(BigInt(hex)) / 1e6 : null)
     let lastErr = null
     for (const url of CFG.rpcUrls) {
       try {
@@ -371,7 +372,7 @@
             let res
             try { res = await rpcOne(url, 'eth_call', [{ to: MC3, data }, '0x' + b.toString(16)]) } catch (e) { if (k === 0 || /historical|archive|missing trie|state/i.test(e.message)) throw e; continue }
             const out = M.decodeFunctionResult('aggregate3', res)[0]
-            if (out.slice(0, 4).every((x) => x[0] && x[1] !== '0x')) pts.push(point(b, out.slice(0, 4).map((x) => Number(BigInt(x[1])) / 1e6), Number(BigInt(out[4][1]))))
+            if (out.slice(0, 4).every((x) => x[0] && x[1] !== '0x')) pts.push(point(b, out.slice(0, NF).map((x) => val(x[0], x[1])), Number(BigInt(out[NF][1]))))
             if (onProgress) onProgress(k + 1, blocks.length)
             await naSleep(120)
           }
@@ -383,8 +384,8 @@
           if (res[0] && res[0].error) throw new Error(res[0].error.message || 'no old state')
           const per = fns.length + 1
           blocks.forEach((b, k) => {
-            const r = res.slice(k * per, k * per + per); if (r.some((x) => !x || x.error || !x.result || x.result === '0x')) return
-            pts.push(point(b, r.slice(0, 4).map((x) => Number(BigInt(x.result)) / 1e6), Number(BigInt(r[4].result.timestamp))))
+            const r = res.slice(k * per, k * per + per); if (r.slice(0, 4).concat([r[NF]]).some((x) => !x || x.error || !x.result || x.result === '0x')) return
+            pts.push(point(b, r.slice(0, NF).map((x) => val(!x.error, x.result)), Number(BigInt(r[NF].result.timestamp))))
           })
         }
         if (pts.length < 2) throw new Error('too few points')
@@ -425,7 +426,8 @@
     const P = H.pts, a = P[0], z = P[P.length - 1], ch = a.na ? z.na / a.na - 1 : null
     sub.innerHTML = (ch != null ? '<b class="' + (ch >= 0 ? 'up' : 'dn') + '">' + (ch >= 0 ? '+' : '−') + Math.abs(ch * 100).toFixed(1) + ' %</b> from ' + f0(a.na) + ' on ' : 'since launch on ') + esc(clock(a.t, true)) + ' · ' + P.length + ' points read from the chain'
     const marks = evs.filter((e) => NA_EV[e.name] && e.block >= a.b && e.block <= z.b).map((e) => {
-      const t = (sc.ts && sc.ts[e.block]) || (a.t + (z.t - a.t) * (e.block - a.b) / ((z.b - a.b) || 1))
+      let k = 1; while (k < P.length - 1 && P[k].b < e.block) k++
+      const p0 = P[k - 1], p1 = P[k], t = p0.t + (p1.t - p0.t) * (e.block - p0.b) / ((p1.b - p0.b) || 1)
       const amt0 = e.name === 'InvestmentsMarked' ? Number(e.args[1]) / 1e6 : e.name === 'CapitalDeployed' ? Number(e.args[1]) / 1e6 : e.name === 'ProceedsReturned' ? Number(e.args[1]) / 1e6 : e.name === 'DividendPaid' ? Number(e.args[0]) / 1e6 : e.name === 'IssueHarvested' ? Number(e.args[1]) / 1e6 : null
       return { t, kind: NA_EV[e.name][1], label: NA_EV[e.name][0], amt: amt0 }
     })
@@ -2184,6 +2186,44 @@
     return rSec('Portfolio at a glance', '<span class="pill warn">GP-reported</span> from the ' + esc(last.p) + ' report' + (last.j.example ? ' · example data' : '') + ' · click a holding for its page', h)
   }
 
+  // Net assets and NAV per token over time, as two charts in the report (same form as a company's "Net debt and
+  // leverage"): 9 dates from launch to now, read from the contract (naHistory). Kept for 10 minutes per fund.
+  function navCharts(f) {
+    const c = state.navc
+    const fresh = c && c.fund === f.fund && c.html && Date.now() - c.at < 600000
+    // wait for the fund's event history: it says when the sale closed, where the series starts
+    const sc = state.scan[state.selected], ready = sc && (sc.events.some((e) => e.name === 'SaleClosed') || sc.next >= state.block - 100)
+    if (ready && !fresh && !(c && c.fund === f.fund && c.loading)) loadNavCharts(f).catch(() => {})
+    return (c && c.fund === f.fund && c.html) || '<div class="rcols navcharts"><div class="rsec"><div class="sechead"><h2>Net assets</h2></div><p class="note">Reading net assets at past dates from the chain…</p></div><div class="rsec"><div class="sechead"><h2>NAV per token and market price</h2></div><p class="note">…</p></div></div>'
+  }
+  async function loadNavCharts(f) {
+    const prev = state.navc && state.navc.fund === f.fund ? state.navc.html : null
+    state.navc = { fund: f.fund, loading: true, html: prev, at: 0 }
+    const sc = state.scan[state.selected], evs = (sc && sc.events) || []
+    // from the close of the sale (before it the fund holds no net assets), else from the first event
+    const sc0 = evs.find((e) => e.name === 'SaleClosed'), launch = sc0 ? sc0.block : evs.length ? evs[0].block : (CFG.deployBlock || 0), head = state.block
+    let H = null
+    try { H = await naHistory(f.fund, launch, head, 9) } catch (e) { H = null }
+    if (!H) { state.navc = { fund: f.fund, html: '<p class="note">Net assets over time need an endpoint that keeps old state; none answered.</p>', at: Date.now() }; return }
+    // from the first date with assets; dates labelled short: the day where it changes, otherwise the hour
+    const k0 = Math.max(0, H.pts.findIndex((p) => p.na > 0)), P = H.pts.slice(k0).length > 1 ? H.pts.slice(k0) : H.pts, span = P[P.length - 1].t - P[0].t
+    let lastDay = ''
+    const cats = P.map((p) => { const dt = new Date(p.t * 1000), day = dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), hh = String(dt.getHours()).padStart(2, '0')
+      if (span >= 4 * 86400) return day
+      const lab = span < 86400 ? hh + ':' + String(dt.getMinutes()).padStart(2, '0') : (day !== lastDay ? day + ' ' : '') + hh + 'h'
+      lastDay = day; return lab })
+    const usd3 = (v) => '$' + v.toFixed(3), usd4 = (v) => '$' + v.toFixed(4)
+    const A = rbar('Net assets', cats, [{ n: 'Net assets', c: C_E, v: P.map((p) => p.na) }, { n: 'Investments (GP valuation)', c: C_V, v: P.map((p) => p.inv) }],
+      { n: 'Cash share of net assets', c: C_LN, v: P.map((p) => (p.na > 0 ? (p.cash + p.pol) / p.na * 100 : null)), f: (v) => v.toFixed(0) + ' %' })
+    const B = rbar('NAV per token and market price', cats, [{ n: 'NAV per token', c: C_E, v: P.map((p) => (p.na > 0 ? p.nav : null)) }, { n: 'Market price', c: C_ND, v: P.map((p) => (p.px > 0 ? p.px : null)) }],
+      { n: 'Market price vs NAV', c: C_LN, v: P.map((p) => (p.nav > 0 && p.px > 0 ? (p.px / p.nav - 1) * 100 : null)), f: (v) => (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + ' %' }, { fmt: usd3, tip: usd4 })
+    const z = P[P.length - 1], a = P.find((p) => p.na > 0) || P[0]
+    const html = '<div class="rcols navcharts">' + A + B + '</div><p class="note">Read from the contract at ' + P.length + ' dates since launch (' + esc(H.url.replace(/^https?:\/\//, '').split('/')[0]) + '). Net assets ' +
+      (a.na > 0 ? (z.na >= a.na ? '+' : '−') + Math.abs((z.na / a.na - 1) * 100).toFixed(1) + ' % since ' + esc(cats[P.indexOf(a)]) : 'since launch') + ', NAV per token ' + (z.nav ? usd4(z.nav) : '–') +
+      '. <a class="lk" data-nachart="1" role="button" tabindex="0">Day-by-day detail ↗</a></p>'
+    state.navc = { fund: f.fund, html, at: Date.now() }
+    if (state.detail) renderReports()
+  }
   function renderReports() {
     if (state.deck) { PUT('reports').h = deckHtml(); return }
     const d = state.detail, f = cur(), sc = state.scan[state.selected], s = esc(d.symbol), m = state.me
@@ -2206,7 +2246,7 @@
       '<h1>' + esc(f.name) + ': fund report</h1><p class="lead">As of block ' + state.block.toLocaleString('en-US') + ', ' + esc(clock(state.chainTime, true)) + '. Every figure is read from the contracts or added up from their events.</p></div>' +
       (sc && sc.failed ? '<p class="dq">The event history could not be fully loaded from the public endpoint. Totals built from events may be incomplete; balances and NAV are unaffected.</p>' : '') +
       '<div class="rtiles">' +
-      '<div class="clk" data-nachart="1" role="button" tabindex="0" title="Show how net assets developed"><span class="k">Net assets</span><span class="v">' + amt(d.netAssets) + '</span><span class="s">mUSDC · <span class="nalink">history ↗</span></span></div>' + tile('NAV per token', usd(d.navPerToken), 'net assets / outstanding supply') +
+      '<div class="clk" data-nachart="1" role="button" tabindex="0" title="Show how net assets developed"><span class="k">Net assets</span><span class="v">' + amt(d.netAssets) + '</span><span class="s">mUSDC · <span class="nalink">history ↗</span></span></div>' + '<div class="clk" data-nachart="1" role="button" tabindex="0" title="Show how NAV per token developed"><span class="k">NAV per token</span><span class="v">' + usd(d.navPerToken) + '</span><span class="s">net assets / outstanding supply · <span class="nalink">history ↗</span></span></div>' +
       tile('Market price', open ? usd(d.marketPrice) : '–', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'market not open') +
       tile('Invested value', amt(d.investedValue), '<span class="pill warn">GP-reported</span>') +
       tile('Vault cash', amt(d.vaultCash), 'mUSDC, on-chain') + tile('Value created', sg(gain), 'reported value + proceeds − cost') +
@@ -2219,6 +2259,7 @@
       return '<button data-rfund="' + i + '" aria-pressed="' + (i === state.selected) + '"><b>' + esc(ff.symbol) + '</b><small>' + esc(ff.name) + (rl && rl.length ? ' · ' + esc(rl[rl.length - 1].period) : '') + '</small></button>' }).join('') + '</div>' + h
     h += '<div class="seg rsecs" id="rsub">' + [['overview', 'Overview'], ['portfolio', 'Portfolio companies'], ['risk', 'Risk and concentration'], ['returns', 'Returns']].map(([k, l]) => '<button data-rsub="' + k + '" aria-pressed="' + (sub === k) + '">' + l + '</button>').join('') + '</div>'
     if (sub !== 'overview') { h += sub === 'portfolio' ? pfView(f, d) + (state.rco ? '' : renderCompanies(f, d, s, true)) : sub === 'risk' ? riskView(f, d) : retView(f, d); PUT('reports').h = h; return }
+    h += navCharts(f)
     const fr = (k, v, cls, note) => '<tr class="' + (cls || '') + '"><td>' + k + (note ? ' <small>' + note + '</small>' : '') + '</td><td class="num">' + v + '</td></tr>'
     h += '<div class="rgrid"><div class="rsec"><div class="sechead"><h2>Statement of net assets</h2><small>mUSDC</small></div><div class="rtab"><table class="fin"><tbody>' +
       '<tr class="hd"><td colspan="2">Assets</td></tr>' +
