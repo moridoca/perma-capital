@@ -44,8 +44,10 @@ const uint = (x, what) => { try { const v = BigInt(x); if (v < 0n) throw 0; retu
 const sigOf = (x) => { if (typeof x !== 'string' || !/^0x[0-9a-fA-F]{130}$/.test(x)) bad('sig: expected 65 bytes hex'); return x }
 const why = (e) => (e && (e.reason || (e.revert && e.revert.args && e.revert.args[0]) || e.shortMessage || e.message)) || String(e)
 
-function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, maxFaucet = 1000000n * 10n ** 6n, perMinute = 30, wait = true }) {
+function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, maxFaucet = 1000000n * 10n ** 6n, perMinute = 30, wait = true, pollMs = 250 }) {
   const fac = new E.Contract(factory, FACTORY_ABI, wallet)
+  // ethers checks for a receipt every 4 s by default; Arbitrum makes a block about every 0.25 s.
+  if (wallet.provider && !(wallet.provider.pollingInterval <= pollMs)) wallet.provider.pollingInterval = pollMs
   const fdom = { name: 'PERMA Trading', version: '1', chainId, verifyingContract: factory }
   const hits = new Map()
   // One sender, one queue: transactions go out in order with locally counted nonces.
@@ -55,12 +57,19 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
     if (h.length >= perMinute) throw new HttpError(429, 'too many requests for ' + who + ': at most ' + perMinute + ' a minute')
     h.push(t); hits.set(k, h)
   }
-  const simulate = async (fn, args) => { try { await fn.staticCall(...args) } catch (e) { throw new HttpError(422, 'refused by the contract: ' + why(e)) } }
-  const submit = (fn, args) => {
+  // Simulate the call (eth_call) and estimate its gas at the same time, outside the send queue: a message the
+  // contract would refuse fails here, before anything is sent, so it costs the relay nothing. Both checks are
+  // needed: an estimate alone can pass for a call that reverts (seen on Hardhat for a replayed grant).
+  const estimate = async (fn, args) => {
+    try {
+      const [, g] = await Promise.all([fn.staticCall(...args), fn.estimateGas(...args)])
+      return (g * 15n) / 10n > g + 250000n ? (g * 15n) / 10n : g + 250000n
+    } catch (e) { throw new HttpError(422, 'refused by the contract: ' + why(e)) }
+  }
+  const submit = async (fn, args) => {
+    const gasLimit = await estimate(fn, args)
     const run = queue.then(async () => {
       if (nextNonce === null) nextNonce = await wallet.getNonce('pending')
-      let gasLimit
-      try { const g = await fn.estimateGas(...args); gasLimit = (g * 15n) / 10n > g + 250000n ? (g * 15n) / 10n : g + 250000n } catch (e) { throw new HttpError(422, 'refused by the contract: ' + why(e)) }
       try {
         const tx = await fn(...args, { gasLimit, nonce: nextNonce })
         nextNonce++
@@ -76,11 +85,17 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
     return { tx: tx.hash, block: rc.blockNumber, status: rc.status, gasUsed: String(rc.gasUsed) }
   }
   // Only accounts made by our factory: otherwise anyone could spend the relay's gas on any contract.
+  // An account's owner is immutable and the factory never forgets it, so a checked account stays valid.
+  const checked = new Map()
   const ownAccount = async (a) => {
+    const k = a.toLowerCase()
+    if (checked.has(k)) return checked.get(k)
     const acct = new E.Contract(a, ACCOUNT_ABI, wallet)
     let owner
     try { owner = await acct.owner() } catch (e) { bad('account: not a trading account') }
-    if ((await fac.accountOf(owner)).toLowerCase() !== a.toLowerCase()) bad('account: not made by this relay\'s factory')
+    if ((await fac.accountOf(owner)).toLowerCase() !== k) bad('account: not made by this relay\'s factory')
+    if (checked.size > 10000) checked.clear()
+    checked.set(k, acct)
     return acct
   }
 
@@ -96,7 +111,6 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
       const sig = sigOf(b.sig)
       if (E.verifyTypedData(fdom, TYPES.ENABLE, g, sig).toLowerCase() !== g.owner.toLowerCase()) throw new HttpError(401, 'not signed by the owner')
       limit(g.owner)
-      await simulate(fac.enableTradingBySig, [g, sig])
       const out = await done(await submit(fac.enableTradingBySig, [g, sig]))
       out.account = await fac.accountOf(g.owner)
       return out
@@ -106,7 +120,6 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
       const owner = addr(b && b.owner, 'owner'), key = addr(b.key, 'key'), nonce = uint(b.nonce, 'nonce'), deadline = uint(b.deadline, 'deadline'), sig = sigOf(b.sig)
       if (E.verifyTypedData(fdom, TYPES.REVOKE, { owner, key, nonce, deadline }, sig).toLowerCase() !== owner.toLowerCase()) throw new HttpError(401, 'not signed by the owner')
       limit(owner)
-      await simulate(fac.revokeKeyBySig, [owner, key, nonce, deadline, sig])
       return done(await submit(fac.revokeKeyBySig, [owner, key, nonce, deadline, sig]))
     },
 
@@ -120,7 +133,6 @@ function createRelay ({ wallet, factory, chainId, usdc = null, faucet = false, m
       const acct = await ownAccount(account)
       const signer = E.verifyTypedData({ name: 'PERMA TradingAccount', version: '1', chainId, verifyingContract: account }, TYPES.ORDER, o, sig)
       limit(account)
-      await simulate(acct.executeSigned, [o, sig])
       const out = await done(await submit(acct.executeSigned, [o, sig]))
       out.signer = signer
       return out
