@@ -1338,3 +1338,23 @@ body.na-open { overflow: hidden; }
 .gafund .ddauto { min-width: 260px; } .gafund .ddbtn { min-height: 44px; }
 .gafund .ddbtn, .gafund .ddtx b { font-family: var(--body); letter-spacing: normal; text-transform: none; }
 .gafund .ddtx small { text-transform: none; letter-spacing: normal; }
+
+/* ---------- One size for every control in the app ----------
+   Every field, dropdown and typed value: 40 px high, 14 px text, 10 px corners, full width in forms.
+   Numbers in the monospace face, words in the body face, both at the same size. */
+:root { --ctl-h: 40px; --ctl-fs: 14px; --ctl-r: 10px; }
+.fx, .fx.wide { grid-column: 1 / -1; }
+.fxin, .ofield { min-height: var(--ctl-h); height: var(--ctl-h); border-radius: var(--ctl-r); box-sizing: border-box; }
+.fxin input, .ofield input { height: calc(var(--ctl-h) - 2px) !important; }
+.fxin input, .ofield input, .ofield select, .field input, .field select, .uin input, .uin .uest { font-size: var(--ctl-fs) !important; font-weight: 500; padding: 0 !important; height: calc(var(--ctl-h) - 2px); }
+.fxin input:not([inputmode]), .field.txt input { font-family: var(--body); }
+.fxin input[inputmode], .ofield input, .uin input { font-family: var(--mono); }
+.fxin em, .ofield em, .field .unit, .uin .ut { font-size: 12px; }
+.uin { padding: 10px 14px; border-radius: var(--ctl-r); }
+.ddbtn, .ddauto .ddbtn, .fxpick .ddbtn, .gafund .ddbtn, .stcard .ddauto .ddbtn, .deckper .ddauto .ddbtn { min-height: var(--ctl-h); border-radius: var(--ctl-r); padding: 6px 14px; font-family: var(--body); }
+.ddtx b, .ddauto .ddtx b, .field .ddauto .ddtx b { font-size: var(--ctl-fs); font-family: var(--body); font-weight: 600; letter-spacing: normal; text-transform: none; }
+.ddtx small { font-size: 11.5px; } .ddbtn { padding: 4px 12px; }
+.pkin, .pk input, .pkfin .pk input, .pkamt .pkin, .pk > .pkin { height: var(--ctl-h); font-size: var(--ctl-fs) !important; border-radius: var(--ctl-r); padding: 0 14px; box-sizing: border-box; }
+.pk textarea, .pkdescw textarea, #rbuild textarea { font-size: var(--ctl-fs); border-radius: var(--ctl-r); padding: 12px 14px; }
+.pkseg { min-height: var(--ctl-h); box-sizing: border-box; border-radius: var(--ctl-r); } .pkseg button { font-size: 13px; padding: 4px; }
+.fxgrid { grid-template-columns: 1fr; }

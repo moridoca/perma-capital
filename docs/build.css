@@ -96,3 +96,6 @@ kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line)
 pre.json .jk { color: #8fb8ff; } pre.json .js { color: #b5e08a; } pre.json .jn { color: #f2c46d; } pre.json .jb { color: #e59ad8; }
 .lf small input[type="checkbox"] { width: auto; display: inline-block; margin: 0 6px 0 0; vertical-align: -2px; }
 .lab .btns > .btn { flex: 1 1 0; }
+/* one size for every control (as in the app) */
+.lf input, .lf select, .lf textarea { font-size: 14px; border-radius: 10px; padding: 0 12px; } .lf input, .lf select { height: 40px; } .lf textarea { padding: 10px 12px; }
+.lf .ddbtn { min-height: 40px; border-radius: 10px; }
