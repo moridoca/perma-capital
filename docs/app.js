@@ -1449,7 +1449,9 @@
 
   // One entry per rule: [state of the lamp, status html]. 'off' = needs attention or can be acted on now.
   const addonWhy = (d) => !d.addons ? 'This fund runs on an earlier contract without add-ons.' : !d.saleClosed ? 'Possible after the sale closes.' : ''
-  const voteWhat = (d) => { const k = Number(d.issueKind), x = d.addons, nm = x && x.name ? x.name : ''
+  // a proposal name is 'company · sector · deal', optionally followed by ' | ' and a description of the company
+  const splitName = (s) => { s = s || ''; const i = s.indexOf(' | '); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 3)] }
+  const voteWhat = (d) => { const k = Number(d.issueKind), x = d.addons, nm = x && x.name ? splitName(x.name)[0] : ''
     return k === 2 ? 'add the module ' + (nm ? '"' + nm + '" ' : '') + '(' + short(x ? x.target : '') + ')'
       : k === 3 ? 'add-on acquisition ' + (nm ? '"' + nm + '" ' : '') + 'for ' + amt(d.issueProposed) + ' mUSDC to ' + short(x ? x.target : '')
       : amt(d.issueProposed) + (k === 1 ? ' mUSDC from the surplus for a buyback' : ' new ' + d.symbol) }
@@ -3692,14 +3694,15 @@
     if (d && d.issuanceVoteActive) {
       n++
       const share = d.eligibleSupply > 0n ? Number((d.issueYes * 10000n) / d.eligibleSupply) / 100 : 0
-      h += '<div class="card hi"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': ' + esc(voteWhat(d)) + '</h3><span class="pill live">vote #' + d.issueProposalId + '</span></div>' +
+      const vdesc = d.addons && Number(d.issueKind) >= 2 ? splitName(d.addons.name)[1] : ''
+      h += '<div class="card hi"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': ' + esc(voteWhat(d)) + '</h3><span class="pill live">vote #' + d.issueProposalId + '</span></div>' + (vdesc ? '<p class="gdesc">' + esc(vdesc) + '</p>' : '') +
         '<dl class="kv"><dt>Yes votes</dt><dd>' + amt(d.issueYes) + ' of ' + amt(d.eligibleSupply) + ' eligible (' + share.toFixed(1) + '%)</dd><dt>Closes in</dt><dd>' + dur(Math.max(0, Number(d.issueDeadline) - t)) + '</dd></dl>' +
         '<div class="meter"><i style="width:' + Math.min(100, share) + '%"></i><b style="left:50%"></b></div><p class="note">The marker is the threshold: more than 50% of eligible supply. Vote and approve below.</p></div>'
     }
     const ax = d && d.addons
     if (ax && ax.amount > 0n && ax.expiry >= t) {
       n++
-      h += '<div class="card"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': add-on acquisition approved</h3><span class="pill live">to close</span></div><dl class="kv"><dt>Target</dt><dd>' + esc(ax.aName || '–') + '</dd><dt>Price</dt><dd>' + amt(ax.amount) + ' mUSDC to ' + link(ax.seller) + '</dd><dt>Lapses in</dt><dd>' + dur(ax.expiry - t) + '</dd></dl><p class="note">Holders approved it; the GP closes it or drops it below.</p></div>'
+      h += '<div class="card"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': add-on acquisition approved</h3><span class="pill live">to close</span></div><dl class="kv"><dt>Target</dt><dd>' + esc(splitName(ax.aName)[0] || '–') + '</dd>' + (splitName(ax.aName)[1] ? '<dt>What it does</dt><dd>' + esc(splitName(ax.aName)[1]) + '</dd>' : '') + '<dt>Price</dt><dd>' + amt(ax.amount) + ' mUSDC to ' + link(ax.seller) + '</dd><dt>Lapses in</dt><dd>' + dur(ax.expiry - t) + '</dd></dl><p class="note">Holders approved it; the GP closes it or drops it below.</p></div>'
     }
     state.funds.forEach((x, i) => {
       if (i !== state.selected || /^0x0+$/.test(x.pendingGP || '0x0')) return
@@ -3717,7 +3720,7 @@
     let g = '<section class="sec"><div class="sechead"><h2>Add-ons</h2><small>approved by holders</small></div>' + (!ax ? '<p class="note">This fund runs on an earlier contract without modules or add-on acquisitions.</p>' :
       !mods.length && !acqs.length ? '<p class="note">No module and no add-on acquisition yet. The GP proposes them under What you can do; holders vote.</p>' :
       '<div class="list">' + mods.map((m) => '<div class="row"><span class="gi gaddon">' + gIcon('puzzle') + '</span><span class="grow"><span class="t">' + esc(m.name || 'Module') + '</span><br><span class="d">module · ' + link(m.addr) + '</span></span><span class="r"><span class="pill' + (m.on ? ' ok' : '') + '">' + (m.on ? 'active' : 'retired') + '</span></span></div>').join('') +
-        acqs.map((a) => { const [nm, ...tg] = (a.name || 'Acquisition').split(' · '); return '<div class="row"><span class="gi gaddon">' + gIcon('build') + '</span><span class="grow"><span class="t">' + esc(nm) + tg.map((x) => ' <span class="pill">' + esc(x) + '</span>').join('') + '</span><br><span class="d">acquisition · ' + clock(a.at, true) + ' · seller ' + link(a.seller) + '</span></span><span class="r num">' + amt(a.amount) + ' mUSDC</span></div>' }).join('') + '</div>') + '</section>' +
+        acqs.map((a) => { const [lab, ds] = splitName(a.name || 'Acquisition'), [nm, ...tg] = lab.split(' · '); return '<div class="row"><span class="gi gaddon">' + gIcon('build') + '</span><span class="grow"><span class="t">' + esc(nm) + tg.map((x) => ' <span class="pill">' + esc(x) + '</span>').join('') + '</span><br>' + (ds ? '<span class="d gdesc2">' + esc(ds) + '</span><br>' : '') + '<span class="d">acquisition · ' + clock(a.at, true) + ' · seller ' + link(a.seller) + '</span></span><span class="r num">' + amt(a.amount) + ' mUSDC</span></div>' }).join('') + '</div>') + '</section>' +
       '<section class="sec"><div class="sechead"><h2>Valuations</h2><small>' + esc(f.name) + '</small></div>' +
       (marks.length ? '<div class="list">' + marks.slice(-8).reverse().map((e) => '<div class="row"><span class="grow"><span class="t">' + esc(e.args[2] || 'Revaluation') + '</span><br><span class="d num">' + amt(e.args[0]) + ' → ' + amt(e.args[1]) +
         (e.args[0] > 0n ? ' (' + pcs(num(e.args[1]) / num(e.args[0]) - 1) + ')' : '') + '</span><br><span class="d">' + esc(sc.ts[e.block] !== undefined ? clock(sc.ts[e.block], true) : 'block ' + e.block) + ' · reported by the GP</span></span></div>').join('') + '</div>'
@@ -4586,7 +4589,7 @@
       steps: async (c, v) => { if (!v.memo) throw new Error('Name the target.'); return [['Proposing the acquisition of ' + v.memo, c.fund, 'proposeAcquisition', [v.to, v.a, v.memo]]] } },
     { id: 'acqclose', tab: 'gp', gp: true, title: 'Close the approved acquisition', lead: 'Pays the approved price to the seller and books it at cost in the portfolio.', btn: 'Close the deal', fields: [],
       why: (d) => addonWhy(d) || (d.addons.amount === 0n ? 'Holders have not approved an acquisition.' : d.addons.expiry < now() ? 'The approval lapsed.' : d.addons.amount > d.freeCash ? 'Free vault cash is below the price.' : ''),
-      pre: (d) => d.addons && d.addons.amount > 0n ? '"' + d.addons.aName + '": ' + amt(d.addons.amount) + ' mUSDC to ' + short(d.addons.seller) + ' · approval lapses in ' + dur(Math.max(0, d.addons.expiry - now())) : '',
+      pre: (d) => d.addons && d.addons.amount > 0n ? '"' + splitName(d.addons.aName)[0] + '": ' + amt(d.addons.amount) + ' mUSDC to ' + short(d.addons.seller) + ' · approval lapses in ' + dur(Math.max(0, d.addons.expiry - now())) : '',
       steps: async (c) => [['Closing the acquisition', c.fund, 'closeAcquisition', []]] },
     { id: 'acqdrop', tab: 'gp', gp: true, title: 'Drop the approved acquisition', lead: 'The GP walks away; no cash moves.', btn: 'Drop', ghost: true, fields: [],
       why: (d) => addonWhy(d) || need(d.addons.amount > 0n, 'No approved acquisition is open.'),
@@ -4861,6 +4864,17 @@
   // own list, kept in this browser; the examples are fictitious and have no seller until one is chosen.
   const SECTORS = ['Hospitality', 'Real estate', 'Agriculture', 'Food & beverage', 'Healthcare', 'Software', 'Industrial', 'Consumer', 'Services', 'Energy', 'Other']
   const DEALS = [['addon', 'Add-on', 'bolted onto a company the fund owns'], ['platform', 'Platform', 'a new stand-alone holding'], ['stake', 'Minority stake', 'a share, not control']]
+  const DEAL_INFO = {
+    platform: ['The fund buys a company as a new stand-alone holding: the base that later deals build on.',
+      'Usually the first and larger deal in a sector or region. It brings management, systems and a brand that add-ons can use.',
+      'Holders should look at: the management staying on, the price against earnings (price / EBITDA), and room to grow by add-ons.'],
+    addon: ['The fund buys a smaller company and merges it into one it already owns.',
+      'Value comes from synergies: shared management, purchasing, booking or IT; often bought at a lower multiple than the platform.',
+      'Holders should look at: how it fits the platform, the cost savings named, and the integration effort.'],
+    stake: ['The fund buys a share of a company, without control.',
+      'Less money at risk and the current owners stay in charge; the fund has limited say and depends on their decisions.',
+      'Holders should look at: the share bought, rights agreed (board seat, veto, exit), and how the stake can be sold later.']
+  }
   const PIPE_EX = [
     { name: 'Hotel am Markt GmbH', sector: 'Hospitality', city: 'Marburg', ask: 1500000, rev: 2100000, ebitda: 310000, staff: 28, desc: '42-room city hotel on the market square with a small restaurant; owner retiring, no successor.', ex: true },
     { name: 'Landgasthof Lahnblick', sector: 'Hospitality', city: 'Gießen', ask: 900000, rev: 1200000, ebitda: 160000, staff: 14, desc: 'Country inn with 18 rooms and a terrace on the Lahn; strong weekend and event business.', ex: true },
@@ -4870,7 +4884,7 @@
   ]
   const pipeGet = () => { try { return JSON.parse(store.get('perma.pipeline') || '[]') } catch (e) { return [] } }
   const pipeAll = () => pipeGet().concat(PIPE_EX.filter((x) => !pipeGet().some((y) => y.name === x.name)))
-  const PK = { acq: { co: '', oname: '', sec: '', deal: '', plat: '', sel: '', px: '' }, mod: { kind: 'vault', item: '' } }
+  const PK = { acq: { co: '', oname: '', sec: '', deal: '', plat: '', sel: '', px: '', desc: '', descAuto: true }, mod: { kind: 'vault', item: '' } }
   // a styled dropdown over a native select: the select keeps the value and fires change, the button and list show it
   const ddOnly = (p, opts) => '<div class="dd"><select class="ddnat" data-p="' + p + '" tabindex="-1" aria-hidden="true">' + opts + '</select><button type="button" class="ddbtn" data-dd aria-haspopup="listbox"></button></div>'
   const sel = (p, label, opts, help) => '<div class="pk"><span>' + label + '</span>' + ddOnly(p, opts) + (help ? '<small class="pkhelp">' + help + '</small>' : '') + '</div>'
@@ -4879,9 +4893,11 @@
     if (kind === 'acq') return '<div class="pick" data-pick="acq">' +
       '<div class="pkrow">' + sel('co', 'Company', '') + sel('sec', 'Sector', '') + '</div>' +
       '<div class="pkcard" data-pcard hidden></div>' +
+      '<label class="pk pkdescw"><span>What the company does <em data-pdesccnt></em></span><textarea data-pdesc rows="3" maxlength="400" placeholder="Business, size, location, why it is for sale and why it fits the fund. Holders read this in the vote."></textarea></label>' +
       '<div class="pkrow pkother" hidden><label class="pk"><span>Company name</span><input data-pother placeholder="Name of the company" autocomplete="off" spellcheck="false"></label><div class="pk"><span>&nbsp;</span><small class="pkhelp">To keep it for next time, add it to the pipeline below.</small></div></div>' +
-      '<div class="pkrow"><div class="pk"><span>Deal</span><div class="pkseg" role="group">' + DEALS.map(([k, l, t]) => '<button type="button" data-pdeal="' + k + '" title="' + esc(t) + '">' + l + '</button>').join('') + '</div><small class="pkhelp" data-pdealhelp></small></div>' +
+      '<div class="pkrow"><div class="pk"><span>Deal</span><div class="pkseg" role="group">' + DEALS.map(([k, l, t]) => '<button type="button" data-pdeal="' + k + '" title="' + esc(t) + '">' + l + '</button>').join('') + '</div></div>' +
         '<div class="pk pkplat"><span>Bolt onto</span>' + ddOnly('plat', '') + '<small class="pkhelp" data-pplathelp></small></div></div>' +
+      '<div class="pkdeal" data-pdealhelp></div>' +
       '<div class="pkrow">' + '<div class="pk"><span>Seller wallet</span>' + ddOnly('sel', '') + '<input class="pkin" data-pmirror="to" placeholder="0x… wallet that receives the price" autocomplete="off" spellcheck="false" hidden>' + '<small class="pkhelp">Receives the price when the GP closes the deal. Holders see it in the vote.</small></div>' +
         '<div class="pk"><span>Price</span>' + ddOnly('px', '') + '<label class="pkamt" hidden>' + '<input class="pkin" data-pmirror="a" placeholder="0" autocomplete="off" spellcheck="false" inputmode="decimal">' + '<em>mUSDC</em></label><small class="pkhelp" data-ppxhelp></small></div></div>' +
       '<details class="pknew"><summary>Add a company to the pipeline</summary><div class="pkrow">' +
@@ -4907,12 +4923,15 @@
       setOpts(box.querySelector('[data-p="sec"]'), opt('', 'Choose a sector…', !P.sec) + SECTORS.map((x) => opt(x, x, P.sec === x, '', '', SEC_HUE[x])).join(''))
       box.querySelector('.pkother').hidden = P.co !== '__other'
       pickCard(box, pipe.find((c) => c.name === P.co))
+      const ta = box.querySelector('[data-pdesc]'); if (ta !== document.activeElement && ta.value !== P.desc) ta.value = P.desc
+      box.querySelector('[data-pdesccnt]').textContent = P.desc.length ? P.desc.length + ' / 400' : 'shown to holders'
       const plats = ax ? [...new Set(ax.acqs.map((a) => a.name.split(' · ')[0]))] : []
       // an add-on attaches to a company the fund owns: with none yet, the first deal is a platform
       if (!P.dealSet || (P.deal === 'addon' && !plats.length)) P.deal = plats.length ? 'addon' : 'platform'
       box.querySelectorAll('[data-pdeal]').forEach((b) => { const off = b.dataset.pdeal === 'addon' && !plats.length
         b.setAttribute('aria-pressed', String(b.dataset.pdeal === P.deal)); b.disabled = off; b.title = off ? 'The fund owns no company yet: an add-on needs one to attach to' : DEALS.find((x) => x[0] === b.dataset.pdeal)[2] })
-      box.querySelector('[data-pdealhelp]').textContent = (DEALS.find((x) => x[0] === P.deal) || ['', '', ''])[2].replace(/^./, (c) => c.toUpperCase()) + '.'
+      const di = DEAL_INFO[P.deal] || ['', '', ''], dh = '<b>' + esc(di[0]) + '</b><span>' + esc(di[1]) + '</span><span class="pkchk">' + esc(di[2]) + '</span>'
+      const dhel = box.querySelector('[data-pdealhelp]'); if (dhel.dataset.h !== dh) { dhel.innerHTML = dh; dhel.dataset.h = dh }
       const platWrap = box.querySelector('.pkplat'), platEl = box.querySelector('[data-p="plat"]')
       platWrap.classList.toggle('off', P.deal !== 'addon')
       setOpts(platEl, plats.length ? opt('', 'Choose the company it joins…', !P.plat) + plats.map((x) => opt(x, x, P.plat === x, 'owned by the fund')).join('') : opt('', 'No company owned yet', true))
@@ -4966,10 +4985,11 @@
       box.querySelector('[data-pmirror="to"]').hidden = PK.acq.sel !== '__type'
       box.querySelector('.pkamt').hidden = PK.acq.px !== '__type'
     } else box.querySelector('.pkcustom').hidden = PK.mod.kind !== 'custom'
-    const name = raw('memo'), to = raw('to'), a = raw('a'), okTo = E.isAddress(to), parts = name.split(' · ')
+    const [name, desc] = splitName(raw('memo')), to = raw('to'), a = raw('a'), okTo = E.isAddress(to), parts = name.split(' · ')
     const line = (l, v, ok) => '<div class="pksl"><span>' + l + '</span><b class="' + (ok ? '' : 'miss') + '">' + v + '</b></div>'
     const h = '<div class="pksh"><span>Holders vote on</span>' + (acq ? '<em>' + esc(DEALS.find((x) => x[0] === PK.acq.deal) ? DEALS.find((x) => x[0] === PK.acq.deal)[1] : '') + '</em>' : '<em>module</em>') + '</div>' +
       '<div class="pkst">' + (name ? esc(parts[0]) + parts.slice(1).map((x) => ' <span class="pill">' + esc(x) + '</span>').join('') : '<i>' + (acq ? 'Choose or name a company' : 'Choose a module') + '</i>') + '</div>' +
+      (acq ? (desc ? '<p class="pksd">' + esc(desc) + '</p>' : '<p class="pksd none">No description: holders see only the name.</p>') : '') +
       (acq ? line('Price', a && Number(a) > 0 ? esc(Number(a).toLocaleString('en-US', { maximumFractionDigits: 6 })) + ' mUSDC' : 'not chosen', a && Number(a) > 0) : '') +
       line(acq ? 'Paid to' : 'Contract', okTo ? esc(to.slice(0, 8) + '…' + to.slice(-6)) : to ? 'not a valid address' : 'not chosen', okTo)
     const el = box.querySelector('[data-psum]'); if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h }
@@ -5028,7 +5048,8 @@
       if (co && !P.sec) P.sec = co.sector || ''
       const name = co ? co.name : P.co === '__other' ? P.oname.trim() : ''
       const deal = P.deal === 'addon' ? (P.plat ? 'add-on to ' + P.plat : 'add-on') : P.deal === 'stake' ? 'minority stake' : 'platform'
-      if (name) put('memo', [name, P.sec, deal].filter(Boolean).join(' · '))
+      const ds = (P.desc || '').replace(/\s+/g, ' ').replace(/ \| /g, ' / ').trim()
+      if (name) put('memo', [name, P.sec, deal].filter(Boolean).join(' · ') + (ds ? ' | ' + ds : ''))
       if (P.sel && P.sel !== '__type') put('to', P.sel)
       if (P.sel === '__type' && P.changed === 'sel') { put('to', ''); const m = box.querySelector('[data-pmirror="to"]'); m.value = ''; setTimeout(() => m.focus(), 0) }
       if (P.px && P.px !== '__type') put('a', E.formatUnits(BigInt(P.px.split(':')[1]), D))
@@ -5040,12 +5061,15 @@
     }
     pickRefresh(); updateActions()
   }
+  document.addEventListener('input', (e) => { const t = e.target; if (!t.hasAttribute || !t.hasAttribute('data-pdesc')) return
+    PK.acq.desc = t.value; PK.acq.descAuto = false; document.querySelectorAll('[data-pdesc]').forEach((x) => { if (x !== t) x.value = t.value }); pickApply(t.closest('[data-pick]')) })
   document.addEventListener('input', (e) => { const t = e.target; if (!t.hasAttribute || !t.hasAttribute('data-pother')) return
     PK.acq.oname = t.value; document.querySelectorAll('[data-pother]').forEach((x) => { if (x !== t) x.value = t.value }); pickApply(t.closest('[data-pick]')) })
   document.addEventListener('change', (e) => {
     const t = e.target, box = t.closest && t.closest('[data-pick]'); if (!box || !t.dataset.p || t.dataset.p === 'nsec') return
     const P = PK[box.dataset.pick]; P[t.dataset.p] = t.value; P.touched = true; P.changed = t.dataset.p
     if (t.dataset.p === 'co') { const co = pipeAll().find((c) => c.name === t.value); P.sec = co ? co.sector || '' : P.sec; P.sel = co && co.seller ? co.seller : ''
+      if (P.descAuto || !P.desc) { P.desc = co && co.desc ? co.desc : ''; P.descAuto = true }
       if (/^ask:/.test(P.px)) P.px = co && co.ask ? 'ask:' + BigInt(Math.round(co.ask)) * U6 : ''
       if (t.value === '__other') setTimeout(() => { const i = box.querySelector('[data-pother]'); if (i) i.focus() }, 0) }
     if (t.dataset.p === 'kind') P.item = ''

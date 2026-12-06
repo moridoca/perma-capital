@@ -1272,3 +1272,12 @@ body.na-open { overflow: hidden; }
 .pkf span { font-family: var(--mono); font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); } .pkf b { font-family: var(--mono); font-weight: 500; font-size: 13.5px; }
 .pk textarea { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; resize: vertical; width: 100%; box-sizing: border-box; }
 .pk3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* Govern picker: description of the company and what the deal type means */
+.pkdescw > span { display: flex; justify-content: space-between; } .pkdescw em { font-style: normal; letter-spacing: .04em; text-transform: none; color: var(--faint); }
+.pkdescw textarea { font: inherit; font-size: 13.5px; line-height: 1.5; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; resize: vertical; min-height: 66px; outline: none; }
+.pkdescw textarea:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.pkdeal { display: flex; flex-direction: column; gap: 4px; padding: 11px 14px; border-radius: 12px; background: var(--panel); border-left: 3px solid var(--accent); font-size: 13px; line-height: 1.45; }
+.pkdeal b { font-weight: 600; } .pkdeal span { color: var(--muted); } .pkdeal .pkchk { color: var(--ink); font-size: 12.5px; }
+.pksd { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink); } .pksd.none { color: var(--faint); font-size: 12.5px; }
+.gdesc { margin: 0 0 10px; font-size: 13.5px; line-height: 1.5; color: var(--ink); } .gdesc2 { white-space: normal; }
