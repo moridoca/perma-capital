@@ -2,8 +2,9 @@
  "name": "perma-capital-tests",
  "private": true,
  "scripts": {
-  "test": "node compile-uni.js && node compile-all.js && node pool.test.js && FLIP=1 node pool.test.js && node fund.test.js && node accounts.test.js && node relay.test.js && node vault-config.test.js && node reports.test.js && node strategy.test.js",
-  "serve": "node compile-uni.js && node compile-all.js && node serve.js"
+  "test": "node ../scripts/docs/generate.js --check && node compile-uni.js && node compile-all.js && node pool.test.js && FLIP=1 node pool.test.js && node fund.test.js && node accounts.test.js && node relay.test.js && node vault-config.test.js && node reports.test.js && node strategy.test.js",
+  "serve": "node compile-uni.js && node compile-all.js && node serve.js",
+  "docs": "node ../scripts/docs/generate.js"
  },
  "dependencies": {
   "@uniswap/v4-core": "1.0.2",

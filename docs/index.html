@@ -38,6 +38,9 @@ a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: un
 main > section, .view { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 @media (max-width: 520px) { .rolechip span { max-width: 92px; overflow: hidden; text-overflow: ellipsis; } }
 .fpanel { left: 12px; right: 12px; top: 64px; }
+.topnav .navlink { color: var(--muted); font-size: 14px; font-weight: 500; padding: 8px 10px; border-radius: 8px; } .topnav .navlink:hover { color: var(--ink); background: var(--panel); text-decoration: none; }
+.topnav .navsep { width: 1px; height: 18px; background: var(--line); margin: 0 6px; }
+nav.tabs .navlink { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 2px 8px; font-size: 10.5px; font-weight: 600; color: var(--faint); } nav.tabs .navlink:hover { text-decoration: none; color: var(--ink); }
 .toast { pointer-events: none; }
 .card.in { border-color: #2A3550; background: var(--info-soft); }
 .field.txt input { font-size: 13.5px; font-weight: 400; padding: 10px 0; }
@@ -167,6 +170,6 @@ main > section, .view { display: flex; flex-direction: column; gap: 22px; min-wi
 
 <script src="vendor/ethers.umd.min.js"></script>
 <script src="config.js?v=16"></script>
-<script src="app.js?v=54"></script>
+<script src="app.js?v=55"></script>
 </body>
 </html>
