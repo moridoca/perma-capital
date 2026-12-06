@@ -73,12 +73,13 @@ window.PERMA_NETWORKS = {
       'https://arbitrum-sepolia.gateway.tenderly.co'
     ],
     explorer: 'https://sepolia.arbiscan.io',
-    // Current contracts (management fee without end date), deployed 6 Dec 2026 with docs/deploy-funds.html; mUSDC,
-    // the report registry and the vault implementation are those of 3 Dec 2026. Record: scripts/perma/arbitrum-sepolia-deployment.json.
-    // The funds of 3 Dec 2026 (fee capped at 10 tranches) stay on chain: umbrella 0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912.
-    umbrella: '0x9Bd6afF5B8C87EFE17A732A373cDE0535d4ab2C8',
+    // Current contracts (no dividends, management fee without end date), deployed 6 Dec 2026 (evening) with docs/deploy-funds.html;
+    // mUSDC and the report registry are those of 3 Dec 2026. Record: scripts/perma/arbitrum-sepolia-deployment.json.
+    // Earlier funds stay on chain: umbrella 0x9Bd6afF5B8C87EFE17A732A373cDE0535d4ab2C8 (6 Dec, with dividends) and
+    // 0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912 (3 Dec, fee capped at 10 tranches).
+    umbrella: '0x9Eea2cDb0421E8b2a50f5FB2e146EcB65f2e1804',
     usdc: '0xfE73526704Be07812131eeC152548b0F47e46841',
-    deployBlock: 335571325,
+    deployBlock: 335591858,
     logChunk: 50000,
     batch: 10,
     pollMs: 2000,
@@ -86,10 +87,10 @@ window.PERMA_NETWORKS = {
     // Arbitrum ignores the tip and charges only the base fee (0.02 gwei on 21 Nov 2026).
     // The cap only has to stay above it; a lower cap means less gas has to sit in the trading key.
     fees: { priorityGwei: '0', maxGwei: '0.2' },
-    // TradingAccountFactory with EIP-712 signatures, tied to the umbrella of 6 Dec 2026 (deploy-funds.html); the factory
-    // for the earlier funds was 0x452671B65FE835fdbD748C27B7Ee86C263Fe78E5
-    tradingAccounts: '0xE788831Bd1062Ef8318D06Eb0189Bb51d71A3824',
-    tkBlock: 335571443,
+    // TradingAccountFactory with EIP-712 signatures, tied to the current umbrella (deploy-funds.html); factories of the
+    // earlier funds: 0xE788831Bd1062Ef8318D06Eb0189Bb51d71A3824, 0x452671B65FE835fdbD748C27B7Ee86C263Fe78E5
+    tradingAccounts: '0x1e4E28dEcF8DeE61f47bA1c8D9b7116ba863E962',
+    tkBlock: 335592061,
     // Relay for gas-less fast trading: relay/api/relay.js on Vercel (project perma-relay), gas paid by 0xb0e9…7Bb2.
     // Empty = none, the trading key then sends its own transactions and needs a little ETH.
     relay: 'https://perma-relay.vercel.app',
@@ -99,9 +100,10 @@ window.PERMA_NETWORKS = {
     // deployed 3 Dec 2026 with docs/deploy-vaults.html. Earlier factories stay on chain with their vaults:
     // 0x6299c44FC473720012e3281FfDC8C5B6B5642793 (Uniswap periphery, fixed band), 0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181
     // (configurable, FundPool positions) and 0x97aA64650467703aF2b906F2267a298c15Ecc499 (fixed terms).
-    // VaultFactory for the funds of 6 Dec 2026 (same Vault implementation); the one of 3 Dec 2026: 0x5998Ffb5A45e167DadcA052f2523362677a57ec5
-    vaults: '0x12fA79d4eabB60D1AD16eef98C4ed1C19bdFa873',
-    vaultsBlock: 335571468, // the factory's deploy block: vault events are read from here
+    // VaultFactory for the current funds, with its own vault implementation (no dividend collection); earlier factories:
+    // 0x12fA79d4eabB60D1AD16eef98C4ed1C19bdFa873 (6 Dec), 0x5998Ffb5A45e167DadcA052f2523362677a57ec5 (3 Dec)
+    vaults: '0x0dEDEeeC3762f72c749226e0D5615DF8bc2Ba50d',
+    vaultsBlock: 335592295, // the factory's deploy block: vault events are read from here
     // Uniswap's own v4 deployment on Arbitrum Sepolia (scripts/perma/uniswap-v4-deployments.json, checked on-chain).
     uniswap: { positionManager: '0xAc631556d3d4019C95769033B5E719dD77124BAc', universalRouter: '0xefd1d4bd4cf1e86da286bb4cb1b8bced9c10ba47', permit2: '0x000000000022D473030F116dDEE9F6B43aC78BA3', stateView: '0x9d467fa9062b6e9b1a46e26007ad82db116c67cb', quoter: '0x421A00F1d80D41a8904Ba6079A92A848696f331E', app: null },
     // ReportRegistry: off-chain financials anchored by hash

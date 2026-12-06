@@ -33,22 +33,22 @@ until they are redeployed with `scripts/perma/deploy_arbitrum_sepolia.ts`.
 ## Live deployment (Arbitrum Sepolia, chain id 421614)
 
 The Uniswap v4 version (each sub-fund's market is a pool in Uniswap's PoolManager) with the security-audit fixes of
-issue #1 (queued capital deployment with a one-third veto, mark limit) and the management fee without an end date,
-deployed 6 Dec 2026 (the funds of 3 Dec 2026, whose fee stops after 10 tranches, stay on chain). Demo clock: one year = 1 hour,
+issue #1 (queued capital deployment with a one-third veto, mark limit) the management fee without an end date and no dividends,
+deployed 6 Dec 2026 (earlier funds stay on chain: those of 3 Dec 2026, whose fee stops after 10 tranches, and those of 6 Dec 2026 with dividends). Demo clock: one year = 1 hour,
 one voting period = 3 minutes. The dashboard opens with this network.
 
 | Contract | Address |
 |---|---|
-| UmbrellaFactory | `0x9Bd6afF5B8C87EFE17A732A373cDE0535d4ab2C8` |
+| UmbrellaFactory | `0x9Eea2cDb0421E8b2a50f5FB2e146EcB65f2e1804` |
 | MockUSDC | `0xfE73526704Be07812131eeC152548b0F47e46841` |
-| TradingAccountFactory (fast trading) | `0xE788831Bd1062Ef8318D06Eb0189Bb51d71A3824` |
-| VaultFactory | `0x12fA79d4eabB60D1AD16eef98C4ed1C19bdFa873` |
+| TradingAccountFactory (fast trading) | `0x1e4E28dEcF8DeE61f47bA1c8D9b7116ba863E962` |
+| VaultFactory | `0x0dEDEeeC3762f72c749226e0D5615DF8bc2Ba50d` |
 | ReportRegistry | `0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1` |
-| Perma Buyout (pBUY) | `0x99C09b3479899b19bdB18f1B5cE5E2b25Bd33430` |
-| Perma Growth (pGRO) | `0x0530ab9176b5F719C932263FC31bb3275dF6f4B1` |
-| Perma Agriculture (pAGR) | `0xBC8076ce4cafdAc906d4644C1D4b223d8355acBd` |
+| Perma Buyout (pBUY) | `0xCC2ffccDe27A7877d2b5E097Eb37740fCbdA6044` |
+| Perma Growth (pGRO) | `0x8af27b372fC9b5185b9352bc82f5B1b66425c62f` |
+| Perma Agriculture (pAGR) | `0xef1C0e5338DA0F43a8CfB47d401fF24109347c81` |
 
-All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`; the funds of 3 Dec 2026: `scripts/perma/arbitrum-sepolia-deployment-2026-12-03-feecap.json`; the earlier order-book deployment (22 Nov 2026): `scripts/perma/arbitrum-sepolia-deployment-2026-11-22-orderbook.json`.
+All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`; earlier funds: `scripts/perma/arbitrum-sepolia-deployment-2026-12-06-dividends.json` and `scripts/perma/arbitrum-sepolia-deployment-2026-12-03-feecap.json`; the earlier order-book deployment (22 Nov 2026): `scripts/perma/arbitrum-sepolia-deployment-2026-11-22-orderbook.json`.
 
 ## Earlier deployment (Sepolia, chain id 11155111)
 
@@ -183,7 +183,7 @@ how long each transaction took.
 Redeployed on 22 Nov 2026 with the order book, the surplus pot and the vaults (block 331,747,291). The
 Uniswap v4 version of this branch needs a new run of the script: it builds on Uniswap's PoolManager on
 Arbitrum Sepolia (`0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317`) and needs solc 0.8.26+ with EVM version cancun.
-All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`; the funds of 3 Dec 2026: `scripts/perma/arbitrum-sepolia-deployment-2026-12-03-feecap.json`; the earlier order-book deployment (22 Nov 2026): `scripts/perma/arbitrum-sepolia-deployment-2026-11-22-orderbook.json`. The whole deployment
+All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`; earlier funds: `scripts/perma/arbitrum-sepolia-deployment-2026-12-06-dividends.json` and `scripts/perma/arbitrum-sepolia-deployment-2026-12-03-feecap.json`; the earlier order-book deployment (22 Nov 2026): `scripts/perma/arbitrum-sepolia-deployment-2026-11-22-orderbook.json`. The whole deployment
 (9 transactions) cost about 0.0008 ETH.
 
 ## Running it yourself
