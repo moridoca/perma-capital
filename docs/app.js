@@ -4520,6 +4520,16 @@
       why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A vote on new tokens is already running.' : '',
       pre: (d) => 'Already approved, not offered yet: ' + amt(d.issuanceApproved) + ' (can be offered now ' + amt(d.issuable) + ') · at most ' + amt(d.eligibleSupply / 10n) + ' per vote',
       steps: async (c, v) => [['Proposing the issue of new tokens', c.fund, 'proposeIssuance', [v.a]]] },
+    { id: 'bbpropose', tab: 'gp', gp: true, title: 'Propose a buyback', lead: 'Ask holders to release mUSDC from the surplus pot (the fees the fund\'s liquidity earned) for buying tokens back in the pool. It is the pot\'s only use: the fund pays no dividends.', btn: 'Start the vote',
+      fields: [F.usdc('a')],
+      why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A holder vote is already running.' : d.surplus <= d.buybackApproved ? 'The surplus pot has nothing that is not approved yet: collect the pool fees first.' : '',
+      pre: (d) => 'Surplus pot: ' + amt(d.surplus) + ' mUSDC · already approved for buybacks: ' + amt(d.buybackApproved),
+      steps: async (c, v) => [['Proposing a buyback from the surplus', c.fund, 'proposeSurplusUse', [1, v.a]]] },
+    { id: 'bbexec', tab: 'gp', gp: true, title: 'Buy back and burn', lead: 'Spend approved surplus on tokens in the pool and burn them. Only while the pool is below NAV, at most NAV per token on average, so NAV per token rises for every holder.', btn: 'Buy back',
+      fields: [F.usdc('a')],
+      why: (d) => !d.saleClosed ? 'Opens with the market.' : d.buybackApproved === 0n ? 'Holders have not approved a buyback.' : d.marketPrice >= d.navPerToken ? 'The pool is at or above NAV: a buyback runs only below NAV.' : '',
+      pre: (d) => 'Approved: ' + amt(d.buybackApproved) + ' mUSDC · pool ' + usd(d.marketPrice) + ' · NAV ' + usd(d.navPerToken),
+      steps: async (c, v) => [['Buying back and burning', c.fund, 'buyback', [v.a]]] },
     { id: 'offer', tab: 'gp', gp: true, title: 'Offer approved new tokens', lead: 'Mints approved tokens into a range of about 6% that starts just above the pool price. Buyers take them only as they lift the price through it. Only while the pool is at or above NAV.', btn: 'Offer in the pool', fields: [F.tok('a')],
       why: (d) => !d.saleClosed ? 'Opens with the market.' : d.issuable === 0n ? 'Nothing can be offered now (nothing approved, the approval lapsed, or the yearly limit is used up).' : d.marketPrice < d.navPerToken ? 'The pool is below NAV: new tokens would sell below what they are worth.' : '',
       pre: (d) => 'Can be offered now: ' + amt(d.issuable) + ' ' + d.symbol + ' · pool ' + usd(d.marketPrice) + ' · NAV ' + usd(d.navPerToken),
@@ -4790,6 +4800,35 @@
   const ofield = (k, label, unit) => '<label class="ofield"><span>' + label + '</span><input data-k="' + k + '" inputmode="decimal" autocomplete="off" placeholder="0.00"><em' + (unit ? '>' + unit : ' data-unit="token">token') + '</em></label>'
   const orderForm = (id, label, unit, priced) => '<div class="oform" data-a="' + id + '">' + (priced ? ofield('p', 'Limit price', 'mUSDC') : '') + ofield('a', label, unit) + ticks + '<div class="oquote"></div><p class="qwarn why"></p><button class="ogo go ' + (/sell/.test(id) ? 's' : 'b') + '">' + (/sell/.test(id) ? 'Sell' : 'Buy') + ' <span data-unit="token">token</span></button></div>'
 
+  // Govern: everything a holder, the GP or anyone can do about a fund, picked from one list
+  const GOV_ACTS = [
+    ['Holders', [['ivote', 'Vote yes'], ['iexecute', 'Approve a passed vote'], ['iwithdraw', 'Take vote tokens back'], ['dveto', 'Veto a deployment'], ['dvwithdraw', 'Take veto tokens back']]],
+    ['GP', [['followon', 'Propose new tokens'], ['bbpropose', 'Propose a buyback'], ['bbexec', 'Buy back and burn'], ['offer', 'Offer approved tokens'], ['gpkey', 'Move the GP role']]],
+    ['Anyone', [['poolfees', 'Collect pool fees'], ['fee', 'Mint the yearly fee'], ['gpaccept', 'Accept the GP role']]]
+  ]
+  function govActsHtml() {
+    const sel = state.govAct || 'ivote'
+    return '<div class="sechead"><h2>What you can do</h2><small id="govActFund"></small></div><div class="gacts">' + GOV_ACTS.map(([g, xs]) => '<div class="gagrp"><span class="gag">' + g + '</span>' +
+      xs.map(([id, l]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><i></i><b>' + l + '</b><small></small></button>').join('') + '</div>').join('') + '</div>' +
+      GOV_ACTS.flatMap(([, xs]) => xs).map(([id]) => '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '>' + actHtml(ACT[id]) + '</div>').join('')
+  }
+  // each choice shows whether it is open now and, if not, why (read from the form's own check)
+  function govActsRefresh() {
+    const box = $('act-govern'); if (!box) return
+    const f = cur(), lab = $('govActFund'); if (lab) lab.textContent = f ? f.name : ''
+    box.querySelectorAll('[data-gact]').forEach((b) => {
+      const row = box.querySelector('[data-gform="' + b.dataset.gact + '"] [data-a]'), why = row ? (row.querySelector('.why') || {}).textContent || '' : ''
+      const soft = row && row.querySelector('.why.soft')
+      b.classList.toggle('open', !why); b.classList.toggle('soft', !!soft)
+      const sm = b.querySelector('small'); const t = !why ? 'open now' : soft ? 'connect a wallet' : why.replace(/\.$/, '')
+      if (sm.textContent !== t) sm.textContent = t
+      b.title = why || 'Open now'
+    })
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gact]'); if (!b) return
+    state.govAct = b.dataset.gact
+    document.querySelectorAll('[data-gact]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+    document.querySelectorAll('[data-gform]').forEach((x) => { x.hidden = x.dataset.gform !== state.govAct }) })
   function buildActions(force) {
     const key = state.selected + '|' + (state.signer ? state.account : 'none')
     if (!force && key === state.actionsKey) return updateActions()
@@ -4804,7 +4843,8 @@
       '</div><p class="note pre"></p><p class="qwarn why"></p><button class="ogo b go">Buy at $1.00</button></div>' +
       '<div class="oacct"><div class="oh">Account</div><div id="oacct2"></div><div data-a="faucet"><button class="oclaim go">Get 100,000 test mUSDC</button><p class="qwarn why"></p></div>' +
       '<div data-a="close"><button class="btn ghost sm go" style="width:100%">Close the sale, open the market</button><p class="qwarn why"></p></div></div>'
-    for (const tab of ['gp', 'govern', 'pf']) $('act-' + tab).innerHTML = ACTIONS.filter((x) => x.tab === tab).map((a) => (a.id === 'publishreport' ? rbHtml() : '') + actHtml(a)).join('')
+    for (const tab of ['gp', 'pf']) $('act-' + tab).innerHTML = ACTIONS.filter((x) => x.tab === tab).map((a) => (a.id === 'publishreport' ? rbHtml() : '') + actHtml(a)).join('')
+    $('act-govern').innerHTML = govActsHtml()
     rbRefresh(false)
     buildVaultForms(true)
     $('rules').innerHTML = RULES.map((r) => '<div class="light" data-rule="' + r.k + '"><span class="lamp"></span><div class="grow"><div class="t">' + r.t + '</div><div class="d">' + (typeof r.p === 'function' ? r.p(state.detail) : r.p) +
@@ -4858,6 +4898,9 @@
       $('ipo').hidden = d.saleClosed
       updateVaultForms()
     }
+    // in Govern every chosen form stays visible; its note says why it is closed
+    document.querySelectorAll('#act-govern [data-gform] > [data-a]').forEach((r) => { r.hidden = false })
+    govActsRefresh()
   }
 
   function readFields(a, row) {
