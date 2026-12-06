@@ -421,7 +421,7 @@
   }
 
   // tranches minted, with the cap only where the deployed contract still has one
-  const trN = (d) => String(d.feeTranchesMinted) + (d.feeCap != null ? ' of ' + d.feeCap : ' · no end date')
+  const trN = (d) => String(d.feeTranchesMinted) + (d.feeCap != null ? ' of ' + d.feeCap + ' (cap of this older deployment)' : ' · no end date')
   const FUND_KEYS = ['gp', 'saleClosed', 'sold', 'initialSupply', 'investedValue', 'feeTranchesMinted', 'lastFeeMint',
     'surplus', 'buybackApproved', 'dividendApproved', 'dividendsUnclaimed', 'issueKind', 'freeCash', 'issuanceApproved', 'issueProposalId', 'issueProposed', 'issueDeadline', 'issueYes', 'issuanceVoteActive', 'pendingGP', 'issuable', 'vaultCash', 'netAssets',
     'outstandingSupply', 'navPerToken', 'marketPrice', 'premiumBps', 'feePerYear',
@@ -1240,7 +1240,7 @@
     { k: 'sale', t: 'Primary sale', p: 'Fixed $1.00 per token, hard cap of 9,500,000 tokens.', act: 'close' },
     { k: 'pol', t: 'The pool: the fund\'s liquidity', p: 'At the close the fund creates a plain Uniswap v4 pool (token/mUSDC, 0.30% fee, no hook) at $1.00 and puts in 5% of the sale cash plus new tokens of equal value: 75% concentrated between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00. The fund has no function to take it out. Anyone can add liquidity next to it, in any range, and earns the same fee. There is no NAV anchor: the price is what buyers and sellers make it, and the fund\'s liquidity trades with them.', act: 'poolfees' },
     { k: 'followon', t: 'New issuance', p: 'New tokens only in the amount holders approved by vote, at most 10% of eligible supply per vote and 20% per year. The GP offers them in a range of about 6% just above the pool price, and only while the pool is at or above NAV: buyers take them as they lift the price, never below it. The mUSDC raised goes into the vault, unsold tokens are burned. An approval lapses after a quarter year.' },
-    { k: 'fee', t: 'Management fee', p: '2% of initial supply per year, paid in new tokens. Ten tranches at most, each locked for one year.', act: 'fee' },
+    { k: 'fee', t: 'Management fee', p: (d) => (d && d.feeCap != null ? '2% of initial supply per year, paid in new tokens. This fund runs on an older contract: at most ' + d.feeCap + ' tranches, each locked for one year. The current contract has no end date and pays the GP directly.' : '2% of initial supply per year, paid in new tokens, with no end date; each tranche goes to the GP wallet.'), act: 'fee' },
     { k: 'gov', t: 'Manager', p: 'The GP manages the fund for good; holders cannot replace him (decision of 2 Dec 2026). He can move his role to a new wallet in two steps: propose, then accept from the new wallet.' },
     { k: 'deploy', t: 'Capital deployment', p: 'The GP announces each investment first: at most 25% of net assets, one at a time. The cash leaves after one voting period; holders with more than a third of eligible supply can veto it in that time and get their tokens back afterwards (security audit, issue #1).' },
     { k: 'trust', t: 'Trust assumption', p: 'The value of off-chain investments is reported by the GP. It is the one input that is not verified on-chain. Valuations move it by at most 20% of net assets per voting period, so a large write-down or write-up shows over several periods (security audit, issue #1).' }
@@ -1300,6 +1300,7 @@
       const row = $('rules').querySelector('[data-rule="' + r.k + '"]')
       if (!row) continue
       const [cls, html] = ruleStatus(r.k)
+      if (typeof r.p === 'function') { const dEl = row.querySelector('.d'), txt = r.p(state.detail); if (dEl && dEl.textContent !== txt) dEl.textContent = txt }
       row.className = 'light' + (cls === 'ok' ? '' : ' ' + cls)
       const st = row.querySelector('.st')
       if (st.__h !== html) { st.innerHTML = html; st.__h = html }
@@ -2066,7 +2067,7 @@
       tile('Market price', open ? usd(d.marketPrice) : '–', open ? gapText(Number(d.premiumBps)) + ' vs NAV' : 'market not open') +
       tile('Invested value', amt(d.investedValue), '<span class="pill warn">GP-reported</span>') +
       tile('Vault cash', amt(d.vaultCash), 'mUSDC, on-chain') + tile('Value created', sg(gain), 'reported value + proceeds − cost') +
-      tile('Pool fees', amt(poolFees), 'earned by the fund\'s liquidity') + tile('Fee tokens minted', amt(feeTok), trN(d) + ' tranches') + '</div>'
+      tile('Pool fees', amt(poolFees), 'earned by the fund\'s liquidity') + tile('Fee tokens minted', amt(feeTok), d.feeCap != null ? d.feeTranchesMinted + ' of ' + d.feeCap + ' tranches · older contract with a cap' : d.feeTranchesMinted + ' tranches · no end date') + '</div>'
 
     const sub = ['overview', 'portfolio', 'risk', 'returns'].includes(state.rsub) ? state.rsub : 'overview'
     if (state.rco && state.rcoFund !== f.fund) state.rco = null
@@ -2091,8 +2092,9 @@
       fr('Primary sale at $1.00', amt(primary)) + fr('New tokens sold in the pool', amt(followOn)) + fr('Exit proceeds returned', amt(returned)) +
       '<tr class="hd"><td colspan="2">Money out</td></tr>' +
       fr('Capital deployed into investments', neg(deployed)) +
-      '<tr class="hd"><td colspan="2">Portfolio (GP-reported)</td></tr>' +
-      fr('Cost deployed', amt(deployed)) + fr('Proceeds returned', amt(returned)) + fr('Reported value today', amt(d.investedValue)) + fr('Value created', sg(gain), 't') + '</tbody></table></div></div></div>'
+      '<tr class="hd"><td colspan="2">Value created on the investments (GP-reported)</td></tr>' +
+      fr('Paid for the investments', neg(deployed), '', 'the capital deployed above') + fr('+ Exit proceeds received', amt(returned)) + fr('+ Reported value of what is still held', amt(d.investedValue), '', 'GP valuation') +
+      fr('= Value created', sg(gain), 't') + '</tbody></table></div></div></div>'
 
     h += '<div class="rgrid">' + fundRet(d, ev, sc, primary, followOn, divPaid, deployed, returned) +
       '<div class="rsec"><div class="sechead"><h2>The fund in its pool</h2><small>read on-chain</small></div><div class="rtab"><table class="fin"><tbody>' +
@@ -4538,7 +4540,7 @@
     for (const tab of ['gp', 'govern', 'pf']) $('act-' + tab).innerHTML = ACTIONS.filter((x) => x.tab === tab).map((a) => (a.id === 'publishreport' ? rbHtml() : '') + actHtml(a)).join('')
     rbRefresh(false)
     buildVaultForms(true)
-    $('rules').innerHTML = RULES.map((r) => '<div class="light" data-rule="' + r.k + '"><span class="lamp"></span><div class="grow"><div class="t">' + r.t + '</div><div class="d">' + r.p +
+    $('rules').innerHTML = RULES.map((r) => '<div class="light" data-rule="' + r.k + '"><span class="lamp"></span><div class="grow"><div class="t">' + r.t + '</div><div class="d">' + (typeof r.p === 'function' ? r.p(state.detail) : r.p) +
       '</div><div class="st"></div>' + (r.act ? actHtml(ACT[r.act], { inline: true }) : '') + '</div></div>').join('')
     updateActions()
   }
