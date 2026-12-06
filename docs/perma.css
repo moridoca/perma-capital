@@ -1247,3 +1247,17 @@ body.na-open { overflow: hidden; }
 .pkseg button:disabled { opacity: .35; cursor: not-allowed; }
 .pkplat.off .ddbtn { opacity: .45; }
 .pkother .pk input { font-size: 14px; }
+
+/* Govern picker: typed values in place, and what holders will vote on */
+.pkin { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; width: 100%; box-sizing: border-box; min-width: 0; outline: none; }
+.pkin:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.pk > .pkin, .pk > .pkamt { margin-top: 6px; }
+.pkamt { display: flex; align-items: center; gap: 8px; } .pkamt[hidden] { display: none; }
+.pkamt .pkin { font-family: var(--mono); font-size: 15px; } .pkamt em { font-style: normal; font-size: 12px; color: var(--muted); }
+.pksum { margin-top: 4px; padding: 14px 16px; border-radius: 14px; border: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent) 5%, var(--panel)); display: flex; flex-direction: column; gap: 8px; }
+.pksh { display: flex; justify-content: space-between; align-items: center; }
+.pksh span { font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.pksh em { font-style: normal; font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); padding: 3px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.pkst { font-size: 17px; font-weight: 600; } .pkst i { font-style: normal; color: var(--faint); font-weight: 500; } .pkst .pill { font-size: 11px; vertical-align: middle; }
+.pksl { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; border-top: 1px solid var(--line); padding-top: 8px; }
+.pksl span { color: var(--muted); } .pksl b { font-family: var(--mono); font-weight: 500; } .pksl b.miss { color: var(--faint); font-family: inherit; }
