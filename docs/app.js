@@ -4801,29 +4801,54 @@
   const orderForm = (id, label, unit, priced) => '<div class="oform" data-a="' + id + '">' + (priced ? ofield('p', 'Limit price', 'mUSDC') : '') + ofield('a', label, unit) + ticks + '<div class="oquote"></div><p class="qwarn why"></p><button class="ogo go ' + (/sell/.test(id) ? 's' : 'b') + '">' + (/sell/.test(id) ? 'Sell' : 'Buy') + ' <span data-unit="token">token</span></button></div>'
 
   // Govern: everything a holder, the GP or anyone can do about a fund, picked from one list
+  const GI = {
+    vote: '<path d="M4 12.5l5 5L20 6.5"/>',
+    pass: '<circle cx="12" cy="12" r="8.5"/><path d="M8.2 12.3l2.6 2.6 5-5.2"/>',
+    unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/>',
+    shield: '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8-7.5 9.5-4.3-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M9 12h6"/>',
+    plus: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>',
+    loop: '<path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L20 9.4"/><path d="M20 4.5v4.9h-4.9"/><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3L4 14.6"/><path d="M4 19.5v-4.9h4.9"/>',
+    flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.1 0-3.4 2.4-5.4 3.6-8.4 1 1.9 2 2.7 3.2 3.3.3-2.4 1.3-4.5 3-6.3.6 3.5 3.2 5.6 3.2 10 0 4.4-2.8 7.5-6.5 7.5z"/>',
+    tag: '<path d="M3.5 12.6V4.5h8.1l8.9 8.9-8.1 8.1z"/><circle cx="8" cy="9" r="1.4"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16.5 6.5l2.5 2.5M14 9l2 2"/>',
+    coins: '<ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v5c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8v-5"/><path d="M5 11.5v5c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8v-5"/>',
+    cal: '<rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M8 3.5v4M16 3.5v4M4 10.5h16"/>',
+    hand: '<path d="M7 11.5V6.8a1.6 1.6 0 0 1 3.2 0V11M10.2 10.5V5.3a1.6 1.6 0 0 1 3.2 0v5.2M13.4 10.7V6.6a1.6 1.6 0 0 1 3.2 0v6.6"/><path d="M16.6 10.5a1.6 1.6 0 0 1 3.2 0V14a7 7 0 0 1-7 7h-.6A6.2 6.2 0 0 1 7 18.4L4.3 14a1.6 1.6 0 0 1 2.7-1.7L7 13"/>',
+    people: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.7-3.2 2.8-5 5.5-5s4.8 1.8 5.5 5"/><circle cx="16.5" cy="9.5" r="2.6"/><path d="M15.5 14.6c2.3-.2 4.2 1.4 5 4.9"/>',
+    crown: '<path d="M4 18.5h16M5 15.5L3.8 7.5l4.7 3.6L12 5l3.5 6.1 4.7-3.6-1.2 8z"/>',
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5z"/>'
+  }
+  const gIcon = (k) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (GI[k] || '') + '</svg>'
   const GOV_ACTS = [
-    ['Holders', [['ivote', 'Vote yes'], ['iexecute', 'Approve a passed vote'], ['iwithdraw', 'Take vote tokens back'], ['dveto', 'Veto a deployment'], ['dvwithdraw', 'Take veto tokens back']]],
-    ['GP', [['followon', 'Propose new tokens'], ['bbpropose', 'Propose a buyback'], ['bbexec', 'Buy back and burn'], ['offer', 'Offer approved tokens'], ['gpkey', 'Move the GP role']]],
-    ['Anyone', [['poolfees', 'Collect pool fees'], ['fee', 'Mint the yearly fee'], ['gpaccept', 'Accept the GP role']]]
+    ['Holders', 'people', 'Vote and veto with your tokens', [['ivote', 'Vote yes', 'vote'], ['iexecute', 'Approve a passed vote', 'pass'], ['iwithdraw', 'Take vote tokens back', 'unlock'], ['dveto', 'Veto a deployment', 'shield'], ['dvwithdraw', 'Take veto tokens back', 'unlock']]],
+    ['GP', 'crown', 'The manager\'s moves, bound by code', [['followon', 'Propose new tokens', 'plus'], ['bbpropose', 'Propose a buyback', 'loop'], ['bbexec', 'Buy back and burn', 'flame'], ['offer', 'Offer approved tokens', 'tag'], ['gpkey', 'Move the GP role', 'key']]],
+    ['Anyone', 'globe', 'Any wallet, no permission', [['poolfees', 'Collect pool fees', 'coins'], ['fee', 'Mint the yearly fee', 'cal'], ['gpaccept', 'Accept the GP role', 'hand']]]
   ]
+  const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic]) => [id, { g, gi, l, ic }])))
   function govActsHtml() {
     const sel = state.govAct || 'ivote'
-    return '<div class="sechead"><h2>What you can do</h2><small id="govActFund"></small></div><div class="gacts">' + GOV_ACTS.map(([g, xs]) => '<div class="gagrp"><span class="gag">' + g + '</span>' +
-      xs.map(([id, l]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><i></i><b>' + l + '</b><small></small></button>').join('') + '</div>').join('') + '</div>' +
-      GOV_ACTS.flatMap(([, xs]) => xs).map(([id]) => '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '>' + actHtml(ACT[id]) + '</div>').join('')
+    return '<div class="sechead"><h2>What you can do</h2><small id="govActFund"></small></div><div class="gacts">' + GOV_ACTS.map(([g, gi, sub, xs]) =>
+      '<div class="gagrp"><div class="gahd"><span class="gaic">' + gIcon(gi) + '</span><span class="gat"><b>' + g + '</b><small>' + sub + '</small></span><span class="gacnt" data-gcnt="' + g + '"></span></div>' +
+      xs.map(([id, l, ic]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><span class="gi">' + gIcon(ic) + '</span><span class="gtx"><b>' + l + '</b><small></small></span><span class="gchev">›</span></button>').join('') + '</div>').join('') + '</div>' +
+      GOV_ACTS.flatMap(([, , , xs]) => xs).map(([id]) => { const m = GOV_META[id]
+        return '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '><div class="gfhd"><span class="gi">' + gIcon(m.ic) + '</span><span><small>' + m.g + '</small><b>' + m.l + '</b></span><span class="gfst" data-gfst="' + id + '"></span></div>' + actHtml(ACT[id]) + '</div>' }).join('')
   }
   // each choice shows whether it is open now and, if not, why (read from the form's own check)
   function govActsRefresh() {
     const box = $('act-govern'); if (!box) return
     const f = cur(), lab = $('govActFund'); if (lab) lab.textContent = f ? f.name : ''
+    const open = {}
     box.querySelectorAll('[data-gact]').forEach((b) => {
-      const row = box.querySelector('[data-gform="' + b.dataset.gact + '"] [data-a]'), why = row ? (row.querySelector('.why') || {}).textContent || '' : ''
-      const soft = row && row.querySelector('.why.soft')
-      b.classList.toggle('open', !why); b.classList.toggle('soft', !!soft)
-      const sm = b.querySelector('small'); const t = !why ? 'open now' : soft ? 'connect a wallet' : why.replace(/\.$/, '')
-      if (sm.textContent !== t) sm.textContent = t
+      const id = b.dataset.gact, row = box.querySelector('[data-gform="' + id + '"] [data-a]'), why = row ? (row.querySelector('.why') || {}).textContent || '' : ''
+      const soft = row && row.querySelector('.why.soft'), isOpen = !why, g = GOV_META[id].g
+      open[g] = (open[g] || 0) + (isOpen ? 1 : 0)
+      b.classList.toggle('open', isOpen); b.classList.toggle('soft', !!soft)
+      const t = isOpen ? 'Open now' : soft ? 'Connect a wallet' : why.replace(/\.$/, '')
+      const sm = b.querySelector('small'); if (sm.textContent !== t) sm.textContent = t
       b.title = why || 'Open now'
+      const st = box.querySelector('[data-gfst="' + id + '"]'); if (st) { st.className = 'gfst' + (isOpen ? ' on' : ''); st.textContent = isOpen ? 'Open now' : 'Not now' }
     })
+    box.querySelectorAll('[data-gcnt]').forEach((c) => { const n = open[c.dataset.gcnt] || 0; c.textContent = n ? n + ' open' : 'none open'; c.classList.toggle('on', n > 0) })
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gact]'); if (!b) return
     state.govAct = b.dataset.gact
