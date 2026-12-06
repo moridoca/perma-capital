@@ -4861,12 +4861,53 @@
       (f.type === 'amount' ? ' inputmode="decimal"' : '') + ' autocomplete="off" spellcheck="false">' +
       (f.unit ? '<span class="unit"' + (f.unit === 'token' ? ' data-unit="token">token' : '>' + f.unit) + '</span>' : '') + '</label>').join('')
   }
+  // Action cards in the picker style: each field with its label above, the unit inside, known addresses and
+  // common memos as a dropdown that fills the field. The inputs keep data-k, so reading them is unchanged.
+  const FX_LAB = { val: 'New portfolio value', rest: 'Remaining portfolio value', sp: 'Starting price', u: 'mUSDC', t: 'Tokens', b: 'Tokens', on: 'Allow (1) or end (0)', g: 'Agent wallet', w: 'Wallet', l: 'Label', ri: 'Range', pos: 'Position number', per: 'Period', n: 'Name', ds: 'Description', memo: 'Memo', p: 'Price' }
+  const FX_MEMO = {
+    deploy: ['Acquisition: ', 'Follow-on investment: ', 'Working capital: ', 'Bridge loan: ', 'Capex: '],
+    mark: ['Quarterly valuation', 'Year-end valuation', 'Valuation after audit', 'Impairment: ', 'Write-up after a new round']
+  }
+  const fxLabel = (f) => { const ph = f.ph || ''
+    if (FX_LAB[f.k] && (!ph || ph === '0' || /=/.test(ph) || f.k === 'memo')) return FX_LAB[f.k]
+    if (ph && ph !== '0') return ph.split(/,? e\.g\.|: | \(/)[0].replace(/^./, (c) => c.toUpperCase())
+    return f.k === 'a' ? (f.unit === 'token' ? 'Tokens' : 'Amount') : FX_LAB[f.k] || f.k }
+  const fxPh = (f) => { const ph = f.ph || '', m = /e\.g\. (.*)$/.exec(ph)
+    return f.type === 'amount' ? '0' : f.type === 'address' ? '0x…' : m ? m[1] : /: /.test(ph) ? ph.split(': ').slice(1).join(': ') : /=/.test(ph) ? ph : '' }
+  function fxHtml(a, chips) {
+    return '<div class="fxgrid' + (a.fields.length === 1 ? ' one' : '') + '">' + a.fields.map((f) => {
+      const wide = f.type !== 'amount' || a.fields.length === 1
+      const pick = f.type === 'address' ? '<span class="fxpick">' + '<select data-fxaddr="' + f.k + '"><option value="">Choose a known wallet or contract…</option></select></span>'
+        : f.k === 'memo' && FX_MEMO[a.id] ? '<span class="fxpick"><select data-fxmemo="' + f.k + '"><option value="">Choose a common memo…</option>' + FX_MEMO[a.id].map((m) => '<option value="' + esc(m) + '">' + esc(m.replace(/: $/, ' …')) + '</option>').join('') + '</select></span>' : ''
+      return '<label class="pk fx' + (wide ? ' wide' : '') + '"><span>' + esc(fxLabel(f)) + '</span>' + pick + '<span class="fxin"><input data-k="' + f.k + '" placeholder="' + esc(fxPh(f)) + '"' +
+        (f.type === 'amount' ? ' inputmode="decimal"' : '') + ' autocomplete="off" spellcheck="false">' + (f.unit ? '<em' + (f.unit === 'token' ? ' data-unit="token">token' : '>' + f.unit) + '</em>' : '') + '</span>' + (f.k === 'a' && chips ? chips : '') + '</label>' }).join('') + '</div>'
+  }
+  // known addresses for the address dropdowns: your wallet, the GP, modules, earlier sellers, the funds and vaults
+  function fxAddrOpts() {
+    const d = state.detail, ax = d && d.addons, xs = [], add = (a, l, t) => { if (a && /^0x[0-9a-fA-F]{40}$/.test(a) && !/^0x0+$/.test(a) && !xs.some((x) => x[0].toLowerCase() === a.toLowerCase())) xs.push([a, l, t]) }
+    if (state.account) add(state.account, 'Your wallet', 'connected')
+    if (d && d.gp) add(d.gp, 'GP wallet', 'manager')
+    if (ax) { ax.modules.filter((m) => m.on).forEach((m) => add(m.addr, m.name || 'Module', 'module')); ax.acqs.forEach((x) => add(x.seller, splitName(x.name)[0].split(' · ')[0], 'earlier seller')) }
+    if (d && d.deployTo) add(d.deployTo, 'Last deployment recipient', 'deployment')
+    ;(state.funds || []).forEach((f) => add(f.fund, 'Fund: ' + f.name, 'PERMA fund'))
+    ;(state.vaults || []).forEach((v) => add(v.addr, 'Vault: ' + v.name, 'vault'))
+    return xs
+  }
+  function fxRefresh() {
+    const xs = fxAddrOpts(), html = '<option value="">' + (xs.length ? 'Choose a known wallet or contract…' : 'No known address: type it below') + '</option>' + xs.map(([a, l, t]) => '<option value="' + a + '" data-s="' + a + '" data-t="' + esc(t) + '">' + esc(l) + '</option>').join('')
+    document.querySelectorAll('select[data-fxaddr]').forEach((s) => { if (s.dataset.h !== html) { const v = s.value; s.innerHTML = html; s.dataset.h = html; s.value = xs.some((x) => x[0] === v) ? v : '' } })
+  }
+  document.addEventListener('change', (e) => { const t = e.target
+    if (!t.dataset || !(t.dataset.fxaddr || t.dataset.fxmemo)) return
+    const inp = t.closest('label').querySelector('input[data-k]'); if (!inp || !t.value) return
+    inp.value = t.value; if (t.dataset.fxmemo) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length) }
+    updateActions() })
   function actHtml(a, o) {
     o = o || {}
     const chips = a.chips ? '<div class="chips">' + a.chips.map((c, i) => '<button type="button" class="chip" data-chip="' + i + '">' + c.l + '</button>').join('') + '</div>' : ''
     const cls = 'btn go' + (a.ghost || o.ghost ? ' ghost' : '')
     if (a.inline || o.inline) return '<div class="act" data-a="' + a.id + '">' + fieldsHtml(a) + '<button class="' + cls + ' sm">' + a.btn + '</button>' + (a.pre ? '<p class="note pre"></p>' : '') + '<p class="note why"></p></div>'
-    return '<div class="card act" data-a="' + a.id + '"><h3>' + a.title + '</h3>' + (a.lead ? '<p class="lead">' + a.lead + '</p>' : '') + (a.picker ? pickHtml(a.picker) + '<div class="pkraw" hidden>' + fieldsHtml(a) + '</div>' : fieldsHtml(a)) + chips +
+    return '<div class="card act" data-a="' + a.id + '"><h3>' + a.title + '</h3>' + (a.lead ? '<p class="lead">' + a.lead + '</p>' : '') + (a.picker ? pickHtml(a.picker) + '<div class="pkraw" hidden>' + fieldsHtml(a) + '</div>' : a.fields.length ? fxHtml(a, chips) : '') + (a.fields.some((f) => f.k === 'a') && !a.picker ? '' : chips) +
       '<p class="note pre"></p><p class="note why"></p><button class="' + cls + '">' + a.btn + '</button></div>'
   }
   const ticks = '<input class="orange" type="range" min="0" max="100" step="1" value="0" aria-label="Share of available balance"><div class="oticks">' +
@@ -5133,6 +5174,7 @@
   }
   // each choice shows whether it is open now and, if not, why (read from the form's own check)
   function govActsRefresh() {
+    fxRefresh()
     pickRefresh()
     const box = $('act-govern'); if (!box) return
     const f = cur(), lab = $('govActFund'); if (lab) lab.textContent = f ? f.name : ''

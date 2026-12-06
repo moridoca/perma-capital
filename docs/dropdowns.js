@@ -31,7 +31,7 @@
   function close() { const p = pop(); if (p) p.remove(); if (open) open.setAttribute('aria-expanded', 'false'); open = null }
   function show(btn) {
     close()
-    const s = btn.parentNode.querySelector('select'), opts = [...s.options].filter((o) => o.value !== '' || s.options.length === 1 || !s.closest('.pick'))
+    const s = btn.parentNode.querySelector('select'), opts = [...s.options].filter((o) => o.value !== '' || s.options.length === 1 || !/…$/.test(o.textContent.trim()))
     if (!opts.length || s.disabled) return
     const p = document.createElement('div'); p.id = 'ddpop'; p.className = 'ddpop'; p.setAttribute('role', 'listbox')
     p.innerHTML = (opts.length > 6 ? '<input class="ddq" placeholder="Search…" autocomplete="off" spellcheck="false">' : '') +
