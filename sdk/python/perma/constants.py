@@ -10,7 +10,9 @@ ARBITRUM_SEPOLIA = {
     "umbrella": "0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912",
     "usdc": "0xfE73526704Be07812131eeC152548b0F47e46841",
     "vaults": "0x5998Ffb5A45e167DadcA052f2523362677a57ec5",  # free ranges, any fee tier (3 Dec 2026)
-    "trading_accounts": "0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA",
+    # TradingAccountFactory with EIP-712 signatures (6 Dec 2026) and its relay: the HTTP API for gas-less API keys
+    "trading_accounts": "0x452671B65FE835fdbD748C27B7Ee86C263Fe78E5",
+    "relay": "https://perma-relay.vercel.app",
     "deploy_block": 334582326,
     # Uniswap's own v4 periphery on Arbitrum Sepolia (scripts/perma/uniswap-v4-deployments.json)
     "uniswap": {"positionManager": "0xAc631556d3d4019C95769033B5E719dD77124BAc", "universalRouter": "0xefd1d4bd4cf1e86da286bb4cb1b8bced9c10ba47",

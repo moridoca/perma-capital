@@ -3655,8 +3655,58 @@
       }
       h += '</tbody></table>'
     }
-    h += '<p class="note">' + (sigMode() ? 'Revoke = one free signature in MetaMask (no gas), submitted by the relay.' : 'Revoke = one MetaMask transaction.') + ' A revoked key can no longer trade or withdraw, even if someone copied it. Revoke keys you no longer use.</p></div>'
-    PUT('tk-keys').h = h
+    h += '<p class="note">' + (sigMode() ? 'Revoke = one free signature in MetaMask (no gas), submitted by the relay.' : 'Revoke = one MetaMask transaction.') + ' A revoked key can no longer trade or withdraw, even if someone copied it. Revoke keys you no longer use.</p>'
+    if (sigMode() && state.tk.relay && state.tk.relay.ok) h += tkBotHtml()
+    PUT('tk-keys').h = h + '</div>'
+  }
+  // An API key for a bot: made here, shown once, never stored. The bot signs orders with it and posts them to the
+  // relay (Python SDK or any HTTP client); it trades through this account within its limits and can only ever send
+  // funds back to the owner.
+  function tkBotHtml() {
+    const b = state.tk.bot
+    let h = '<div class="tkbot"><div class="tkkh"><b>API key for a bot</b><small>for the Python SDK or any HTTP client · trades through this account within its limits · the relay pays the gas</small></div>'
+    if (b) {
+      const py = 'from eth_account import Account\nfrom perma import Exchange, constants\n\nbot = Exchange(Account.from_key(API_KEY), constants.ARBITRUM_SEPOLIA,\n               account_address="' + b.account + '")\nprint(bot.market_buy_usdc("pBUY", 100))'
+      h += '<div class="tkwarn"><b>Copy the key now.</b> It is shown once and not stored in this browser. Whoever has it can trade this account within the limits below until you revoke it, never withdraw to anyone but you.</div>' +
+        '<div class="tkbotrow"><span>API key (private)</span><code>' + esc(b.key) + '</code><button class="btn ghost sm" data-tkcopy="key">Copy</button></div>' +
+        '<div class="tkbotrow"><span>Account</span><code>' + esc(b.account) + '</code><button class="btn ghost sm" data-tkcopy="account">Copy</button></div>' +
+        '<div class="tkbotrow"><span>Key address</span><code>' + esc(b.address) + '</code></div>' +
+        '<div class="tkbotrow"><span>Limits</span><code>' + esc(b.limits) + '</code></div>' +
+        '<div class="tkbotrow"><span>Python</span><pre>' + esc(py) + '</pre><button class="btn ghost sm" data-tkcopy="py">Copy</button></div>' +
+        '<p class="note">HTTP: sign an EIP-712 <i>Order</i> with the key and POST it to <code>' + esc(CFG.relay) + '/exchange</code>; reads at <code>/info</code> (see relay/README.md).</p>' +
+        '<button class="btn sm" data-tk="botdone">Done, I copied it</button>'
+      state.tk.botCopy = { key: b.key, account: b.account, py: py.replace('API_KEY', '"' + b.key + '"') }
+    } else {
+      // the list re-renders every 30 s: keep what was typed
+      const cur = (id, d) => esc(($(id) && $(id).value) || d), days = cur('tk-bdays', '7')
+      h += '<div class="tkbotform">' +
+        '<label class="tkf"><small>Name</small><span class="field"><input id="tk-bname" maxlength="31" autocomplete="off" value="' + cur('tk-bname', 'Bot') + '"></span></label>' +
+        '<label class="tkf"><small>Valid for</small><span class="field"><select id="tk-bdays">' + [['1', '1 day'], ['7', '7 days'], ['30', '30 days']].map(([v, t]) => '<option value="' + v + '"' + (v === days ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></span></label>' +
+        '<label class="tkf"><small>Volume cap</small><span class="field"><input id="tk-bcap" inputmode="decimal" value="' + cur('tk-bcap', '100000') + '"><i>mUSDC</i></span></label>' +
+        '<label class="tkf"><small>Buy at most</small><span class="field"><input id="tk-bprem" inputmode="decimal" value="' + cur('tk-bprem', '10') + '"><i>% above NAV</i></span></label>' +
+        '<label class="tkf"><small>Sell at least</small><span class="field"><input id="tk-bdisc" inputmode="decimal" value="' + cur('tk-bdisc', '20') + '"><i>% below NAV</i></span></label>' +
+        '</div><button class="btn sm" data-tk="botkey"' + ((state.mm || {}).signer ? '' : ' disabled title="Connect MetaMask"') + '>Create API key (one free signature)</button>'
+    }
+    return h + '</div>'
+  }
+  async function tkBotKey() {
+    const mm = state.mm || {}
+    if (!mm.signer) throw new Error('Connect MetaMask: the key is approved with your wallet.')
+    const val = (id) => Number(String($(id).value).replace(',', '.'))
+    const days = val('tk-bdays'), cap = val('tk-bcap'), prem = val('tk-bprem'), disc = val('tk-bdisc')
+    if (!(days > 0 && days <= 30)) throw new Error('Valid for: 1 to 30 days.')
+    if (!(cap > 0)) throw new Error('Enter a volume cap.')
+    if (!(prem >= 0 && prem <= 50 && disc >= 0 && disc <= 50)) throw new Error('Price limits: 0 to 50%.')
+    const name = String($('tk-bname').value || '').trim() || 'Bot'
+    const key = E.Wallet.createRandom()
+    const nonce = await read((p) => new E.Contract(CFG.tradingAccounts, ABI.accounts, p).nonces(mm.account))
+    const g = { owner: mm.account, key: key.address, expiry: BigInt(Math.floor(now() + days * 86400)), volumeCap: E.parseUnits(String(cap), 6),
+      maxPremiumBps: Math.round(prem * 100), maxDiscountBps: Math.round(disc * 100), label: label32(name), nonce, deadline: BigInt(Math.floor(now() + 900)) }
+    log('API key "' + name + '" – sign the EnableTrading message in your wallet (free, no gas)…')
+    const sig = await mm.signer.signTypedData(facDomain(), T712.ENABLE, g)
+    const t0 = Date.now(), j = await relayPost('/enable', { grant: g, sig })
+    log('  approved in block ' + j.block + ' after ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s · copy the key now: it is shown once.')
+    state.tk.bot = { key: key.privateKey, address: key.address, account: j.account, limits: days + ' days · ' + cap + ' mUSDC · buy ≤ NAV +' + prem + '% · sell ≥ NAV −' + disc + '%' }
   }
   async function tkRevoke(key) {
     const mm = state.mm || {}
@@ -3836,6 +3886,7 @@
       await syncWallet(); renderTk(); return
     }
     if (what === 'keys') { tkKeysLoad(true); return }
+    if (what === 'botdone') { state.tk.bot = null; state.tk.botCopy = null; renderTkKeys(); return }
     if (what === 'forget') { tkForget(); state.tk.mode = null; renderTk(); return }
     const mm = state.mm || {}
     state.busy = true; updateActions()
@@ -3869,6 +3920,8 @@
         state.tk.on = true; store.set(TK + '.on', '1')
         await tkLoad(); await syncWallet(); tkKeysLoad(true)
         log('Fast trading is on. Orders are now signed by the trading key. Mint test mUSDC or deposit from your wallet, then trade.')
+      } else if (what === 'botkey') {
+        await tkBotKey(); renderTkKeys(); tkKeysLoad(true)
       } else if (what === 'unlock') {
         await tkUnlock(); state.tk.on = true; store.set(TK + '.on', '1')
         await tkLoad(); await syncWallet()
@@ -4547,6 +4600,7 @@
   document.addEventListener('click', (e) => {
     const t = e.target
     const tkB = t.closest('[data-tk]'); if (tkB) { if (!tkB.disabled) tkClick(tkB.dataset.tk); return }
+    const tkC = t.closest('[data-tkcopy]'); if (tkC) { const v = (state.tk.botCopy || {})[tkC.dataset.tkcopy]; if (v) navigator.clipboard.writeText(v).then(() => { tkC.textContent = 'Copied' }, () => log('Copying was refused by the browser: select the text and copy it.', true)); return }
     const tkSt = t.closest('[data-tkst]'); if (tkSt) { state.tk.storeSel = tkSt.dataset.tkst; state.tk.mode = null; const keep = {}; document.querySelectorAll('#tk input').forEach((i) => { keep[i.id] = i.value }); renderTk(); for (const id in keep) { const i = $(id); if (i) i.value = keep[id] } return }
     const tkRv = t.closest('[data-tkrevoke]'); if (tkRv) { if (!tkRv.disabled && !state.busy) { state.busy = true; updateActions(); tkRevoke(tkRv.dataset.tkrevoke).catch((e) => log('Revoke: ' + (/^(Blocked|Relay|The relay|Connect)/.test(e.message || '') ? e.message : reason(e)), true)).finally(async () => { state.busy = false; await tkLoad(); await syncWallet(); tkKeysLoad(true); updateActions() }) } return }
     const tabB = t.closest('[data-tab]'); if (tabB) { setTab(tabB.dataset.tab); return }

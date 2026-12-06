@@ -95,14 +95,14 @@ res = fast.flush()
 assert len(res) == 8 and all(x["status"] == "ok" and "filled" in x["response"]["data"]["statuses"][0] for x in res), res
 ok(f"pipelining: 8 sells sent in {t_send:.2f} s with locally counted nonces; all confirmed")
 
-# ---- agent key on a trading account; batches
-owner = Exchange(dave, NET, info=info)
+# ---- agent key on a trading account; batches (on-chain: the key pays its own gas)
+owner = Exchange(dave, NET, info=info, relay=False)
 r, agent_key = owner.approve_agent(gas_eth=0.05, max_premium_bps=300, max_discount_bps=1000)
 good(r)
 acct = r["accountAddress"]
 assert acct and info.trading_account(dave.address) == acct
 good(owner.usd_transfer(50_000 * ONE, acct))
-agent = Exchange(Account.from_key(agent_key), NET, account_address=acct, info=info)
+agent = Exchange(Account.from_key(agent_key), NET, account_address=acct, info=info, relay=False)
 filled(good(agent.market_buy_usdc("pBUY", 2000)))
 mid = float(info.all_mids()["pBUY"])
 r = good(agent.bulk_orders([{"coin": "pBUY", "is_buy": True, "sz": 100, "limit_px": round(mid * 1.01, 6)} for _ in range(3)]
@@ -178,6 +178,37 @@ got = info.usdc.functions.balanceOf(dave.address).call() - before
 assert 1_800 * ONE < got < 2_100 * ONE, got
 assert [e["vaultAddress"] for e in info.user_vault_equities(dave.address)] == [vault]
 ok(f"vault mode: create_vault, deposit, the leader and an agent trade with vault_address, a stranger cannot, the leader adds and removes a liquidity range; withdrawal of about 2,000 paid {got / ONE:,.2f} mUSDC")
+
+# ---- the HTTP API: an API key trades gas-less through the relay
+from perma.relay import API
+frank = key(6)
+api = API(NET["relay"])
+r, api_key = Exchange(frank, NET, info=info).approve_agent(expiry_seconds=3600, volume_cap_usd=100_000 * ONE, name="SDK bot")
+good(r)
+assert r["relayed"] and r["accountAddress"] == info.trading_account(frank.address), r
+bot = Exchange(Account.from_key(api_key), NET, account_address=r["accountAddress"], info=info)
+assert bot.relayed and info.w3.eth.get_balance(bot.wallet.address) == 0
+good(bot.mint_test_usdc(10_000 * ONE))
+f = filled(good(bot.market_buy_usdc("pBUY", 1000)))
+assert f["side"] == "B" and float(f["usdc"]) == 1000, f
+mid = float(info.all_mids()["pBUY"])
+f = filled(good(bot.order("pBUY", False, 100, round(mid * 0.97, 6))))
+assert f["side"] == "A" and f["totalSz"] == "100", f
+res = bot.bulk_orders([{"coin": "pBUY", "is_buy": True, "sz": 10, "limit_px": round(mid * 1.02, 6)} for _ in range(3)])
+assert len(res) == 3 and all(x["status"] == "ok" and "filled" in x["response"]["data"]["statuses"][0] for x in res), res
+assert info.w3.eth.get_balance(bot.wallet.address) == 0  # the relay paid every transaction
+before = info.usdc.functions.balanceOf(frank.address).call()
+good(bot.withdraw_to_owner(500 * ONE))
+assert info.usdc.functions.balanceOf(frank.address).call() == before + 500 * ONE
+ag = api.info("agents", user=frank.address)
+assert ag["account"] == r["accountAddress"] and ag["agents"][0]["name"] == "SDK bot" and ag["agents"][0]["active"], ag
+assert float(api.info("allMids")["pBUY"]) > 0 and api.info("userState", user=r["accountAddress"])["assetPositions"][0]["coin"] == "pBUY"
+good(Exchange(frank, NET, info=info).revoke_agent(bot.wallet.address))
+gone = bot.order("pBUY", True, 10, round(mid * 1.02, 6))
+assert gone["status"] == "err" and "no active session" in gone["response"], gone
+assert not api.info("agents", user=frank.address)["agents"][0]["active"]
+ok("HTTP API: approve_agent with one signature (relay), the key holds no ETH: faucet, market buy, sell, 3 orders in one request, "
+   "withdraw to the owner, /info agents/allMids/userState, revoke by signature stops the key")
 
 # ---- feed
 seen = []

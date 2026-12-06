@@ -13,6 +13,10 @@ a range above the market sells tokens as the price rises through it, one below b
 
 For speed: `pipelining=True` sends transactions without waiting for the one before (nonces are counted
 locally; `flush()` collects the results), and in account mode `bulk_orders` goes out as one transaction.
+
+With a relay (the network's "relay", or `relay=` here; `relay=False` turns it off), account mode is gas-less like
+Hyperliquid's API: the key signs EIP-712 orders locally and the relay sends them and pays the gas. `approve_agent`
+then takes one free signature of the wallet instead of a transaction, and the key needs no ETH.
 """
 import secrets
 import time
@@ -23,6 +27,7 @@ from eth_account.signers.local import LocalAccount
 from web3 import Web3
 from web3.logs import DISCARD
 
+from . import relay as R
 from .constants import MAX_UINT, ONE
 from .info import Info, px, to_units
 
@@ -34,7 +39,7 @@ GTC = IOC  # kept for code written against the order book: a pool fills now or n
 class Exchange:
     def __init__(self, wallet: LocalAccount, network: Dict[str, Any], vault_address: Optional[str] = None,
                  account_address: Optional[str] = None, info: Optional[Info] = None, pipelining: bool = False,
-                 pipeline_gas: int = 3_000_000):
+                 pipeline_gas: int = 3_000_000, relay: Any = None):
         if vault_address and account_address:
             raise ValueError("give vault_address or account_address, not both")
         self.wallet = wallet
@@ -51,6 +56,22 @@ class Exchange:
         self._nonce: Optional[int] = None
         self._pending: List[Tuple[str, Any]] = []
         self._approved = set()
+        url = network.get("relay") if relay is None else relay
+        self.api = R.API(url) if url else None  # the relay: gas-less orders, approvals and revokes
+        self._skew: Optional[Tuple[float, float]] = None
+
+    def _chain_now(self) -> int:
+        """The chain's clock: signed deadlines are checked against block time, which can differ from this machine's
+        (a local test chain moved forward, a drifting clock). Measured once and again every 30 s."""
+        t = time.time()
+        if self._skew is None or t - self._skew[1] > 30:
+            self._skew = (self.w3.eth.get_block("latest")["timestamp"] - t, t)
+        return int(t + self._skew[0])
+
+    @property
+    def relayed(self) -> bool:
+        """Orders go through the relay (account mode with a relay)."""
+        return self.mode == "account" and self.api is not None
 
     @property
     def address(self) -> str:
@@ -93,6 +114,33 @@ class Exchange:
         if rc["status"] != 1:
             return {"status": "err", "response": "reverted on-chain", "hash": hx}
         return {"status": "ok", "response": parse(rc) if parse else {"type": "default"}, "hash": hx, "block": rc["blockNumber"], "gasUsed": rc["gasUsed"]}
+
+    # ---- through the relay ----------------------------------------------
+    def _relay_result(self, res: Dict[str, Any], parse) -> Dict[str, Any]:
+        if "error" in res:
+            return {"status": "err", "response": str(res["error"]).replace("refused by the contract: ", "")}
+        if self.pipelining:
+            self._pending.append((res["tx"], parse))
+            return {"status": "pending", "hash": res["tx"]}
+        out = self._result(res["tx"], parse)
+        out["relayed"] = True
+        return out
+
+    def _signed(self, kind: int, fund_index: int, amount: int, min_out: int = 0, limit_px: int = 0) -> Dict[str, Any]:
+        o = R.order_message(kind, fund_index, amount, min_out, limit_px, now=self._chain_now())
+        return {"order": o, "sig": R.sign(self.wallet, R.account_domain(self.network["chain_id"], self.account_address), R.ORDER_TYPES, o)}
+
+    def _relay_order(self, kind: int, fund_index: int, amount: int, min_out: int, limit_px: int, parse) -> Dict[str, Any]:
+        try:
+            res = self.api.exchange("order", account=self.account_address, wait=False, **self._signed(kind, fund_index, amount, min_out, limit_px))
+        except R.APIError as e:
+            return {"status": "err", "response": e.message.replace("refused by the contract: ", "")}
+        return self._relay_result(res, parse)
+
+    def _trade(self, f, is_buy: bool, amount: int, min_out: int, limit_px: int) -> Dict[str, Any]:
+        if self.relayed:
+            return self._relay_order(R.BUY_POOL if is_buy else R.SELL_POOL, f["index"], amount, min_out, limit_px, self._fill_parser([f]))
+        return self._send(self._swap_call(f, is_buy, amount, min_out, limit_px), self._fill_parser([f]))
 
     def flush(self) -> List[Dict[str, Any]]:
         """Waits for every transaction sent with pipelining and returns their results in order."""
@@ -162,10 +210,24 @@ class Exchange:
         f = self.info.fund(name)
         lim = to_units(limit_px)
         amount = to_units(sz) * lim // ONE if is_buy else to_units(sz)
-        return self._send(self._swap_call(f, is_buy, amount, 0, lim), self._fill_parser([f]))
+        return self._trade(f, is_buy, amount, 0, lim)
 
     def bulk_orders(self, order_requests: List[OrderRequest]) -> Any:
-        """Several orders. Through a trading account: one transaction, all or nothing. Otherwise one transaction each."""
+        """Several orders. Through a trading account: one transaction, all or nothing. Through the relay: up to 10 signed
+        orders in one request, each its own transaction that fills or fails on its own. Otherwise one transaction each."""
+        if self.relayed:
+            signed, funds = [], []
+            for o in order_requests:
+                f = self.info.fund(o["coin"])
+                funds.append(f)
+                lim = to_units(o["limit_px"])
+                amount = to_units(o["sz"]) * lim // ONE if o["is_buy"] else to_units(o["sz"])
+                signed.append(self._signed(R.BUY_POOL if o["is_buy"] else R.SELL_POOL, f["index"], amount, 0, lim))
+            try:
+                res = self.api.exchange("orders", account=self.account_address, orders=signed, wait=False)["statuses"]
+            except R.APIError as e:
+                return [{"status": "err", "response": e.message} for _ in order_requests]
+            return [self._relay_result(x, self._fill_parser([f])) for x, f in zip(res, funds)]
         if self.mode == "account":
             calls, funds = [], []
             for o in order_requests:
@@ -198,14 +260,14 @@ class Exchange:
         f = self.info.fund(name)
         amount = to_units(usdc)
         floor = int(self.info.quote(name, True, amount) * (1 - slippage))
-        return self._send(self._swap_call(f, True, amount, floor, 0), self._fill_parser([f]))
+        return self._trade(f, True, amount, floor, 0)
 
     def market_sell_tokens(self, name: str, sz: float, slippage: float = 0.01) -> Dict[str, Any]:
         """Sell `sz` tokens now; refuses if it brings more than `slippage` less than quoted just before."""
         f = self.info.fund(name)
         amount = to_units(sz)
         floor = int(self.info.quote(name, False, amount) * (1 - slippage))
-        return self._send(self._swap_call(f, False, amount, floor, 0), self._fill_parser([f]))
+        return self._trade(f, False, amount, floor, 0)
 
     # ---- liquidity: anyone, next to the fund's ---------------------------
     def provide_liquidity(self, name: str, usd: float, tokens: float, px_low: float = 0, px_high: float = 0,
@@ -322,10 +384,14 @@ class Exchange:
 
     # ---- agents -------------------------------------------------------
     def approve_agent(self, expiry_seconds: int = 86400, volume_cap_usd: int = 1_000_000 * ONE, max_premium_bps: int = 1000,
-                      max_discount_bps: int = 2000, gas_eth: float = 0.002) -> Tuple[Dict[str, Any], str]:
+                      max_discount_bps: int = 2000, gas_eth: float = 0.002, name: str = "Python SDK") -> Tuple[Dict[str, Any], str]:
         """Creates a fresh key that can trade and nothing else. Returns (result, private key).
 
         Vault mode: the leader names the key as an agent of the vault.
+        With a relay (wallet mode): ONE free EIP-712 signature of this wallet (EnableTrading); the relay creates the
+        trading account if there is none and starts the key's session, and pays the gas. The key needs no ETH:
+        trade with Exchange(key, network, account_address=result["accountAddress"]). `name` is shown in the
+        dashboard's API keys.
         Otherwise: a session key on the wallet's trading account (created if there is none), limited by expiry,
         volume and prices around NAV; `gas_eth` is sent to the key so it can pay for its transactions.
         """
@@ -333,6 +399,20 @@ class Exchange:
         agent = Account.from_key(key).address
         if self.mode == "vault":
             return self._send(self.vault.functions.setAgent(agent, True), force_wait=True), key
+        if self.api is not None and self.mode == "wallet":
+            fac = self.info.contract("TradingAccountFactory", self.network["trading_accounts"])
+            now = self._chain_now()
+            g = {"owner": self.wallet.address, "key": agent, "expiry": now + expiry_seconds, "volumeCap": volume_cap_usd,
+                 "maxPremiumBps": max_premium_bps, "maxDiscountBps": max_discount_bps, "label": R.label32(name),
+                 "nonce": fac.functions.nonces(self.wallet.address).call(), "deadline": now + 900}
+            sig = R.sign(self.wallet, R.factory_domain(self.network["chain_id"], self.network["trading_accounts"]), R.ENABLE_TYPES,
+                         dict(g, label=bytes.fromhex(g["label"][2:])))
+            try:
+                res = self.api.exchange("enable", grant=g, sig=sig)
+            except R.APIError as e:
+                return {"status": "err", "response": e.message}, key
+            return {"status": "ok", "response": {"type": "approveAgent", "agent": agent, "name": name}, "hash": res["tx"], "block": res.get("block"),
+                    "accountAddress": res["account"], "relayed": True}, key
         value, expiry = self.w3.to_wei(gas_eth, "ether"), int(time.time()) + expiry_seconds
         acct = self.account_address or self.info.trading_account(self.wallet.address)
         if acct:
@@ -345,13 +425,47 @@ class Exchange:
         r["accountAddress"] = acct
         return r, key
 
+    def revoke_agent(self, agent: str) -> Dict[str, Any]:
+        """Ends an API key's session. Wallet mode with a relay: one free signature (RevokeKey), the relay pays.
+        Without a relay: a transaction from the wallet. In account mode the key ends its own session."""
+        agent = Web3.to_checksum_address(agent)
+        if self.relayed:
+            return self._relay_order(R.END_SESSION, 0, 0, 0, 0, None)
+        if self.api is not None and self.mode == "wallet":
+            fac = self.info.contract("TradingAccountFactory", self.network["trading_accounts"])
+            msg = {"owner": self.wallet.address, "key": agent, "nonce": fac.functions.nonces(self.wallet.address).call(), "deadline": self._chain_now() + 900}
+            sig = R.sign(self.wallet, R.factory_domain(self.network["chain_id"], self.network["trading_accounts"]), R.REVOKE_TYPES, msg)
+            try:
+                res = self.api.exchange("revoke", sig=sig, **msg)
+            except R.APIError as e:
+                return {"status": "err", "response": e.message}
+            return {"status": "ok", "response": {"type": "revokeAgent", "agent": agent}, "hash": res["tx"], "block": res.get("block"), "relayed": True}
+        acct = self.account_address or self.info.trading_account(self.wallet.address)
+        return self._send(self.info.contract("TradingAccount", acct).functions.endSession(agent), force_wait=True)
+
+    def withdraw_to_owner(self, amount: int, coin: Optional[str] = None) -> Dict[str, Any]:
+        """Account mode: send mUSDC (or `coin`'s tokens) from the trading account to its owner, the only place it can go.
+        `amount` in 6-decimal units."""
+        if self.mode != "account":
+            raise ValueError("withdraw_to_owner works in account mode")
+        token = self.info.fund(coin)["token"] if coin else self.network["usdc"]
+        if self.relayed:
+            return self._relay_order(R.WITHDRAW, self.info.fund(coin)["index"] if coin else R.USDC_INDEX, amount, 0, 0, None)
+        return self._send(self.account.functions.withdrawToOwner(Web3.to_checksum_address(token), amount), force_wait=True)
+
     # ---- the rest -----------------------------------------------------
     def usd_transfer(self, amount: int, destination: str) -> Dict[str, Any]:
         """Send mUSDC from the wallet, for example into its trading account."""
         return self._send(self.info.usdc.functions.transfer(Web3.to_checksum_address(destination), amount), force_wait=True)
 
     def mint_test_usdc(self, amount: int, to: Optional[str] = None) -> Dict[str, Any]:
-        """Test money: MockUSDC lets anyone mint."""
+        """Test money: MockUSDC lets anyone mint. In account mode with a relay, its faucet mints into the account (no gas)."""
+        if self.relayed and to is None:
+            try:
+                res = self.api.exchange("faucet", account=self.account_address, amount=amount, wait=False)
+            except R.APIError as e:
+                return {"status": "err", "response": e.message}
+            return self._relay_result(res, None)
         return self._send(self.info.usdc.functions.mint(Web3.to_checksum_address(to or self.wallet.address), amount), force_wait=True)
 
     def claim_dividend(self, name: str, holder: Optional[str] = None) -> Dict[str, Any]:
