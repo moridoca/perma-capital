@@ -8,10 +8,17 @@ a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: un
 .dnav a:hover, .dnav button:hover { color: var(--ink); background: var(--panel); text-decoration: none; } .dnav button[aria-current="page"] { color: var(--accent); }
 .dhealth { margin-left: auto; display: flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
 .dhealth i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); } .dhealth i.ok { background: var(--ok); } .dhealth i.bad { background: var(--sell); }
-main { padding-top: 22px; display: flex; flex-direction: column; gap: 26px; }
+main { padding-top: 22px; display: flex; flex-direction: column; gap: var(--gap, 18px); }
 .hero h1 { font-size: 30px; letter-spacing: -0.02em; } .hero p { color: var(--muted); max-width: 70ch; margin-top: 8px; }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; }
-.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; }
+:root { --gap: 18px; }
+/* Fixed column counts (not auto-fit), so a row never breaks into 2 + 1; cards in a row are the same height and
+   their buttons sit on one line at the bottom. */
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; }
+@media (max-width: 860px) { .grid3 { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+.box > .btn:last-child, .box > .btns:last-child { margin-top: auto; }
+.step3 .btn { margin-top: auto; width: 100%; }
 .box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .box h3 { font-size: 16px; } .box p { color: var(--muted); font-size: 13.5px; }
 .step3 .n { font-family: var(--mono); font-size: 11px; color: var(--accent); letter-spacing: .12em; text-transform: uppercase; }
@@ -27,7 +34,8 @@ table.xt { width: 100%; border-collapse: collapse; font-size: 13px; } .xt th, .x
 .tblwrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
 .xt td:first-child.mono, .xt td.nw { white-space: nowrap; word-break: normal; }
 /* Lab */
-.lab { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.lab { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; }
+.lab > .box:last-child #l-out { flex: 1; }
 @media (max-width: 900px) { .lab { grid-template-columns: 1fr; } }
 .lf { display: flex; flex-direction: column; gap: 4px; } .lf small { color: var(--muted); font-size: 12px; }
 .lf input, .lf select, .lf textarea { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; width: 100%; }
@@ -40,7 +48,7 @@ table.xt { width: 100%; border-collapse: collapse; font-size: 13px; } .xt th, .x
 .hist { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; } .hist button { border: 0; background: none; text-align: left; font-family: var(--mono); font-size: 11.5px; color: var(--muted); padding: 3px 6px; border-radius: 5px; }
 .hist button:hover { background: var(--panel2); color: var(--ink); }
 /* Docs */
-.docs { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 28px; align-items: start; }
+.docs { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--gap); align-items: start; }
 @media (max-width: 900px) { .docs { grid-template-columns: 1fr; } }
 .dside { position: sticky; top: 70px; display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 90px); overflow-y: auto; }
 .dside h4 { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .12em; color: var(--faint); margin: 14px 0 4px; font-weight: 600; }
@@ -86,3 +94,5 @@ table.xt { width: 100%; border-collapse: collapse; font-size: 13px; } .xt th, .x
 .lcode summary { cursor: pointer; font-size: 12.5px; color: var(--muted); padding: 4px 0; } .lcode[open] summary { color: var(--ink); } .lcode .tabsx { margin: 6px 0; }
 kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
 pre.json .jk { color: #8fb8ff; } pre.json .js { color: #b5e08a; } pre.json .jn { color: #f2c46d; } pre.json .jb { color: #e59ad8; }
+.lf small input[type="checkbox"] { width: auto; display: inline-block; margin: 0 6px 0 0; vertical-align: -2px; }
+.lab .btns > .btn { flex: 1 1 0; }
