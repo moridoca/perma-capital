@@ -39,14 +39,14 @@ one voting period = 3 minutes. The dashboard opens with this network.
 
 | Contract | Address |
 |---|---|
-| UmbrellaFactory | `0x9Eea2cDb0421E8b2a50f5FB2e146EcB65f2e1804` |
+| UmbrellaFactory | `0x36d96A1830D3d68D6d58A34c5b64Ded518bb0fAc` |
 | MockUSDC | `0xfE73526704Be07812131eeC152548b0F47e46841` |
-| TradingAccountFactory (fast trading) | `0x1e4E28dEcF8DeE61f47bA1c8D9b7116ba863E962` |
-| VaultFactory | `0x0dEDEeeC3762f72c749226e0D5615DF8bc2Ba50d` |
+| TradingAccountFactory (fast trading) | `0x8C7b02E7F7d9F9540eD90aBa70B5cDFd65729FF5` |
+| VaultFactory | `0xc296edF6eD836C9D76Df9d51BdA6449Ddef5775a` |
 | ReportRegistry | `0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1` |
-| Perma Buyout (pBUY) | `0xCC2ffccDe27A7877d2b5E097Eb37740fCbdA6044` |
-| Perma Growth (pGRO) | `0x8af27b372fC9b5185b9352bc82f5B1b66425c62f` |
-| Perma Agriculture (pAGR) | `0xef1C0e5338DA0F43a8CfB47d401fF24109347c81` |
+| Perma Buyout (pBUY) | `0x4E24d03e511969BFaE9C21de2ca5460f8290816c` |
+| Perma Growth (pGRO) | `0x7DAaa3Bf236065eA3C219Bf33c1a1Cb03559DF62` |
+| Perma Agriculture (pAGR) | `0x577ab22E6d8C5bcafb9382Adb2676BC82232665e` |
 
 All addresses: `scripts/perma/arbitrum-sepolia-deployment.json`; earlier funds: `scripts/perma/arbitrum-sepolia-deployment-2026-12-06-dividends.json` and `scripts/perma/arbitrum-sepolia-deployment-2026-12-03-feecap.json`; the earlier order-book deployment (22 Nov 2026): `scripts/perma/arbitrum-sepolia-deployment-2026-11-22-orderbook.json`.
 
