@@ -85,7 +85,10 @@ window.PERMA_NETWORKS = {
     // Arbitrum ignores the tip and charges only the base fee (0.02 gwei on 21 Nov 2026).
     // The cap only has to stay above it; a lower cap means less gas has to sit in the trading key.
     fees: { priorityGwei: '0', maxGwei: '0.2' },
-    tradingAccounts: '0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA',
+    // TradingAccountFactory with EIP-712 signatures (docs/deploy-trading.html), 6 Dec 2026; the earlier factory
+    // 0xE77dED7Dd196C3dd928cA97eA96eDB79449759fA had no accounts with funds
+    tradingAccounts: '0x452671B65FE835fdbD748C27B7Ee86C263Fe78E5',
+    tkBlock: 335454174,
     // Relay for gas-less fast trading (relay/server.js): empty = none yet, the trading key then sends its own
     // transactions and needs a little ETH. Needs a TradingAccountFactory with signatures (deploy_trading_accounts.ts).
     relay: '',

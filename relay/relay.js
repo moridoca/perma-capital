@@ -8,8 +8,14 @@
 // The relay cannot change what was signed: the contracts check every signature, nonce, deadline and
 // session limit themselves. It only decides whether to spend its gas, so it relays only to trading
 // accounts of its own factory, checks the signature and simulates the call first, and limits requests.
-// ethers from relay/node_modules (npm install in relay/), else from test/ (the repo's tests and serve.js)
-const E = (() => { try { return require('ethers').ethers } catch (e) { return require(require.resolve('ethers', { paths: [process.cwd(), __dirname + '/../test'] })).ethers } })()
+// ethers from relay/node_modules (npm install in relay/), else from test/ (the repo's tests and serve.js).
+// The test/ path is built at run time: Vercel's file tracer would otherwise follow it into test/ and fail the build.
+const E = (() => {
+  try { return require('ethers').ethers } catch (e) {
+    const testDir = require('path').resolve(__dirname, '..', process.env.RELAY_ETHERS_DIR || 'test')
+    return require(require.resolve('ethers', { paths: [process.cwd(), testDir] })).ethers
+  }
+})()
 
 const FACTORY_ABI = [
   'function accountOf(address) view returns (address)',
