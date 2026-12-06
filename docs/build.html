@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PERMA - Build, Lab, Docs</title>
+<meta name="description" content="Developers: PERMA's HTTP API, Python SDK, API keys, a live API playground and the documentation.">
+<meta name="theme-color" content="#0D0E0C">
+<link rel="icon" href="data:,">
+<style>
+@font-face { font-family: 'DM Sans'; font-weight: 400; font-display: swap; src: url('vendor/fonts/dm-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'DM Sans'; font-weight: 600; font-display: swap; src: url('vendor/fonts/dm-sans-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'DM Sans'; font-weight: 700; font-display: swap; src: url('vendor/fonts/dm-sans-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Space Grotesk'; font-weight: 600; font-display: swap; src: url('vendor/fonts/space-grotesk-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Space Grotesk'; font-weight: 700; font-display: swap; src: url('vendor/fonts/space-grotesk-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 400; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 600; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-600-normal.woff2') format('woff2'); }
+</style>
+<link rel="stylesheet" href="perma.css?v=30">
+<link rel="stylesheet" href="build.css?v=4">
+</head>
+<body>
+<div class="dev">
+  <header class="dtop">
+    <a class="dbrand" href="index.html"><span class="mark">PERMA</span><span class="net">Arbitrum Sepolia</span></a>
+    <nav class="dnav" aria-label="Sections">
+      <a href="index.html">App</a>
+      <button data-sec="build">Build</button>
+      <button data-sec="lab">Lab</button>
+      <button data-sec="docs">Docs</button>
+    </nav>
+    <span class="dhealth" id="health"><i></i><span>relay…</span></span>
+  </header>
+  <main id="main"></main>
+</div>
+<script src="vendor/ethers.umd.min.js"></script>
+<script src="config.js?v=16"></script>
+<script src="build.js?v=2"></script>
+</body>
+</html>

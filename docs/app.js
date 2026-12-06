@@ -958,8 +958,10 @@
   function renderTop() {
     const tabBtn = (t, icon) => '<button data-tab="' + t[0] + '"' + (state.tab === t[0] ? ' aria-current="page"' : '') + '>' +
       (icon ? '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICON[t[0]] + '</svg>' : '') + t[1] + '</button>'
-    PUT('topnav').h = TABS.map((t) => tabBtn(t, false)).join('')
-    PUT('tabs').h = TABS.map((t) => tabBtn(t, true)).join('')
+    // Build, Lab and Docs: the developer pages (build.html)
+    const devLinks = '<span class="navsep" aria-hidden="true"></span>' + [['build', 'Build'], ['lab', 'Lab'], ['docs', 'Docs']].map((x) => '<a class="navlink" href="build.html#' + x[0] + '">' + x[1] + '</a>').join('')
+    PUT('topnav').h = TABS.map((t) => tabBtn(t, false)).join('') + devLinks
+    PUT('tabs').h = TABS.map((t) => tabBtn(t, true)).join('') + '<a class="navlink" href="build.html#build"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>Build</a>'
     document.querySelectorAll('main > section').forEach((s) => { s.hidden = s.dataset.view !== state.tab })
     $('view').classList.toggle('wide', state.tab === 'trade' || state.tab === 'reports' || state.tab === 'portfolio' || state.tab === 'vaults')
     const f = cur()
