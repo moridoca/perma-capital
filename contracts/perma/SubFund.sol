@@ -77,6 +77,8 @@ contract SubFund {
     // --- what a holder vote can be about ---
     uint8 public constant KIND_ISSUANCE = 0; // new tokens, offered in the pool
     uint8 public constant KIND_BUYBACK = 1;  // mUSDC from the surplus for buying back and burning (the fund pays no dividends)
+    uint8 public constant KIND_MODULE = 2;   // add a module: a contract the GP may then fund without the veto wait
+    uint8 public constant KIND_ACQUISITION = 3; // an add-on acquisition: mUSDC to the seller, booked at cost
 
     // --- governance ---
     uint256 public constant APPROVAL_THRESHOLD_BPS = 5000; // a holder vote passes with more than 50% of eligible supply
@@ -148,6 +150,23 @@ contract SubFund {
     uint256 public markUsed;
     uint256 private _escrowTotal; // voting tokens the fund holds for their owners
 
+    // GP proposes, holders vote: the module or seller and the name of the running vote
+    address public issueTarget;
+    string public issueName;
+
+    // modules: contracts holders approved; the GP funds them without the veto wait
+    address[] public modules;
+    mapping(address => bool) public isModule;
+    mapping(address => string) public moduleName;
+
+    // add-on acquisitions: approved by holders, closed by the GP within a quarter year
+    struct Acquisition { address seller; uint256 amount; uint256 closedAt; string name; }
+    Acquisition[] public acquisitions;
+    address public acqSeller;
+    uint256 public acqAmount;       // 0 = none approved and open
+    uint256 public acqExpiry;
+    string public acqName;
+
 
     event Purchased(address indexed investor, uint256 tokens);
     event SaleClosed(uint256 sold, uint256 liquidityTokens, uint256 liquidityUSDC);
@@ -172,6 +191,10 @@ contract SubFund {
     event IssuanceApproved(uint256 indexed id, uint256 tokens, uint256 approvedNow);
     event GPKeyProposed(address indexed current, address indexed next);
     event GPKeyChanged(address indexed oldKey, address indexed newKey);
+    event ProposalCancelled(uint256 indexed id);
+    event ModuleAdded(address indexed module, string name);
+    event ModuleRetired(address indexed module);
+    event AcquisitionClosed(uint256 indexed index, address indexed seller, uint256 amount, string name);
 
     modifier onlyGP() {
         require(msg.sender == gp, "Fund: only GP");
@@ -269,7 +292,7 @@ contract SubFund {
         deployId += 1;
         deployTo = to;
         deployAmount = amount;
-        deployReadyAt = block.timestamp + VOTING_PERIOD;
+        deployReadyAt = isModule[to] ? block.timestamp : block.timestamp + VOTING_PERIOD; // approved modules: no wait
         deployVeto = 0;
         emit DeploymentQueued(deployId, to, amount, deployReadyAt, memo);
     }
@@ -459,7 +482,7 @@ contract SubFund {
     ///         tokens are offered to everyone in the pool, just above the market.
     function proposeIssuance(uint256 tokenAmount) external onlyGP {
         require(tokenAmount * 10_000 <= eligibleSupply() * MAX_ISSUE_BPS, "Fund: above 10% of eligible supply");
-        _propose(KIND_ISSUANCE, tokenAmount);
+        _propose(KIND_ISSUANCE, tokenAmount, address(0), "");
         emit IssuanceProposed(issueProposalId, tokenAmount, issueDeadline);
     }
 
@@ -469,16 +492,41 @@ contract SubFund {
     function proposeSurplusUse(uint8 kind, uint256 usdcAmount) external onlyGP {
         require(kind == KIND_BUYBACK, "Fund: unknown kind");
         require(usdcAmount + buybackApproved <= surplus, "Fund: above the surplus");
-        _propose(kind, usdcAmount);
+        _propose(kind, usdcAmount, address(0), "");
     }
 
-    function _propose(uint8 kind, uint256 amount) private {
+    /// @notice The GP asks holders to add a module: a contract (a strategy, a vehicle,
+    ///         a new vault) he may then fund without the veto wait, still at most 25%
+    ///         of net assets per deployment.
+    function proposeModule(address module, string calldata label) external onlyGP {
+        require(module != address(0) && !isModule[module], "Fund: invalid module");
+        _propose(KIND_MODULE, 1, module, label);
+    }
+
+    /// @notice The GP asks holders to approve an add-on acquisition: `usdcAmount`
+    ///         to `seller`. Once approved he closes it within a quarter year.
+    function proposeAcquisition(address seller, uint256 usdcAmount, string calldata label) external onlyGP {
+        require(seller != address(0) && usdcAmount <= freeCash(), "Fund: above free vault cash");
+        require(acqAmount == 0 || block.timestamp > acqExpiry, "Fund: acquisition open");
+        _propose(KIND_ACQUISITION, usdcAmount, seller, label);
+    }
+
+    /// @notice The GP withdraws the running vote; voters take their tokens back.
+    function cancelProposal() external onlyGP {
+        require(issuanceVoteActive(), "Fund: no active vote");
+        issueProposed = 0;
+        emit ProposalCancelled(issueProposalId);
+    }
+
+    function _propose(uint8 kind, uint256 amount, address target, string memory label) private {
         require(saleClosed, "Fund: sale open");
         require(!issuanceVoteActive(), "Fund: vote already running");
         require(amount > 0, "Fund: zero amount");
         issueProposalId += 1;
         issueProposed = amount;
         issueKind = kind;
+        issueTarget = target;
+        issueName = label;
         issueDeadline = block.timestamp + VOTING_PERIOD;
         issueYes = 0;
         emit Proposed(issueProposalId, kind, amount, issueDeadline);
@@ -506,6 +554,16 @@ contract SubFund {
         emit Approved(issueProposalId, issueKind, amount);
         if (issueKind == KIND_BUYBACK) {
             buybackApproved += amount;
+        } else if (issueKind == KIND_MODULE) {
+            isModule[issueTarget] = true;
+            modules.push(issueTarget);
+            moduleName[issueTarget] = issueName;
+            emit ModuleAdded(issueTarget, issueName);
+        } else if (issueKind == KIND_ACQUISITION) {
+            acqSeller = issueTarget;
+            acqAmount = amount;
+            acqExpiry = block.timestamp + YEAR / 4;
+            acqName = issueName;
         } else {
             issuanceApproved += amount;
             issuanceExpiry = block.timestamp + YEAR / 4;
@@ -573,7 +631,47 @@ contract SubFund {
     }
 
     // ==================================================================
-    // 6. Governance: holders vote on issuance and the surplus. The GP is
+    // 5b. Add-ons: modules and acquisitions holders approved
+    // ==================================================================
+
+    /// @notice The GP closes the approved add-on acquisition: the cash goes to the
+    ///         seller and is booked at cost in the portfolio.
+    function closeAcquisition() external onlyGP {
+        uint256 amount = acqAmount;
+        require(amount > 0 && block.timestamp <= acqExpiry, "Fund: no open acquisition");
+        require(amount <= freeCash(), "Fund: above free vault cash");
+        acqAmount = 0;
+        investedValue += amount;
+        acquisitions.push(Acquisition(acqSeller, amount, block.timestamp, acqName));
+        require(usdc.transfer(acqSeller, amount), "Fund: transfer failed");
+        emit AcquisitionClosed(acquisitions.length - 1, acqSeller, amount, acqName);
+        _emitNAV();
+    }
+
+    /// @notice The GP drops an approved acquisition he will not close.
+    function dropAcquisition() external onlyGP {
+        require(acqAmount > 0, "Fund: no open acquisition");
+        acqAmount = 0;
+    }
+
+    /// @notice The GP retires a module. Taking a right away needs no vote.
+    function retireModule(address module) external onlyGP {
+        require(isModule[module], "Fund: not a module");
+        isModule[module] = false;
+        emit ModuleRetired(module);
+    }
+
+    function moduleCount() external view returns (uint256) {
+        return modules.length;
+    }
+
+    function acquisitionCount() external view returns (uint256) {
+        return acquisitions.length;
+    }
+
+    // ==================================================================
+    // 6. Governance: the GP proposes, holders vote (issuance, buybacks, modules,
+    //    add-on acquisitions); deployments pass unless vetoed. The GP is
     //    the fund's manager for good; holders cannot replace him. He can
     //    move his role to a new wallet of his own (lost or compromised key).
     // ==================================================================

@@ -75,6 +75,12 @@
       'function voteIssuance(uint256 tokenAmount)',
       'function executeIssuance()',
       'function withdrawIssuanceVotes(uint256 id)',
+      'function issueTarget() view returns (address)', 'function issueName() view returns (string)',
+      'function acqSeller() view returns (address)', 'function acqAmount() view returns (uint256)', 'function acqExpiry() view returns (uint256)', 'function acqName() view returns (string)',
+      'function moduleCount() view returns (uint256)', 'function modules(uint256) view returns (address)', 'function isModule(address) view returns (bool)', 'function moduleName(address) view returns (string)',
+      'function acquisitionCount() view returns (uint256)', 'function acquisitions(uint256) view returns (address seller, uint256 amount, uint256 closedAt, string name)',
+      'function proposeModule(address module, string label)', 'function proposeAcquisition(address seller, uint256 usdcAmount, string label)',
+      'function cancelProposal()', 'function closeAcquisition()', 'function dropAcquisition()', 'function retireModule(address module)',
       'event Purchased(address indexed investor, uint256 tokens)',
       'event SaleClosed(uint256 sold, uint256 liquidityTokens, uint256 liquidityUSDC)',
       'event CapitalDeployed(address indexed to, uint256 amount, string memo)',
@@ -630,6 +636,16 @@
   }
   // Sizes in tokens at which the pool is quoted for the depth table (a pool has no order list).
   const DEPTH_SIZES = [100n, 1000n, 5000n, 10000n, 25000n, 50000n].map((x) => x * 10n ** 6n)
+  // add-ons (modules and acquisitions holders approved); null on contracts deployed before them
+  async function loadAddons(fund) {
+    try {
+      const [target, name, seller, amount, expiry, aName, nm, na] = await Promise.all([fund.issueTarget(), fund.issueName(), fund.acqSeller(), fund.acqAmount(), fund.acqExpiry(), fund.acqName(), fund.moduleCount(), fund.acquisitionCount()])
+      const mods = await Promise.all(Array.from({ length: Math.min(Number(nm), 30) }, async (_, i) => { const a = await fund.modules(i); const [on, l] = await Promise.all([fund.isModule(a), fund.moduleName(a)]); return { addr: a, on, name: l } }))
+      const acqs = await Promise.all(Array.from({ length: Math.min(Number(na), 30) }, (_, i) => fund.acquisitions(i).then((x) => ({ seller: x[0], amount: x[1], at: Number(x[2]), name: x[3] }))))
+      const seen = new Set()
+      return { target, name, seller, amount, expiry: Number(expiry), aName, modules: mods.filter((m) => !seen.has(m.addr) && seen.add(m.addr)), acqs }
+    } catch (e) { return null }
+  }
   async function loadDetail(p, f) {
     const fund = new E.Contract(f.fund, ABI.fund, p)
     const token = new E.Contract(f.token, ABI.erc20, p)
@@ -645,6 +661,7 @@
     // contracts deployed before the perpetual fee still stop after FEE_YEARS_CAP tranches; newer ones have no cap
     if (state.feeCap === undefined || state.feeCapFund !== f.fund) { state.feeCap = await fund.FEE_YEARS_CAP().catch(() => null); state.feeCapFund = f.fund }
     d.feeCap = state.feeCap
+    d.addons = await loadAddons(fund)
     const n = FUND_KEYS.length
     d.polTokens = res[n][0]; d.polCash = res[n][1]
     d.totalSupply = res[n + 1]; d.symbol = res[n + 2]
@@ -1431,7 +1448,11 @@
   const gapText = (bps) => (bps < 0 ? 'discount ' : 'premium ') + pct(Math.abs(bps))
 
   // One entry per rule: [state of the lamp, status html]. 'off' = needs attention or can be acted on now.
-  const voteWhat = (d) => amt(d.issueProposed) + (Number(d.issueKind) === 1 ? ' mUSDC from the surplus for a buyback' : ' new ' + d.symbol)
+  const addonWhy = (d) => !d.addons ? 'This fund runs on an earlier contract without add-ons.' : !d.saleClosed ? 'Possible after the sale closes.' : ''
+  const voteWhat = (d) => { const k = Number(d.issueKind), x = d.addons, nm = x && x.name ? x.name : ''
+    return k === 2 ? 'add the module ' + (nm ? '"' + nm + '" ' : '') + '(' + short(x ? x.target : '') + ')'
+      : k === 3 ? 'add-on acquisition ' + (nm ? '"' + nm + '" ' : '') + 'for ' + amt(d.issueProposed) + ' mUSDC to ' + short(x ? x.target : '')
+      : amt(d.issueProposed) + (k === 1 ? ' mUSDC from the surplus for a buyback' : ' new ' + d.symbol) }
   const RULES = [
     { k: 'sale', t: 'Primary sale', p: 'Fixed $1.00 per token, hard cap of 9,500,000 tokens. The GP can close the sale at any time once at least 100 tokens are sold; once it is sold out, anyone can close it. Closing opens the market.', act: 'close' },
     { k: 'pol', t: 'The pool: the fund\'s liquidity', p: 'At the close the fund creates a plain Uniswap v4 pool (token/mUSDC, 0.30% fee, no hook) at $1.00 and puts in 5% of the sale cash plus new tokens of equal value: 75% concentrated between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00. The fund has no function to take it out. Anyone can add liquidity next to it, in any range, and earns the same fee. There is no NAV anchor: the price is what buyers and sellers make it, and the fund\'s liquidity trades with them.', act: 'poolfees' },
@@ -3675,23 +3696,33 @@
         '<dl class="kv"><dt>Yes votes</dt><dd>' + amt(d.issueYes) + ' of ' + amt(d.eligibleSupply) + ' eligible (' + share.toFixed(1) + '%)</dd><dt>Closes in</dt><dd>' + dur(Math.max(0, Number(d.issueDeadline) - t)) + '</dd></dl>' +
         '<div class="meter"><i style="width:' + Math.min(100, share) + '%"></i><b style="left:50%"></b></div><p class="note">The marker is the threshold: more than 50% of eligible supply. Vote and approve below.</p></div>'
     }
+    const ax = d && d.addons
+    if (ax && ax.amount > 0n && ax.expiry >= t) {
+      n++
+      h += '<div class="card"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': add-on acquisition approved</h3><span class="pill live">to close</span></div><dl class="kv"><dt>Target</dt><dd>' + esc(ax.aName || '–') + '</dd><dt>Price</dt><dd>' + amt(ax.amount) + ' mUSDC to ' + link(ax.seller) + '</dd><dt>Lapses in</dt><dd>' + dur(ax.expiry - t) + '</dd></dl><p class="note">Holders approved it; the GP closes it or drops it below.</p></div>'
+    }
     state.funds.forEach((x, i) => {
       if (i !== state.selected || /^0x0+$/.test(x.pendingGP || '0x0')) return
       n++
       h += '<div class="card"><div class="sechead"><h3>' + esc(x.symbol) + ': GP key change</h3><span class="pill live">pending</span></div><p class="note">' + link(x.gp) + ' proposed to move the GP role to ' + link(x.pendingGP) + '. It takes effect when that wallet accepts.</p></div>'
     })
-    if (!n) h += '<p class="note">Nothing is waiting in ' + esc(f ? f.symbol : 'this fund') + '. A holder vote appears here when the GP asks for new tokens or a buyback.' +
+    if (!n) h += '<p class="note">Nothing is waiting in ' + esc(f ? f.symbol : 'this fund') + '. A holder vote appears here when the GP asks for new tokens, a buyback, a module or an add-on acquisition.' +
       (state.funds.some((x, i) => i !== state.selected && govStatus(i)[0]) ? ' Another fund has something open: see the marked tab above.' : '') + '</p>'
     h += '</section>'
     PUT('gov').h = h
 
     const sc = state.scan[state.selected]
     const marks = sc ? sc.events.filter((e) => e.name === 'InvestmentsMarked') : []
-    let g = '<section class="sec"><div class="sechead"><h2>Valuations</h2><small>' + esc(f.name) + '</small></div>' +
+    const mods = ax ? ax.modules : [], acqs = ax ? ax.acqs : []
+    let g = '<section class="sec"><div class="sechead"><h2>Add-ons</h2><small>approved by holders</small></div>' + (!ax ? '<p class="note">This fund runs on an earlier contract without modules or add-on acquisitions.</p>' :
+      !mods.length && !acqs.length ? '<p class="note">No module and no add-on acquisition yet. The GP proposes them under What you can do; holders vote.</p>' :
+      '<div class="list">' + mods.map((m) => '<div class="row"><span class="gi gaddon">' + gIcon('puzzle') + '</span><span class="grow"><span class="t">' + esc(m.name || 'Module') + '</span><br><span class="d">module · ' + link(m.addr) + '</span></span><span class="r"><span class="pill' + (m.on ? ' ok' : '') + '">' + (m.on ? 'active' : 'retired') + '</span></span></div>').join('') +
+        acqs.map((a) => '<div class="row"><span class="gi gaddon">' + gIcon('build') + '</span><span class="grow"><span class="t">' + esc(a.name || 'Acquisition') + '</span><br><span class="d">add-on acquisition · ' + clock(a.at, true) + ' · seller ' + link(a.seller) + '</span></span><span class="r num">' + amt(a.amount) + ' mUSDC</span></div>').join('') + '</div>') + '</section>' +
+      '<section class="sec"><div class="sechead"><h2>Valuations</h2><small>' + esc(f.name) + '</small></div>' +
       (marks.length ? '<div class="list">' + marks.slice(-8).reverse().map((e) => '<div class="row"><span class="grow"><span class="t">' + esc(e.args[2] || 'Revaluation') + '</span><br><span class="d num">' + amt(e.args[0]) + ' → ' + amt(e.args[1]) +
         (e.args[0] > 0n ? ' (' + pcs(num(e.args[1]) / num(e.args[0]) - 1) + ')' : '') + '</span><br><span class="d">' + esc(sc.ts[e.block] !== undefined ? clock(sc.ts[e.block], true) : 'block ' + e.block) + ' · reported by the GP</span></span></div>').join('') + '</div>'
         : '<p class="note">The GP has not reported a valuation for this fund yet.</p>') +
-      '<p class="dq">In this version a valuation takes effect at once and cannot be disputed, and holders cannot replace the GP. What protects holders is the code: liquidity the fund cannot take out, new tokens only after a vote and only while the pool is at or above NAV, buybacks only below NAV, and votes on issuance and the surplus. A valuation moves no price: the pool trades where buyers and sellers meet.</p></section>' +
+      '<p class="dq">In this version a valuation takes effect at once and cannot be disputed, and holders cannot replace the GP. What protects holders is the code: liquidity the fund cannot take out, new tokens only after a vote and only while the pool is at or above NAV, buybacks only below NAV, and a holder vote on everything the GP proposes: new tokens, buybacks, modules and add-on acquisitions. A valuation moves no price: the pool trades where buyers and sellers meet.</p></section>' +
       '<section class="sec"><div class="sechead"><h2>Managers</h2><small>one GP per sub-fund</small></div><div class="list">' +
       state.funds.map((x, i) => '<div class="row' + (i === state.selected ? ' on' : '') + '" data-gfund="' + i + '" role="button" tabindex="0" title="Govern ' + esc(x.symbol) + '">' + badge(i) + '<span class="grow"><span class="t">' + esc(x.name) + '</span><br><span class="d">GP ' + link(x.gp) + '</span></span><span class="r"><span class="d">' +
         (!/^0x0+$/.test(x.pendingGP || '0x0') ? '<span class="pill live">key change</span>' : x.saleClosed ? 'trading' : 'sale open') + '</span></span></div>').join('') + '</div></section>'
@@ -4517,7 +4548,7 @@
       pre: (d, m, v) => d.outstandingSupply === 0n ? '' : 'NAV per token after: about ' + usd(((d.vaultCash + d.polCash + v.val) * U6) / d.outstandingSupply) + ' (now ' + usd(d.navPerToken) + '). It moves no price: the pool trades where buyers and sellers meet.',
       steps: async (c, v) => [['Revaluing the portfolio', c.fund, 'markInvestments', [v.val, v.memo]]] },
     { id: 'followon', tab: 'gp', gp: true, title: 'Propose new tokens', lead: 'Ask holders to approve an amount of new tokens. At most 10% of eligible supply per vote and 20% a year. Approved tokens are offered to everyone in the pool, in a range of about 6% just above the price, and only while the pool is at or above NAV; the GP sets neither price nor buyer. An approval lapses after a quarter year.', btn: 'Start the vote', fields: [F.tok('a')],
-      why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A vote on new tokens is already running.' : '',
+      why: (d) => !d.saleClosed ? 'Possible after the sale closes.' : d.issuanceVoteActive ? 'A holder vote is already running.' : '',
       pre: (d) => 'Already approved, not offered yet: ' + amt(d.issuanceApproved) + ' (can be offered now ' + amt(d.issuable) + ') · at most ' + amt(d.eligibleSupply / 10n) + ' per vote',
       steps: async (c, v) => [['Proposing the issue of new tokens', c.fund, 'proposeIssuance', [v.a]]] },
     { id: 'bbpropose', tab: 'gp', gp: true, title: 'Propose a buyback', lead: 'Ask holders to release mUSDC from the surplus pot (the fees the fund\'s liquidity earned) for buying tokens back in the pool. It is the pot\'s only use: the fund pays no dividends.', btn: 'Start the vote',
@@ -4543,7 +4574,32 @@
       fields: [F.usdc('a'), F.usdc('rest', 'remaining portfolio value')],
       why: () => '',
       steps: async (c, v) => [await approval(c, c.usdc, c.f.fund, v.a, 'mUSDC'), ['Returning proceeds', c.fund, 'returnProceeds', [v.a, v.rest]]] },
-    { id: 'ivote', tab: 'govern', title: 'Holder vote: vote yes', lead: 'Approve what the GP asked for: new tokens or a buyback. Your tokens are locked in the fund until the vote ends.', btn: 'Lock tokens and vote yes',
+    { id: 'modpropose', tab: 'gp', gp: true, title: 'Propose a module', lead: 'Ask holders to add a module: a contract such as a strategy, a vehicle or a new vault. Once more than 50% of eligible supply approves, the GP funds it without the veto wait, still at most 25% of net assets per deployment. The GP can retire it alone at any time.', btn: 'Start the vote',
+      fields: [F.address('to', 'Module contract address'), F.text('memo', 'Name, e.g. Credit sleeve')],
+      why: (d) => addonWhy(d) || (d.issuanceVoteActive ? 'A holder vote is already running.' : ''),
+      pre: (d) => 'Active modules: ' + (d.addons ? d.addons.modules.filter((m) => m.on).length : 0),
+      steps: async (c, v) => { if (!v.memo) throw new Error('Give the module a name.'); return [['Proposing the module ' + v.memo, c.fund, 'proposeModule', [v.to, v.memo]]] } },
+    { id: 'acqpropose', tab: 'gp', gp: true, title: 'Propose an add-on acquisition', lead: 'Ask holders to approve buying a company for the portfolio: the price goes to the seller and is booked at cost. Once more than 50% of eligible supply approves, the GP closes it within a quarter year, or drops it.', btn: 'Start the vote',
+      fields: [F.usdc('a'), F.address('to', 'Seller address'), F.text('memo', 'Target, e.g. Hotel am Markt GmbH')],
+      why: (d) => addonWhy(d) || (d.issuanceVoteActive ? 'A holder vote is already running.' : d.addons.amount > 0n && d.addons.expiry >= now() ? 'An approved acquisition is still open: close or drop it first.' : d.freeCash === 0n ? 'There is no free vault cash.' : ''),
+      pre: (d) => 'Free vault cash: ' + amt(d.freeCash) + ' mUSDC · net assets ' + amt(d.netAssets) + ' mUSDC',
+      steps: async (c, v) => { if (!v.memo) throw new Error('Name the target.'); return [['Proposing the acquisition of ' + v.memo, c.fund, 'proposeAcquisition', [v.to, v.a, v.memo]]] } },
+    { id: 'acqclose', tab: 'gp', gp: true, title: 'Close the approved acquisition', lead: 'Pays the approved price to the seller and books it at cost in the portfolio.', btn: 'Close the deal', fields: [],
+      why: (d) => addonWhy(d) || (d.addons.amount === 0n ? 'Holders have not approved an acquisition.' : d.addons.expiry < now() ? 'The approval lapsed.' : d.addons.amount > d.freeCash ? 'Free vault cash is below the price.' : ''),
+      pre: (d) => d.addons && d.addons.amount > 0n ? '"' + d.addons.aName + '": ' + amt(d.addons.amount) + ' mUSDC to ' + short(d.addons.seller) + ' · approval lapses in ' + dur(Math.max(0, d.addons.expiry - now())) : '',
+      steps: async (c) => [['Closing the acquisition', c.fund, 'closeAcquisition', []]] },
+    { id: 'acqdrop', tab: 'gp', gp: true, title: 'Drop the approved acquisition', lead: 'The GP walks away; no cash moves.', btn: 'Drop', ghost: true, fields: [],
+      why: (d) => addonWhy(d) || need(d.addons.amount > 0n, 'No approved acquisition is open.'),
+      steps: async (c) => [['Dropping the acquisition', c.fund, 'dropAcquisition', []]] },
+    { id: 'modretire', tab: 'gp', gp: true, title: 'Retire a module', lead: 'Taking a right away needs no vote: the module loses its fast lane at once.', btn: 'Retire', ghost: true,
+      fields: [F.address('to', 'Module address')],
+      why: (d) => addonWhy(d) || need(d.addons.modules.some((m) => m.on), 'No module is active.'),
+      pre: (d) => d.addons ? d.addons.modules.filter((m) => m.on).map((m) => m.name + ' ' + short(m.addr)).join(' · ') : '',
+      steps: async (c, v) => [['Retiring the module ' + short(v.to), c.fund, 'retireModule', [v.to]]] },
+    { id: 'vcancel', tab: 'gp', gp: true, title: 'Withdraw the running vote', lead: 'The GP takes his proposal back; voters withdraw their tokens.', btn: 'Withdraw the vote', ghost: true, fields: [],
+      why: (d) => addonWhy(d) || need(d.issuanceVoteActive, 'No holder vote is running.'),
+      steps: async (c) => [['Withdrawing the proposal', c.fund, 'cancelProposal', []]] },
+    { id: 'ivote', tab: 'govern', title: 'Holder vote: vote yes', lead: 'Approve what the GP asked for: new tokens, a buyback, a module or an add-on acquisition. Your tokens are locked in the fund until the vote ends.', btn: 'Lock tokens and vote yes',
       fields: [F.tok('a')], chips: [{ l: '50%', pct: 50, of: 'token' }, { l: 'Max', pct: 100, of: 'token' }],
       show: (d) => d.issuanceVoteActive,
       why: (d, m) => !d.issuanceVoteActive ? 'No holder vote is running.' : m && m.isGP ? 'The GP cannot vote on his own proposal.' : '',
@@ -4801,29 +4857,60 @@
   const orderForm = (id, label, unit, priced) => '<div class="oform" data-a="' + id + '">' + (priced ? ofield('p', 'Limit price', 'mUSDC') : '') + ofield('a', label, unit) + ticks + '<div class="oquote"></div><p class="qwarn why"></p><button class="ogo go ' + (/sell/.test(id) ? 's' : 'b') + '">' + (/sell/.test(id) ? 'Sell' : 'Buy') + ' <span data-unit="token">token</span></button></div>'
 
   // Govern: everything a holder, the GP or anyone can do about a fund, picked from one list
+  const GI = {
+    vote: '<path d="M4 12.5l5 5L20 6.5"/>',
+    pass: '<circle cx="12" cy="12" r="8.5"/><path d="M8.2 12.3l2.6 2.6 5-5.2"/>',
+    unlock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/>',
+    shield: '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8-7.5 9.5-4.3-1.5-7.5-4.9-7.5-9.5V6z"/><path d="M9 12h6"/>',
+    plus: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/>',
+    loop: '<path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3L20 9.4"/><path d="M20 4.5v4.9h-4.9"/><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3L4 14.6"/><path d="M4 19.5v-4.9h4.9"/>',
+    flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.1 0-3.4 2.4-5.4 3.6-8.4 1 1.9 2 2.7 3.2 3.3.3-2.4 1.3-4.5 3-6.3.6 3.5 3.2 5.6 3.2 10 0 4.4-2.8 7.5-6.5 7.5z"/>',
+    tag: '<path d="M3.5 12.6V4.5h8.1l8.9 8.9-8.1 8.1z"/><circle cx="8" cy="9" r="1.4"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16.5 6.5l2.5 2.5M14 9l2 2"/>',
+    coins: '<ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v5c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8v-5"/><path d="M5 11.5v5c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8v-5"/>',
+    cal: '<rect x="4" y="5.5" width="16" height="15" rx="2.5"/><path d="M8 3.5v4M16 3.5v4M4 10.5h16"/>',
+    hand: '<path d="M7 11.5V6.8a1.6 1.6 0 0 1 3.2 0V11M10.2 10.5V5.3a1.6 1.6 0 0 1 3.2 0v5.2M13.4 10.7V6.6a1.6 1.6 0 0 1 3.2 0v6.6"/><path d="M16.6 10.5a1.6 1.6 0 0 1 3.2 0V14a7 7 0 0 1-7 7h-.6A6.2 6.2 0 0 1 7 18.4L4.3 14a1.6 1.6 0 0 1 2.7-1.7L7 13"/>',
+    people: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.7-3.2 2.8-5 5.5-5s4.8 1.8 5.5 5"/><circle cx="16.5" cy="9.5" r="2.6"/><path d="M15.5 14.6c2.3-.2 4.2 1.4 5 4.9"/>',
+    crown: '<path d="M4 18.5h16M5 15.5L3.8 7.5l4.7 3.6L12 5l3.5 6.1 4.7-3.6-1.2 8z"/>',
+    puzzle: '<path d="M10 4.5a2 2 0 0 1 4 0V7h4v4h-1.5a2 2 0 0 0 0 4H18v4.5H6V15h1.5a2 2 0 0 0 0-4H6V7h4z"/>',
+    build: '<path d="M4 20.5h16M6 20.5V8l6-4 6 4v12.5"/><path d="M10 20.5v-5h4v5M9.5 10.5h1M13.5 10.5h1"/>',
+    deal: '<path d="M4 20.5h16M6.5 17V9.5M12 17V6M17.5 17v-4"/><path d="M5 9.5l7-6 7 6"/>',
+    xcircle: '<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>',
+    send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/><path d="M11.5 13.5L20 4"/>',
+    globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5z"/>'
+  }
+  const gIcon = (k) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (GI[k] || '') + '</svg>'
   const GOV_ACTS = [
-    ['Holders', [['ivote', 'Vote yes'], ['iexecute', 'Approve a passed vote'], ['iwithdraw', 'Take vote tokens back'], ['dveto', 'Veto a deployment'], ['dvwithdraw', 'Take veto tokens back']]],
-    ['GP', [['followon', 'Propose new tokens'], ['bbpropose', 'Propose a buyback'], ['bbexec', 'Buy back and burn'], ['offer', 'Offer approved tokens'], ['gpkey', 'Move the GP role']]],
-    ['Anyone', [['poolfees', 'Collect pool fees'], ['fee', 'Mint the yearly fee'], ['gpaccept', 'Accept the GP role']]]
+    ['Holders', 'people', 'Vote and veto with your tokens', [['ivote', 'Vote yes', 'vote'], ['iexecute', 'Approve a passed vote', 'pass'], ['iwithdraw', 'Take vote tokens back', 'unlock'], ['dveto', 'Veto a deployment', 'shield'], ['dvwithdraw', 'Take veto tokens back', 'unlock']]],
+    ['GP proposes', 'crown', 'The GP asks, holders vote', [['followon', 'Propose new tokens', 'plus'], ['bbpropose', 'Propose a buyback', 'loop'], ['modpropose', 'Propose a module', 'puzzle'], ['acqpropose', 'Propose an add-on acquisition', 'build'], ['vcancel', 'Withdraw the running vote', 'xcircle']]],
+    ['GP acts', 'key', 'What an approval lets the GP do', [['offer', 'Offer approved tokens', 'tag'], ['bbexec', 'Buy back and burn', 'flame'], ['acqclose', 'Close the acquisition', 'deal'], ['acqdrop', 'Drop the acquisition', 'xcircle'], ['deploy', 'Announce a deployment', 'send'], ['modretire', 'Retire a module', 'puzzle'], ['gpkey', 'Move the GP role', 'key']]],
+    ['Anyone', 'globe', 'Any wallet, no permission', [['poolfees', 'Collect pool fees', 'coins'], ['fee', 'Mint the yearly fee', 'cal'], ['gpaccept', 'Accept the GP role', 'hand']]]
   ]
+  const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic]) => [id, { g, gi, l, ic }])))
   function govActsHtml() {
     const sel = state.govAct || 'ivote'
-    return '<div class="sechead"><h2>What you can do</h2><small id="govActFund"></small></div><div class="gacts">' + GOV_ACTS.map(([g, xs]) => '<div class="gagrp"><span class="gag">' + g + '</span>' +
-      xs.map(([id, l]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><i></i><b>' + l + '</b><small></small></button>').join('') + '</div>').join('') + '</div>' +
-      GOV_ACTS.flatMap(([, xs]) => xs).map(([id]) => '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '>' + actHtml(ACT[id]) + '</div>').join('')
+    return '<div class="sechead"><h2>What you can do</h2><small id="govActFund"></small></div><div class="gacts">' + GOV_ACTS.map(([g, gi, sub, xs]) =>
+      '<div class="gagrp"><div class="gahd"><span class="gaic">' + gIcon(gi) + '</span><span class="gat"><b>' + g + '</b><small>' + sub + '</small></span><span class="gacnt" data-gcnt="' + g + '"></span></div>' +
+      xs.map(([id, l, ic]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><span class="gi">' + gIcon(ic) + '</span><span class="gtx"><b>' + l + '</b><small></small></span><span class="gchev">›</span></button>').join('') + '</div>').join('') + '</div>' +
+      GOV_ACTS.flatMap(([, , , xs]) => xs).map(([id]) => { const m = GOV_META[id]
+        return '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '><div class="gfhd"><span class="gi">' + gIcon(m.ic) + '</span><span><small>' + m.g + '</small><b>' + m.l + '</b></span><span class="gfst" data-gfst="' + id + '"></span></div>' + actHtml(ACT[id]) + '</div>' }).join('')
   }
   // each choice shows whether it is open now and, if not, why (read from the form's own check)
   function govActsRefresh() {
     const box = $('act-govern'); if (!box) return
     const f = cur(), lab = $('govActFund'); if (lab) lab.textContent = f ? f.name : ''
+    const open = {}
     box.querySelectorAll('[data-gact]').forEach((b) => {
-      const row = box.querySelector('[data-gform="' + b.dataset.gact + '"] [data-a]'), why = row ? (row.querySelector('.why') || {}).textContent || '' : ''
-      const soft = row && row.querySelector('.why.soft')
-      b.classList.toggle('open', !why); b.classList.toggle('soft', !!soft)
-      const sm = b.querySelector('small'); const t = !why ? 'open now' : soft ? 'connect a wallet' : why.replace(/\.$/, '')
-      if (sm.textContent !== t) sm.textContent = t
+      const id = b.dataset.gact, row = box.querySelector('[data-gform="' + id + '"] [data-a]'), why = row ? (row.querySelector('.why') || {}).textContent || '' : ''
+      const soft = row && row.querySelector('.why.soft'), isOpen = !why, g = GOV_META[id].g
+      open[g] = (open[g] || 0) + (isOpen ? 1 : 0)
+      b.classList.toggle('open', isOpen); b.classList.toggle('soft', !!soft)
+      const t = isOpen ? 'Open now' : soft ? 'Connect a wallet' : why.replace(/\.$/, '')
+      const sm = b.querySelector('small'); if (sm.textContent !== t) sm.textContent = t
       b.title = why || 'Open now'
+      const st = box.querySelector('[data-gfst="' + id + '"]'); if (st) { st.className = 'gfst' + (isOpen ? ' on' : ''); st.textContent = isOpen ? 'Open now' : 'Not now' }
     })
+    box.querySelectorAll('[data-gcnt]').forEach((c) => { const n = open[c.dataset.gcnt] || 0; c.textContent = n ? n + ' open' : 'none open'; c.classList.toggle('on', n > 0) })
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gact]'); if (!b) return
     state.govAct = b.dataset.gact
