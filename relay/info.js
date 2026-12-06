@@ -51,12 +51,19 @@ function createInfo ({ E, provider, factory, usdc, fromBlock = null, logChunk = 
     return f
   }
   // The factory's first block, for event searches: FROM_BLOCK if given, else found once by bisecting on its code.
+  // Bisecting needs old state, which public endpoints do not keep (not archive nodes): then the last ~1M blocks.
   let start = fromBlock
   const firstBlock = async () => {
     if (start != null) return start
-    let lo = 0, hi = await provider.getBlockNumber()
-    while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if ((await provider.getCode(factory, mid)) === '0x') lo = mid + 1; else hi = mid }
-    start = lo
+    const head = await provider.getBlockNumber()
+    try {
+      let lo = 0, hi = head
+      while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if ((await provider.getCode(factory, mid)) === '0x') lo = mid + 1; else hi = mid }
+      start = lo
+    } catch (e) {
+      console.error('info: no archive state to find the factory block; set FROM_BLOCK. Searching the last 1,000,000 blocks.')
+      return Math.max(0, head - 1000000)
+    }
     return start
   }
   const logs = async (contract, filter, from) => {
@@ -136,7 +143,7 @@ function createInfo ({ E, provider, factory, usdc, fromBlock = null, logChunk = 
     userFills: async (b) => {
       const user = addr(b.user, 'user')
       const look = Math.min(Math.max(Number(b.lookbackBlocks) || 50000, 1), 200000)
-      const from = Math.max(await firstBlock(), (await provider.getBlockNumber()) - look)
+      const from = Math.max(start || 0, (await provider.getBlockNumber()) - look)
       const list = await loadFunds(), out = new Map()
       await Promise.all(list.map(async (f) => {
         for (const flt of [f.poolC.filters.Swapped(user), f.poolC.filters.Swapped(null, user)]) {
