@@ -1191,3 +1191,26 @@ body.na-open { overflow: hidden; }
 @media (max-width: 1280px) { .gacts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .gacts { grid-template-columns: 1fr; } }
 .gaddon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); margin-right: 12px; flex: none; }
+
+/* Govern pickers: company, sector, deal, seller and price, or the module, chosen instead of typed */
+.pick { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 14px; padding: 14px; border-radius: 14px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 4%, var(--panel2)); }
+.pkrow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pk { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.pk > span { font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.pk select, .pk input { font: inherit; font-size: 13.5px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; min-width: 0; width: 100%; box-sizing: border-box; }
+.pk select { appearance: none; padding-right: 30px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.pk select:focus, .pk input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.pk select:disabled { opacity: .5; cursor: not-allowed; }
+.pkseg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; border-radius: 11px; background: var(--panel); border: 1px solid var(--line); }
+.pkseg button { font: inherit; font-size: 12.5px; padding: 6px 4px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.pkseg button[aria-pressed="true"] { background: var(--accent); color: #12140F; font-weight: 600; }
+.pk .chips { margin: 0; flex-wrap: wrap; }
+.pk .chip:disabled { opacity: .4; cursor: not-allowed; }
+.pknew summary { cursor: pointer; font-size: 12.5px; color: var(--accent); list-style: none; } .pknew summary::before { content: '+ '; }
+.pknew[open] { padding-top: 4px; } .pknew[open] > .pkrow, .pknew[open] > .pk { margin-top: 10px; }
+.pkbtns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.pick .pkhint { margin: 0; font-size: 12px; }
+@media (max-width: 760px) { .pkrow { grid-template-columns: 1fr; } }
