@@ -38,6 +38,13 @@ A relay on `http://127.0.0.1` also works for the dashboard on GitHub Pages in Ch
 
 Locally, `npm run serve` in test/ starts the chain and this relay on port 8546 (`?net=local`).
 
+## Hosting on Vercel
+
+Import the repository as a project with **Root Directory `relay`** (framework: Other). `api/relay.js` serves every
+route (`vercel.json` rewrites `/health`, `/order`, … to it). Environment variables (Production):
+`RELAY_PK` (sensitive), `RPC_URL`, `FACTORY`, `CHAIN_ID=421614`, `USDC`, `FAUCET=1`, `ALLOW_ORIGIN=https://moridoca.github.io`.
+The relay is then `https://<project>.vercel.app` → `relay:` in docs/config.js.
+
 ## Tests
 
 `node relay.test.js` in test/: enable, faucet, a signed primary buy from a key with 0 ETH, replay / above-cap / tampered

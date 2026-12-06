@@ -1,0 +1,16 @@
+{
+ "framework": null,
+ "buildCommand": "",
+ "installCommand": "npm install",
+ "rewrites": [
+  {
+   "source": "/:path*",
+   "destination": "/api/relay?p=:path*"
+  }
+ ],
+ "functions": {
+  "api/relay.js": {
+   "maxDuration": 30
+  }
+ }
+}
