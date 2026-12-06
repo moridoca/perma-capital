@@ -4591,6 +4591,11 @@
       fields: [F.usdc('a'), F.usdc('rest', 'remaining portfolio value')],
       why: () => '',
       steps: async (c, v) => [await approval(c, c.usdc, c.f.fund, v.a, 'mUSDC'), ['Returning proceeds', c.fund, 'returnProceeds', [v.a, v.rest]]] },
+    { id: 'sleeve', tab: 'gp', gp: true, title: 'Open a new sleeve', lead: 'A sleeve is a separate pot for one strategy, run as a PERMA vault with you as its leader. Step 1 opens the vault with a first deposit of your own (at least 100 mUSDC). Step 2 follows at once: propose it to holders as a module. Once approved, the fund can put capital into it without the veto wait, at most 25% of net assets per deployment.', btn: 'Open the sleeve',
+      fields: [F.text('n', 'Sleeve name, up to 32 characters'), F.text('ds', 'What it invests in, up to 140 characters'), F.usdc('a', 'Your first deposit')],
+      why: (d) => need(!!CFG.vaults, 'Vaults are not deployed on this network yet.'),
+      pre: (d, m, v) => v.n ? 'Opens the vault "' + v.n + '" (standard vault terms: 10% profit share, no price band, any fee tier). Then: Propose a module, with this vault chosen.' : 'Name the sleeve and choose what it invests in.',
+      steps: async (c, v) => { const st = await ACT.vcreate.steps(c, v); state.sleevePending = { name: v.n, at: Date.now() }; return st } },
     { id: 'modpropose', picker: 'mod', tab: 'gp', gp: true, title: 'Propose a module', lead: 'Ask holders to add a module: a contract such as a strategy, a vehicle or a new vault. Once more than 50% of eligible supply approves, the GP funds it without the veto wait, still at most 25% of net assets per deployment. The GP can retire it alone at any time.', btn: 'Start the vote',
       fields: [F.address('to', 'Module contract address'), F.text('memo', 'Name, e.g. Credit sleeve')],
       why: (d) => addonWhy(d) || (d.issuanceVoteActive ? 'A holder vote is already running.' : ''),
@@ -4864,6 +4869,7 @@
   // common memos as a dropdown that fills the field. The inputs keep data-k, so reading them is unchanged.
   const FX_LAB = { val: 'New portfolio value', rest: 'Remaining portfolio value', sp: 'Starting price', u: 'mUSDC', t: 'Tokens', b: 'Tokens', on: 'Allow (1) or end (0)', g: 'Agent wallet', w: 'Wallet', l: 'Label', ri: 'Range', pos: 'Position number', per: 'Period', n: 'Name', ds: 'Description', memo: 'Memo', p: 'Price' }
   const FX_MEMO = {
+    'sleeve.ds': ['Credit: ', 'Real estate: ', 'Hospitality: ', 'Growth equity: ', 'Infrastructure: ', 'Agriculture: ', 'Liquidity and market making: '],
     deploy: ['Acquisition: ', 'Follow-on investment: ', 'Working capital: ', 'Bridge loan: ', 'Capex: '],
     mark: ['Quarterly valuation', 'Year-end valuation', 'Valuation after audit', 'Impairment: ', 'Write-up after a new round']
   }
@@ -4877,7 +4883,7 @@
     return '<div class="fxgrid' + (a.fields.length === 1 ? ' one' : '') + '">' + a.fields.map((f) => {
       const wide = f.type !== 'amount' || a.fields.length === 1
       const pick = f.type === 'address' ? '<span class="fxpick">' + '<select data-fxaddr="' + f.k + '"><option value="">Choose a known wallet or contract…</option></select></span>'
-        : f.k === 'memo' && FX_MEMO[a.id] ? '<span class="fxpick"><select data-fxmemo="' + f.k + '"><option value="">Choose a common memo…</option>' + FX_MEMO[a.id].map((m) => '<option value="' + esc(m) + '">' + esc(m.replace(/: $/, ' …')) + '</option>').join('') + '</select></span>' : ''
+        : (f.k === 'memo' && FX_MEMO[a.id]) || FX_MEMO[a.id + '.' + f.k] ? '<span class="fxpick"><select data-fxmemo="' + f.k + '"><option value="">' + (f.k === 'memo' ? 'Choose a common memo…' : 'Choose a type…') + '</option>' + (FX_MEMO[a.id + '.' + f.k] || FX_MEMO[a.id]).map((m) => '<option value="' + esc(m) + '">' + esc(m.replace(/: $/, ' …')) + '</option>').join('') + '</select></span>' : ''
       return '<label class="pk fx' + (wide ? ' wide' : '') + '"><span>' + esc(fxLabel(f)) + '</span>' + pick + '<span class="fxin"><input data-k="' + f.k + '" placeholder="' + esc(fxPh(f)) + '"' +
         (f.type === 'amount' ? ' inputmode="decimal"' : '') + ' autocomplete="off" spellcheck="false">' + (f.unit ? '<em' + (f.unit === 'token' ? ' data-unit="token">token' : '>' + f.unit) + '</em>' : '') + '</span>' + (f.k === 'a' && chips ? chips : '') + '</label>' }).join('') + '</div>'
   }
@@ -5086,7 +5092,7 @@
       if (P.px === '__type' && P.changed === 'px') { put('a', ''); const m = box.querySelector('[data-pmirror="a"]'); m.value = ''; setTimeout(() => m.focus(), 0) }
       P.changed = ''
     } else {
-      const P = PK.mod, it = (P.kind === 'vault' ? (state.vaults || []).map((v) => [v.addr, 'Vault: ' + v.name]) : state.funds.map((f) => [f.fund, 'Fund: ' + f.name])).find((x) => x[0] === P.item)
+      const P = PK.mod, it = (P.kind === 'vault' ? (state.vaults || []).map((v) => [v.addr, (P.sleeve ? 'Sleeve: ' : 'Vault: ') + v.name]) : state.funds.map((f) => [f.fund, 'Fund: ' + f.name])).find((x) => x[0] === P.item)
       if (it) { put('to', it[0]); put('memo', it[1]) }
     }
     pickRefresh(); updateActions()
@@ -5162,7 +5168,7 @@
     ['Holders', 'people', 'Vote and veto with your tokens', [['ivote', 'Vote yes', 'vote'], ['iexecute', 'Approve a passed vote', 'pass'], ['iwithdraw', 'Take vote tokens back', 'unlock'], ['dveto', 'Veto a deployment', 'shield'], ['dvwithdraw', 'Take veto tokens back', 'unlock']]],
     ['GP proposes', 'crown', 'The GP asks, holders vote', [['followon', 'Propose new tokens', 'plus'], ['bbpropose', 'Propose a buyback', 'loop'], ['modpropose', 'Propose a module', 'puzzle'], ['acqpropose', 'Propose an add-on acquisition', 'build'], ['vcancel', 'Withdraw the running vote', 'xcircle']]],
     ['GP acts', 'key', 'What an approval lets the GP do', [['offer', 'Offer approved tokens', 'tag'], ['bbexec', 'Buy back and burn', 'flame'], ['acqclose', 'Close the acquisition', 'deal'], ['acqdrop', 'Drop the acquisition', 'xcircle'], ['modretire', 'Retire a module', 'puzzle'], ['gpkey', 'Move the GP role', 'key']]],
-    ['GP manages', 'chart', 'Capital, valuations and reports', [['deploy', 'Announce a deployment', 'send'], ['dexec', 'Send the queued deployment', 'pass'], ['dcancel', 'Cancel the queued deployment', 'xcircle'], ['mark', 'Revalue the portfolio', 'chart'], ['proceeds', 'Return exit proceeds', 'coins'], ['publishreport', 'Publish a report', 'doc'], ['harvest', 'Collect an issuance range', 'tag']]],
+    ['GP manages', 'chart', 'Capital, valuations and reports', [['sleeve', 'Open a new sleeve', 'puzzle'], ['deploy', 'Announce a deployment', 'send'], ['dexec', 'Send the queued deployment', 'pass'], ['dcancel', 'Cancel the queued deployment', 'xcircle'], ['mark', 'Revalue the portfolio', 'chart'], ['proceeds', 'Return exit proceeds', 'coins'], ['publishreport', 'Publish a report', 'doc'], ['harvest', 'Collect an issuance range', 'tag']]],
     ['Anyone', 'globe', 'Any wallet, no permission', [['poolfees', 'Collect pool fees', 'coins'], ['fee', 'Mint the yearly fee', 'cal'], ['gpaccept', 'Accept the GP role', 'hand']]]
   ]
   const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic]) => [id, { g, gi, l, ic }])))
@@ -5192,7 +5198,7 @@
         kv('Last valuation', last ? amt(last.args[1]) + ' mUSDC' + (sc.ts[last.block] !== undefined ? ' · ' + clock(sc.ts[last.block], true) : '') : 'none yet') + kv('Holdings', ax ? ax.acqs.length + ' acquisition' + (ax.acqs.length === 1 ? '' : 's') + ' · ' + ax.modules.filter((m) => m.on).length + ' module' + (ax.modules.filter((m) => m.on).length === 1 ? '' : 's') : '–') + '</div>' +
       '<div class="sechead"><h3>Open now</h3></div>' + (open.length ? '<div class="mgopen">' + open.map(([id, l]) => go(id, l)).join('') + '</div>' : '<p class="note">Nothing is waiting for the GP in ' + esc(f.symbol) + '.</p>') +
       '<div class="sechead"><h3>Act in Govern</h3><small>every GP action is in one place</small></div><div class="mggo">' +
-        ['deploy', 'mark', 'proceeds', 'publishreport', 'acqpropose', 'modpropose', 'followon', 'bbpropose', 'gpkey'].map((id) => go(id)).join('') + '</div>'
+        ['sleeve', 'deploy', 'mark', 'proceeds', 'publishreport', 'acqpropose', 'modpropose', 'followon', 'bbpropose', 'gpkey'].map((id) => go(id)).join('') + '</div>'
     if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h }
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gogov]'); if (!b) return
@@ -5200,6 +5206,12 @@
     setTimeout(() => { const t = document.querySelector('[data-gact="' + id + '"]'); if (t) t.click(); const fm = document.querySelector('[data-gform="' + id + '"]'); if (fm) fm.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, 60) })
   function govActsRefresh() {
     mgrRefresh()
+    const sp = state.sleevePending, me = state.account && state.account.toLowerCase()
+    if (sp && me) { const v = (state.vaults || []).find((x) => x.name === sp.name && x.leader.toLowerCase() === me && !(state.detail && state.detail.addons && state.detail.addons.modules.some((m) => m.addr.toLowerCase() === x.addr.toLowerCase())))
+      if (v) { state.sleevePending = null; PK.mod = { kind: 'vault', item: v.addr, touched: true, sleeve: true }; state.govAct = 'modpropose'
+        setTimeout(() => { const t = document.querySelector('[data-gact="modpropose"]'); if (t) t.click(); document.querySelectorAll('[data-pick="mod"]').forEach((b) => pickApply(b)); const fm = document.querySelector('[data-gform="modpropose"]'); if (fm) fm.scrollIntoView({ block: 'start', behavior: 'smooth' })
+          log('Sleeve "' + v.name + '" is open. Step 2: propose it to holders as a module (chosen below).') }, 50) }
+      else if (Date.now() - sp.at > 10 * 60 * 1000) state.sleevePending = null }
     // the report builder sits above Publish a report; it needs the fund, which may load after the first build
     const prf = document.querySelector('[data-gform="publishreport"]')
     if (prf && !$('rbuild') && cur()) { const h = rbHtml(); if (h) { prf.insertAdjacentHTML('afterbegin', h); rbRefresh(false) } }
