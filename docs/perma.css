@@ -1080,3 +1080,20 @@ header.top .topnav .navlink { padding: 8px 12px; font-size: 14px; }
   #deckprint.a4 .dp-f { font-size: 9.5px; } #deckprint.a4 .dp-f .dp-wm { font-size: 15px; }
 }
 @media print { html:has(body.pdeck #deckprint.a4), html body.pdeck:has(#deckprint.a4) { background: #0E0F0C !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+/* Company investor presentation: charts and layouts in the deck palette */
+.slide .dchart { display: block; width: 100%; height: 22cqw; }
+.slide .dcols.e .dchart { height: 15cqw; }
+.dchart .g { stroke: #262722; stroke-width: 1; } .dchart .ax { fill: var(--pk-mut); font: 13px var(--pk-sans); } .dchart .ax.pre { fill: var(--pk-dim); }
+.dchart rect.b1 { fill: var(--pk-lime); } .dchart rect.b2 { fill: #6B6A63; } .dchart rect.pre { opacity: .38; }
+.dchart .ln { fill: none; stroke: var(--pk-sal); stroke-width: 2.5; } .dchart .lp { fill: var(--pk-bg); stroke: var(--pk-sal); stroke-width: 2; }
+.slide .dleg { display: flex; flex-wrap: wrap; gap: 1.6cqw; margin-top: .8cqw; font-size: 1.05cqw; color: var(--pk-mut); }
+.slide .dleg i { display: inline-block; width: 1cqw; height: 1cqw; border-radius: 2px; margin-right: .5cqw; vertical-align: -.1cqw; }
+.slide .dleg i.b1 { background: var(--pk-lime); } .slide .dleg i.b2 { background: #6B6A63; } .slide .dleg i.ln { background: var(--pk-sal); height: 3px; vertical-align: .25cqw; } .slide .dleg i.pre { background: #6B6A63; opacity: .38; }
+.slide .dtiles.d4 { grid-template-columns: repeat(4, 1fr); }
+.slide .dcols.e { grid-template-columns: 1fr 1fr; }
+.slide .dgap { margin-top: 1.8cqw; } .slide .dgapt { margin-top: 2cqw; }
+.slide .dtab tr.sub td { font-weight: 700; }
+.slide .dtab td.l + td.l { text-align: left; color: var(--pk-mut); }
+.slide .dt .s { font-size: 1.05cqw; line-height: 1.35; }
+.slide .dcols.e > div > .dchart:first-of-type { height: 19cqw; }
+.slide .dcols.dgapt .dchart { height: 15cqw; }
