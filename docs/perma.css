@@ -1330,3 +1330,11 @@ body.na-open { overflow: hidden; }
 .mgopen, .mggo { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; margin-bottom: 18px; }
 .mgo { border: 1px solid var(--line) !important; background: var(--panel); } .mgopen .mgo { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)) !important; }
 .mgo .gchev { opacity: 1; transform: none; }
+
+/* Govern: the fund is chosen in the head of "What you can do" */
+.gahead { align-items: center; gap: 14px; flex-wrap: wrap; }
+.gafund { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.gafund > span { font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.gafund .ddauto { min-width: 260px; } .gafund .ddbtn { min-height: 44px; }
+.gafund .ddbtn, .gafund .ddtx b { font-family: var(--body); letter-spacing: normal; text-transform: none; }
+.gafund .ddtx small { text-transform: none; letter-spacing: normal; }

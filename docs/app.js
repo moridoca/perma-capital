@@ -3703,8 +3703,7 @@
   function renderGovern() {
     const d = state.detail, f = cur(), t = now()
     // choose the sub-fund to govern: votes, valuations and the buttons below follow the choice
-    const pick = state.funds.length > 1 ? '<div class="seg rfunds gfunds">' + state.funds.map((ff, i) => { const [cl, tx] = govStatus(i)
-      return '<button data-gfund="' + i + '" aria-pressed="' + (i === state.selected) + '"><b>' + esc(ff.symbol) + '</b><small>' + esc(ff.name) + ' · ' + (cl ? '<span class="gdot"></span>' : '') + esc(tx) + '</small></button>' }).join('') + '</div>' : ''
+    const pick = ''
     let h = pick + '<section class="sec"><div class="sechead"><h2>Open decisions</h2><small>' + esc(f ? f.name : '') + '</small></div>', n = 0
     if (d && d.issuanceVoteActive) {
       n++
@@ -5169,7 +5168,7 @@
   const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic]) => [id, { g, gi, l, ic }])))
   function govActsHtml() {
     const sel = state.govAct || 'ivote'
-    return '<div class="sechead"><h2>What you can do</h2><small id="govActFund"></small></div><div class="gacts">' + GOV_ACTS.map(([g, gi, sub, xs]) =>
+    return '<div class="sechead gahead"><h2>What you can do</h2><div class="gafund"><span>Fund</span><select data-gfundsel aria-label="Fund"></select></div></div><div class="gacts">' + GOV_ACTS.map(([g, gi, sub, xs]) =>
       '<div class="gagrp"><div class="gahd"><span class="gaic">' + gIcon(gi) + '</span><span class="gat"><b>' + g + '</b><small>' + sub + '</small></span><span class="gacnt" data-gcnt="' + g + '"></span></div>' +
       xs.map(([id, l, ic]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><span class="gi">' + gIcon(ic) + '</span><span class="gtx"><b>' + l + '</b><small></small></span><span class="gchev">›</span></button>').join('') + '</div>').join('') + '</div>' +
       GOV_ACTS.flatMap(([, , , xs]) => xs).map(([id]) => { const m = GOV_META[id]
@@ -5207,7 +5206,9 @@
     fxRefresh()
     pickRefresh()
     const box = $('act-govern'); if (!box) return
-    const f = cur(), lab = $('govActFund'); if (lab) lab.textContent = f ? f.name : ''
+    const fs = box.querySelector('[data-gfundsel]')
+    if (fs) { const html = state.funds.map((ff, i) => { const [cl, tx] = govStatus(i); return '<option value="' + i + '" data-s="' + esc(ff.symbol + ' · ' + tx) + '"' + (cl ? ' data-t="' + esc(tx) + '"' : '') + ' data-h="' + [96, 72, 28, 200, 300][i % 5] + '"' + (i === state.selected ? ' selected' : '') + '>' + esc(ff.name) + '</option>' }).join('')
+      if (fs.dataset.h !== html) { fs.innerHTML = html; fs.dataset.h = html } if (fs.value !== String(state.selected)) fs.value = String(state.selected) }
     const open = {}
     box.querySelectorAll('[data-gact]').forEach((b) => {
       const id = b.dataset.gact, row = box.querySelector('[data-gform="' + id + '"] [data-a]'), why = row ? (row.querySelector('.why') || {}).textContent || '' : ''
@@ -5558,6 +5559,7 @@
     renderReports(); if (t.dataset.rco !== undefined) { const el = $('rsub'); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90) }
   })
   document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-rco],[data-rfil]')) e.target.click() })
+  document.addEventListener('change', (e) => { if (!e.target.dataset || !e.target.hasAttribute('data-gfundsel')) return; const i = Number(e.target.value); if (i !== state.selected) selectFund(i) })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gfund]'); if (!b) return; const i = Number(b.dataset.gfund); if (i !== state.selected) selectFund(i) })
   document.addEventListener('keydown', (e) => { const b = e.target.closest && e.target.closest('[data-gfund]'); if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const i = Number(b.dataset.gfund); if (i !== state.selected) selectFund(i) } })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-rfund]'); if (!b) return; const i = Number(b.dataset.rfund); if (i !== state.selected) { state.rco = null; state.rfil = null; selectFund(i) } })
