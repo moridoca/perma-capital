@@ -12,7 +12,7 @@ import { ethers } from 'ethers'
 
 const UMBRELLA: { [chainId: number]: string } = {
   11155111: '0x15690c82c8aabda3F5689157ebF637A4F5c8e672', // Sepolia
-  421614: '0xA08C5db4fE3596E3E6f137Ef5922f81C22B84912' // Arbitrum Sepolia, deployment of 3 Dec 2026 (or use docs/deploy-trading.html)
+  421614: '0x9Bd6afF5B8C87EFE17A732A373cDE0535d4ab2C8' // Arbitrum Sepolia, deployment of 6 Dec 2026 (or use docs/deploy-trading.html)
 }
 const FEES: { [chainId: number]: [string, string] } = { 11155111: ['0.05', '0.1'], 421614: ['0', '0.2'] }
 
