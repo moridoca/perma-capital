@@ -10,7 +10,8 @@
 // launch -> primary sale -> the close seeds a Uniswap v4 pool -> capital deployed -> trading in the pool
 // -> a holder adds liquidity next to the fund's -> sell-off: no NAV anchor, the price is the market -> fees
 // into the surplus pot, buyback by holder vote (no dividends) -> new tokens offered above the market ->
-// revaluation -> management fee and vesting -> the GP moves his role to a new wallet -> exit proceeds compound.
+// revaluation -> management fee to the GP -> the GP moves his role to a new wallet -> exit proceeds compound ->
+// holders change a setting by vote -> holders move the fund to a new version and swap their tokens 1:1.
 //
 // Compile with solc 0.8.26 or later, EVM version cancun (Uniswap v4 uses transient storage), and compile
 // contracts/pool/LocalPoolManager.sol too: it is Uniswap's PoolManager for the Remix VM.
@@ -203,17 +204,15 @@ const artifact = async (name: string) => {
     await send(fund.markInvestments(units(7500000), 'Year-end valuation'))
     await status('portfolio marked 6.0M -> 7.5M: a discount opens until buyers act on it')
 
-    console.log('=== 7. Management fee: 2% in tokens, locked for one year ===')
+    console.log('=== 7. Management fee: 2% of initial supply per year, in tokens, straight to the GP ===')
     if ((await now()) < closedAt + YEAR_SECONDS) await mustFail('fee before the year is over', fund, 'mintManagementFee', [])
     await waitUntil(closedAt + YEAR_SECONDS, 'year 1 passes')
     await send(fund.connect(bob).mintManagementFee())
-    const fee1At = await now()
-    await status('year 1 fee: 190,000 pBUY to vesting')
-    await mustFail('GP claiming before vesting', vesting, 'claim', [])
-    await waitUntil(Math.max(fee1At, closedAt + YEAR_SECONDS) + YEAR_SECONDS, 'year 2 passes')
+    await status('year 1 fee: anyone triggers it, 190,000 pBUY to the GP wallet')
+    await mustFail('a second fee in the same year', fund, 'mintManagementFee', [])
+    await waitUntil(closedAt + 2 * YEAR_SECONDS, 'year 2 passes')
     await send(fund.mintManagementFee())
-    await send(vesting.claim())
-    console.log('  GP claimed tranche 1: ' + fmt(await token.balanceOf(await A(gp))) + ' pBUY; tranche 2 still locked: ' + fmt(await vesting.unvested()))
+    console.log('  the GP holds ' + fmt(await token.balanceOf(await A(gp))) + ' pBUY from two years of fees, free to hold or sell')
     await status('year 2 fee minted')
 
     console.log('=== 8. The GP moves his role to a new wallet (holders cannot replace him) ===')
@@ -230,6 +229,44 @@ const artifact = async (name: string) => {
     await send(usdc.connect(newGP).approve(o.fund, MAX))
     await send(fund.connect(newGP).returnProceeds(units(9000000), 0))
     await status('PortCo A sold for 9.0M')
+
+    console.log('=== 10. Settings by holder vote: the code stays, listed settings change within bounds ===')
+    const vote = async (f: any, label: string) => {
+      const id = await f.issueProposalId(), mine = await token.balanceOf(await A(alice))
+      await send(f.connect(alice).voteIssuance(mine))
+      await send(f.connect(carol).executeIssuance())
+      await send(f.connect(alice).withdrawIssuanceVotes(id))
+      console.log('  Alice locks her ' + fmt(mine) + ' pBUY to vote yes, more than half of eligible supply: ' + label)
+    }
+    await mustFail('a deployment limit above the 50% bound', fund.connect(newGP), 'proposeSetting', [0, 6000])
+    await mustFail('a fee above the 2% the investors bought in at', fund.connect(newGP), 'proposeSetting', [2, 300])
+    await send(fund.connect(newGP).proposeSetting(0, 1000))
+    await vote(fund, 'deployment limit 25% -> 10%')
+    console.log('  deployment limit is now ' + Number(await fund.MAX_DEPLOY_BPS()) / 100 + '% of net assets')
+    await mustFail('deploying 15% of net assets now', fund.connect(newGP), 'deployCapital', [await A(portfolioCo), ((await fund.netAssets()) * 15n) / 100n, 'too big now'])
+    await send(fund.connect(newGP).proposeSetting(2, 100))
+    await vote(fund, 'fee 2% -> 1% of initial supply per year')
+
+    console.log('=== 11. Move to a new version by holder vote, tokens swap 1:1 ===')
+    await send(umbrella.createSubFund('Perma Buyout v2', 'pBUY2'))
+    const o2 = await umbrella.overview(Number(await umbrella.subFundCount()) - 1)
+    const fund2 = await attach('SubFund', o2.fund), token2 = await attach('FundToken', o2.token)
+    await send(fund2.expectMigration(o.fund))
+    console.log('  version 2 deployed at ' + o2.fund + ' and pointed at the old fund; its own sale is closed to buyers')
+    await send(fund.connect(newGP).proposeMigration(o2.fund, 'Perma Buyout v2'))
+    await vote(fund, 'move to version 2')
+    await mustFail('moving before the waiting period is over', fund, 'migrate', [])
+    const before = [await fund.navPerToken(), await fund.netAssets(), await fund.marketPrice()]
+    await waitUntil(Number(await fund.migrationReadyAt()), 'waiting period: holders who disagree can sell first')
+    await send(fund.connect(bob).migrate({ gasLimit: 12000000 }))
+    console.log('  Bob runs the move: the fund\'s ranges leave the old pool, all mUSDC and the records go to version 2')
+    console.log('  NAV ' + fmt(before[0]) + ' -> ' + fmt(await fund2.navPerToken()) + ' | net assets ' + fmt(before[1]) + ' -> ' + fmt(await fund2.netAssets()) + ' | price ' + fmt(before[2]) + ' -> ' + fmt(await fund2.marketPrice()))
+    console.log('  settings carried over: deployment limit ' + Number(await fund2.MAX_DEPLOY_BPS()) / 100 + '%, fee ' + Number(await fund2.FEE_BPS_PER_YEAR()) / 100 + '%')
+    await mustFail('the old fund minting a fee after the move', fund, 'mintManagementFee', [])
+    const aliceOld = await token.balanceOf(await A(alice))
+    await send(token.connect(alice).approve(o2.fund, MAX))
+    await send(fund2.connect(alice).swapLegacy(aliceOld))
+    console.log('  Alice swaps ' + fmt(aliceOld) + ' pBUY for ' + fmt(await token2.balanceOf(await A(alice))) + ' pBUY2; holders who have not swapped yet still count in NAV and votes')
 
     console.log('=== Umbrella overview ===')
     const count = Number(await umbrella.subFundCount())
