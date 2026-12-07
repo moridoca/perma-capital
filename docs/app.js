@@ -18,7 +18,9 @@
       'function subFundCount() view returns (uint256)',
       'function overview(uint256 index) view returns (string name, address fund, address token, address pool, address vesting, uint256 navPerToken, uint256 marketPrice, int256 premiumBps, uint256 netAssets)',
       'function YEAR() view returns (uint256)',
-      'function VOTING_PERIOD() view returns (uint256)'
+      'function VOTING_PERIOD() view returns (uint256)',
+      'function sponsor() view returns (address)',
+      'function createSubFund(string name, string symbol) returns (address)'
     ],
     fund: [
       'function gp() view returns (address)',
@@ -528,8 +530,8 @@
   async function loadUmbrella(p) {
     const u = new E.Contract(CFG.umbrella, ABI.umbrella, p)
     if (!state.year) {
-      const [y, v] = await Promise.all([u.YEAR(), u.VOTING_PERIOD()])
-      state.year = Number(y); state.voting = Number(v)
+      const [y, v, sp] = await Promise.all([u.YEAR(), u.VOTING_PERIOD(), u.sponsor().catch(() => null)])
+      state.year = Number(y); state.voting = Number(v); state.sponsor = sp
     }
     const count = Number(await u.subFundCount())
     const rows = await Promise.all(Array.from({ length: count }, (_, i) => u.overview(i)))
@@ -3712,7 +3714,7 @@
     const slot = id && document.querySelector('#gov [data-decslot="' + id + '"]'), fm = id && document.querySelector('[data-gform="' + id + '"]')
     document.querySelectorAll('[data-decact]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.decact === id)))
     if (slot && fm) { if (fm.parentElement !== slot) slot.appendChild(fm); fm.hidden = false; state.decForm = fm } else state.decForm = null
-    const row = host.querySelector('[data-gfrow]'); if (row) row.hidden = !id || HOLDER_ACTS.includes(id)
+    const row = host.querySelector('[data-gfrow]'); if (row) row.hidden = !id || HOLDER_ACTS.includes(id) || id === 'newfund'
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-decact]'); if (!b) return
     const id = b.dataset.decact, t = document.querySelector('[data-gact="' + id + '"]')
@@ -4625,11 +4627,18 @@
       fields: [F.usdc('a'), F.usdc('rest', 'remaining portfolio value')],
       why: () => '',
       steps: async (c, v) => [await approval(c, c.usdc, c.f.fund, v.a, 'mUSDC'), ['Returning proceeds', c.fund, 'returnProceeds', [v.a, v.rest]]] },
-    { id: 'sleeve', tab: 'gp', gp: true, title: 'Open a new sleeve', lead: 'A sleeve is a separate pot for one strategy, run as a PERMA vault with you as its leader. Step 1 opens the vault with a first deposit of your own (at least 100 mUSDC). Step 2 follows at once: propose it to holders as a module. Once approved, the fund can put capital into it without the veto wait, at most 25% of net assets per deployment.', btn: 'Open the sleeve',
-      fields: [F.text('n', 'Sleeve name, up to 32 characters'), F.text('ds', 'What it invests in, up to 140 characters'), F.usdc('a', 'Your first deposit')],
-      why: (d) => need(!!CFG.vaults, 'Vaults are not deployed on this network yet.'),
-      pre: (d, m, v) => v.n ? 'Opens the vault "' + v.n + '" (standard vault terms: 10% profit share, no price band, any fee tier). Then: Propose a module, with this vault chosen.' : 'Name the sleeve and choose what it invests in.',
-      steps: async (c, v) => { const st = await ACT.vcreate.steps(c, v); state.sleevePending = { name: v.n, at: Date.now() }; return st } },
+    { id: 'newfund', tab: 'gp', title: 'Launch a new sub-fund', lead: 'A new strategy gets its own sub-fund under the PERMA umbrella, like pBUY, pGRO and pAGR: its own token, its own pool, NAV and fees, and its own holder votes. Nothing is shared with the other sub-funds. Its primary sale opens at once: investors buy its tokens with mUSDC at $1.00 each, up to 9.5 million tokens. You become its GP.', btn: 'Launch the sub-fund',
+      fields: [F.text('n', 'Fund name, e.g. Perma Private Credit'), F.text('sym', 'Token symbol, e.g. pCRD')],
+      why: () => !state.account ? 'Connect a wallet first.' : state.sponsor && state.sponsor.toLowerCase() !== state.account.toLowerCase() ? 'Only the umbrella sponsor (' + short(state.sponsor) + ') can launch a sub-fund.' : '',
+      pre: (d, m, v) => { const sym = (v.sym || '').trim(), name = (v.n || '').trim()
+        if (!name || !sym) return 'Name the fund and give its token a short symbol.'
+        if (!/^[A-Za-z][A-Za-z0-9]{1,7}$/.test(sym)) return 'The symbol has 2 to 8 letters or digits, e.g. pCRD.'
+        if (state.funds.some((f) => (f.symbol || '').toLowerCase() === sym.toLowerCase())) return sym + ' is already taken.'
+        return 'Launches "' + name + '" with the token ' + sym + '. Its sale opens at $1.00 per token in mUSDC. It then appears in the fund selector, and everything under What you can do works for it.' },
+      steps: async (c, v) => { const sym = v.sym.trim(), name = v.n.trim()
+        if (!/^[A-Za-z][A-Za-z0-9]{1,7}$/.test(sym)) throw new Error('The symbol has 2 to 8 letters or digits, e.g. pCRD.')
+        if (state.funds.some((f) => (f.symbol || '').toLowerCase() === sym.toLowerCase())) throw new Error(sym + ' is already taken.')
+        state.newFundSym = sym; return [['Launching ' + name + ' (' + sym + ')', c.umb, 'createSubFund', [name, sym]]] } },
     { id: 'modpropose', picker: 'mod', tab: 'gp', gp: true, title: 'Propose a module', lead: 'Ask holders to add a module: a contract such as a strategy, a vehicle or a new vault. Once more than 50% of eligible supply approves, the GP funds it without the veto wait, still at most 25% of net assets per deployment. The GP can retire it alone at any time.', btn: 'Start the vote',
       fields: [F.address('to', 'Module contract address'), F.text('memo', 'Name, e.g. Credit sleeve')],
       why: (d) => addonWhy(d) || (d.issuanceVoteActive ? 'A holder vote is already running.' : ''),
@@ -4902,8 +4911,9 @@
   // Action cards in the picker style: each field with its label above, the unit inside, known addresses and
   // common memos as a dropdown that fills the field. The inputs keep data-k, so reading them is unchanged.
   const FX_LAB = { val: 'New portfolio value', rest: 'Remaining portfolio value', sp: 'Starting price', u: 'mUSDC', t: 'Tokens', b: 'Tokens', on: 'Allow (1) or end (0)', g: 'Agent wallet', w: 'Wallet', l: 'Label', ri: 'Range', pos: 'Position number', per: 'Period', n: 'Name', ds: 'Description', memo: 'Memo', p: 'Price' }
+  const NEW_FUNDS = { 'Perma Private Credit': 'pCRD', 'Perma Real Estate': 'pRE', 'Perma Infrastructure': 'pINF', 'Perma Hospitality': 'pHOS', 'Perma Venture': 'pVEN', 'Perma Secondaries': 'pSEC', 'Perma Energy Transition': 'pNRG' }
   const FX_MEMO = {
-    'sleeve.ds': ['Credit: ', 'Real estate: ', 'Hospitality: ', 'Growth equity: ', 'Infrastructure: ', 'Agriculture: ', 'Liquidity and market making: '],
+    'newfund.n': Object.keys(NEW_FUNDS),
     deploy: ['Acquisition: ', 'Follow-on investment: ', 'Working capital: ', 'Bridge loan: ', 'Capex: '],
     mark: ['Quarterly valuation', 'Year-end valuation', 'Valuation after audit', 'Impairment: ', 'Write-up after a new round']
   }
@@ -4917,7 +4927,7 @@
     return '<div class="fxgrid' + (a.fields.length === 1 ? ' one' : '') + '">' + a.fields.map((f) => {
       const wide = f.type !== 'amount' || a.fields.length === 1
       const pick = f.type === 'address' ? '<span class="fxpick">' + '<select data-fxaddr="' + f.k + '"><option value="">Choose a known wallet or contract…</option></select></span>'
-        : (f.k === 'memo' && FX_MEMO[a.id]) || FX_MEMO[a.id + '.' + f.k] ? '<span class="fxpick"><select data-fxmemo="' + f.k + '"><option value="">' + (f.k === 'memo' ? 'Choose a common memo…' : 'Choose a type…') + '</option>' + (FX_MEMO[a.id + '.' + f.k] || FX_MEMO[a.id]).map((m) => '<option value="' + esc(m) + '">' + esc(m.replace(/: $/, ' …')) + '</option>').join('') + '</select></span>' : ''
+        : (f.k === 'memo' && FX_MEMO[a.id]) || FX_MEMO[a.id + '.' + f.k] ? '<span class="fxpick"><select data-fxmemo="' + f.k + '"><option value="">' + (f.k === 'memo' ? 'Choose a common memo…' : a.id === 'newfund' ? 'Choose a strategy…' : 'Choose a type…') + '</option>' + (FX_MEMO[a.id + '.' + f.k] || FX_MEMO[a.id]).map((m) => '<option value="' + esc(m) + '">' + esc(m.replace(/: $/, ' …')) + '</option>').join('') + '</select></span>' : ''
       return '<label class="pk fx' + (wide ? ' wide' : '') + '"><span>' + esc(fxLabel(f)) + '</span>' + pick + '<span class="fxin"><input data-k="' + f.k + '" placeholder="' + esc(fxPh(f)) + '"' +
         (f.type === 'amount' ? ' inputmode="decimal"' : '') + ' autocomplete="off" spellcheck="false">' + (f.unit ? '<em' + (f.unit === 'token' ? ' data-unit="token">token' : '>' + f.unit) + '</em>' : '') + '</span>' + (f.k === 'a' && chips ? chips : '') + '</label>' }).join('') + '</div>'
   }
@@ -4939,7 +4949,9 @@
   document.addEventListener('change', (e) => { const t = e.target
     if (!t.dataset || !(t.dataset.fxaddr || t.dataset.fxmemo)) return
     const inp = t.closest('label').querySelector('input[data-k]'); if (!inp || !t.value) return
-    inp.value = t.value; if (t.dataset.fxmemo) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length) }
+    inp.value = t.value
+    if (t.dataset.fxmemo === 'n' && NEW_FUNDS[t.value]) { const sy = t.closest('[data-a]').querySelector('[data-k="sym"]'); if (sy) { sy.value = NEW_FUNDS[t.value]; sy.dispatchEvent(new Event('input', { bubbles: true })) } }
+    if (t.dataset.fxmemo) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length) }
     updateActions() })
   function actHtml(a, o) {
     o = o || {}
@@ -5126,7 +5138,7 @@
       if (P.px === '__type' && P.changed === 'px') { put('a', ''); const m = box.querySelector('[data-pmirror="a"]'); m.value = ''; setTimeout(() => m.focus(), 0) }
       P.changed = ''
     } else {
-      const P = PK.mod, it = (P.kind === 'vault' ? (state.vaults || []).map((v) => [v.addr, (P.sleeve ? 'Sleeve: ' : 'Vault: ') + v.name]) : state.funds.map((f) => [f.fund, 'Fund: ' + f.name])).find((x) => x[0] === P.item)
+      const P = PK.mod, it = (P.kind === 'vault' ? (state.vaults || []).map((v) => [v.addr, 'Vault: ' + v.name]) : state.funds.map((f) => [f.fund, 'Fund: ' + f.name])).find((x) => x[0] === P.item)
       if (it) { put('to', it[0]); put('memo', it[1]) }
     }
     pickRefresh(); updateActions()
@@ -5202,7 +5214,7 @@
     ['Holders', 'people', 'Vote and veto with your tokens', [['ivote', 'Vote yes', 'vote'], ['iexecute', 'Approve a passed vote', 'pass'], ['iwithdraw', 'Take vote tokens back', 'unlock'], ['dveto', 'Veto a deployment', 'shield'], ['dvwithdraw', 'Take veto tokens back', 'unlock']]],
     ['GP proposes', 'crown', 'The GP asks, holders vote', [['followon', 'Propose new tokens', 'plus'], ['bbpropose', 'Propose a buyback', 'loop'], ['modpropose', 'Propose a module', 'puzzle'], ['acqpropose', 'Propose an add-on acquisition', 'build'], ['vcancel', 'Withdraw the running vote', 'xcircle']]],
     ['GP acts', 'key', 'What an approval lets the GP do', [['offer', 'Offer approved tokens', 'tag'], ['bbexec', 'Buy back and burn', 'flame'], ['acqclose', 'Close the acquisition', 'deal'], ['acqdrop', 'Drop the acquisition', 'xcircle'], ['modretire', 'Retire a module', 'puzzle'], ['gpkey', 'Move the GP role', 'key']]],
-    ['GP manages', 'chart', 'Capital, valuations and reports', [['sleeve', 'Open a new sleeve', 'puzzle'], ['deploy', 'Announce a deployment', 'send'], ['dexec', 'Send the queued deployment', 'pass'], ['dcancel', 'Cancel the queued deployment', 'xcircle'], ['mark', 'Revalue the portfolio', 'chart'], ['proceeds', 'Return exit proceeds', 'coins'], ['publishreport', 'Publish a report', 'doc'], ['harvest', 'Collect an issuance range', 'tag']]],
+    ['GP manages', 'chart', 'Capital, valuations and reports', [['newfund', 'Launch a new sub-fund', 'build'], ['deploy', 'Announce a deployment', 'send'], ['dexec', 'Send the queued deployment', 'pass'], ['dcancel', 'Cancel the queued deployment', 'xcircle'], ['mark', 'Revalue the portfolio', 'chart'], ['proceeds', 'Return exit proceeds', 'coins'], ['publishreport', 'Publish a report', 'doc'], ['harvest', 'Collect an issuance range', 'tag']]],
     ['Anyone', 'globe', 'Any wallet, no permission', [['poolfees', 'Collect pool fees', 'coins'], ['fee', 'Mint the yearly fee', 'cal'], ['gpaccept', 'Accept the GP role', 'hand']]]
   ]
   const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic]) => [id, { g, gi, l, ic }])))
@@ -5233,7 +5245,7 @@
         kv('Last valuation', last ? amt(last.args[1]) + ' mUSDC' + (sc.ts[last.block] !== undefined ? ' · ' + clock(sc.ts[last.block], true) : '') : 'none yet') + kv('Holdings', ax ? ax.acqs.length + ' acquisition' + (ax.acqs.length === 1 ? '' : 's') + ' · ' + ax.modules.filter((m) => m.on).length + ' module' + (ax.modules.filter((m) => m.on).length === 1 ? '' : 's') : '–') + '</div>' +
       '<div class="sechead"><h3>Open now</h3></div>' + (open.length ? '<div class="mgopen">' + open.map(([id, l]) => go(id, l)).join('') + '</div>' : '<p class="note">Nothing is waiting for the GP in ' + esc(f.symbol) + '.</p>') +
       '<div class="sechead"><h3>Act in Govern</h3><small>every GP action is in one place</small></div><div class="mggo">' +
-        ['sleeve', 'deploy', 'mark', 'proceeds', 'publishreport', 'acqpropose', 'modpropose', 'followon', 'bbpropose', 'gpkey'].map((id) => go(id)).join('') + '</div>'
+        ['newfund', 'deploy', 'mark', 'proceeds', 'publishreport', 'acqpropose', 'modpropose', 'followon', 'bbpropose', 'gpkey'].map((id) => go(id)).join('') + '</div>'
     if (box.dataset.h !== h) { box.innerHTML = h; box.dataset.h = h }
   }
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gogov]'); if (!b) return
@@ -5241,12 +5253,9 @@
     setTimeout(() => { const t = document.querySelector('[data-gact="' + id + '"]'); if (t) t.click(); const fm = document.querySelector('[data-gform="' + id + '"]'); if (fm) fm.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, 60) })
   function govActsRefresh() {
     mgrRefresh()
-    const sp = state.sleevePending, me = state.account && state.account.toLowerCase()
-    if (sp && me) { const v = (state.vaults || []).find((x) => x.name === sp.name && x.leader.toLowerCase() === me && !(state.detail && state.detail.addons && state.detail.addons.modules.some((m) => m.addr.toLowerCase() === x.addr.toLowerCase())))
-      if (v) { state.sleevePending = null; PK.mod = { kind: 'vault', item: v.addr, touched: true, sleeve: true }; state.govAct = 'modpropose'
-        setTimeout(() => { const t = document.querySelector('[data-gact="modpropose"]'); if (t) t.click(); document.querySelectorAll('[data-pick="mod"]').forEach((b) => pickApply(b)); const fm = document.querySelector('[data-gform="modpropose"]'); if (fm) fm.scrollIntoView({ block: 'start', behavior: 'smooth' })
-          log('Sleeve "' + v.name + '" is open. Step 2: propose it to holders as a module (chosen below).') }, 50) }
-      else if (Date.now() - sp.at > 10 * 60 * 1000) state.sleevePending = null }
+    if (state.newFundSym) { const k = state.funds.findIndex((f) => f.symbol === state.newFundSym)
+      if (k >= 0) { state.newFundSym = null; if (k !== state.selected) setTimeout(() => selectFund(k), 0)
+        log('The new sub-fund ' + state.funds[k].symbol + ' is live and chosen. Its sale is open.') } }
     // the report builder sits above Publish a report; it needs the fund, which may load after the first build
     const prf = document.querySelector('[data-gform="publishreport"]')
     if (prf && !$('rbuild') && cur()) { const h = rbHtml(); if (h) { prf.insertAdjacentHTML('afterbegin', h); rbRefresh(false) } }
@@ -5393,7 +5402,7 @@
       account: state.account, f, d: state.detail,
       fund: new E.Contract(f.fund, ABI.fund, s), token: new E.Contract(f.token, ABI.erc20, s),
       pool: new E.Contract(f.pool, ABI.pool, s), vesting: new E.Contract(f.vesting, ABI.vesting, s),
-      usdc: new E.Contract(CFG.usdc, ABI.erc20, s),
+      usdc: new E.Contract(CFG.usdc, ABI.erc20, s), umb: new E.Contract(CFG.umbrella, ABI.umbrella, s),
       vault: curV() ? new E.Contract(curV().addr, ABI.vault, s) : null, vf: CFG.vaults ? new E.Contract(CFG.vaults, ABI.vaults, s) : null,
       acct: tkOn() ? new E.Contract(state.tk.acct, ABI.account, s) : null
     }
