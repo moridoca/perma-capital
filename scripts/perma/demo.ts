@@ -212,8 +212,9 @@ const artifact = async (name: string) => {
     await waitUntil(closedAt + YEAR_SECONDS, 'year 1 passes')
     await send(fund.connect(bob).mintManagementFee())
     await status('year 1 fee: anyone triggers it, 190,000 pBUY to the GP wallet')
-    await mustFail('a second fee in the same year', fund, 'mintManagementFee', [])
-    await waitUntil(closedAt + 2 * YEAR_SECONDS, 'year 2 passes')
+    // the demo's year is 60 seconds and the waiting periods above take longer, so year 2 may already be due here
+    if ((await now()) < toNum(await fund.lastFeeMint()) + YEAR_SECONDS) await mustFail('a second fee in the same year', fund, 'mintManagementFee', [])
+    await waitUntil(toNum(await fund.lastFeeMint()) + YEAR_SECONDS, 'year 2 passes')
     await send(fund.mintManagementFee())
     console.log('  the GP holds ' + fmt(await token.balanceOf(await A(gp))) + ' pBUY from two years of fees, free to hold or sell')
     await status('year 2 fee minted')
