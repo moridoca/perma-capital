@@ -185,7 +185,7 @@ const reverts = async (p, text) => {
   {
     const T = '0x000000000000000000000000000000000000dEaD'
     const na = await fund.netAssets()
-    await reverts(fund.deployCapital(T, (na * 2501n) / 10000n, 'too big'), 'above 25% of net assets')
+    await reverts(fund.deployCapital(T, (na * 2501n) / 10000n, 'too big'), 'above the deployment limit')
     await send(fund.deployCapital(T, U(100000), 'deal'))
     assert.strictEqual(await usdc.balanceOf(T), 0n, 'nothing moves when queued')
     await reverts(fund.deployCapital(T, U(1), 'second'), 'deployment pending')

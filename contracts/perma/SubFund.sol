@@ -3,19 +3,14 @@ pragma solidity ^0.8.20;
 
 import "./FundToken.sol";
 import "./GPVesting.sol";
+import "./FundOps.sol";
 import "../pool/FundPool.sol";
-
-interface IERC20Like {
-    function balanceOf(address) external view returns (uint256);
-    function approve(address spender, uint256 value) external returns (bool);
-    function transfer(address to, uint256 value) external returns (bool);
-    function transferFrom(address from, address to, uint256 value) external returns (bool);
-}
 
 interface IComponentDeployer {
     function deploy(string calldata name, string calldata symbol, address usdc, uint256 yearSeconds, address manager)
         external
         returns (address token, address pool, address vesting);
+    function ops() external view returns (FundOps);
 }
 
 /// @title SubFund - one permanent-capital sub-fund under the umbrella
@@ -45,6 +40,11 @@ interface IComponentDeployer {
 ///             the fund earns stays in it
 ///           - the GP is the manager for good: holders cannot replace him; he can
 ///             move the role to a new wallet of his own in two steps
+///           - the code cannot be changed (no proxy, no upgrade function). Holders can
+///             change four listed settings by vote, each within fixed bounds, and they
+///             can vote to move the whole fund to a new version the GP has deployed:
+///             after a waiting period its cash, pool liquidity and records go to the
+///             new fund, and holders swap their tokens there 1:1
 ///
 ///         What stays a trust assumption: the value of off-chain investments is
 ///         reported by the GP (investedValue). NAV is a reported number; it
@@ -57,48 +57,65 @@ contract SubFund {
     uint256 public constant SALE_CAP = 9_500_000e6;   // tokens sold to investors
     uint256 public constant RESERVE_BPS = 500;        // fund liquidity in the pool: 5% of the sale cash (plus tokens of equal value)
 
-    // --- the Uniswap v4 pool ---
-    uint24 public constant POOL_FEE = 3000;           // 0.30% per trade, earned by whoever provides liquidity
-    int24 public constant TICK_SPACING = 60;          // about 0.6% between usable price steps
-    uint256 public constant SEED_LOW = 800_000;       // the fund's core range: $0.80 ...
-    uint256 public constant SEED_HIGH = 1_250_000;    // ... to $1.25, with 75% of the seed
-    uint256 public constant SEED_CORE_BPS = 7500;
-    uint256 public constant WIDE_LOW = 200_000;       // the rest as a backstop from $0.20 ...
-    uint256 public constant WIDE_HIGH = 5_000_000;    // ... to $5.00, so the pool never runs dry
-    int24 public constant ISSUE_WIDTH = 600;          // new tokens are offered over about 6% above the market
+    // --- the Uniswap v4 pool (the values live in FundOps.sol, which seeds the pool) ---
+    uint24 public constant POOL_FEE = FUND_POOL_FEE;          // 0.30% per trade, earned by whoever provides liquidity
+    int24 public constant TICK_SPACING = FUND_TICK_SPACING;   // about 0.6% between usable price steps
+    uint256 public constant SEED_LOW = FUND_SEED_LOW;         // the fund's core range: $0.80 ...
+    uint256 public constant SEED_HIGH = FUND_SEED_HIGH;       // ... to $1.25, with 75% of the seed
+    uint256 public constant SEED_CORE_BPS = FUND_SEED_CORE_BPS;
+    uint256 public constant WIDE_LOW = FUND_WIDE_LOW;         // the rest as a backstop from $0.20 ...
+    uint256 public constant WIDE_HIGH = FUND_WIDE_HIGH;       // ... to $5.00, so the pool never runs dry
+    int24 public constant ISSUE_WIDTH = FUND_ISSUE_WIDTH; // new tokens are offered over about 6% above the market
 
     // --- issuance ---
     uint256 public constant MAX_ISSUE_BPS = 1000;     // one approval: at most 10% of eligible supply
     uint256 public constant ANNUAL_ISSUE_BPS = 2000;  // at most 20% of outstanding supply issued per year
 
     // --- management fee (in tokens, no NAV input needed) ---
-    uint256 public constant FEE_BPS_PER_YEAR = 200;   // 2% of initial supply per year
+    /// @notice Management fee per year in basis points of initial supply: 2% at launch. A
+    ///         setting holders can change by vote (SET_FEE), never above 2%.
+    uint256 public FEE_BPS_PER_YEAR = 200;
 
     // --- what a holder vote can be about ---
     uint8 public constant KIND_ISSUANCE = 0; // new tokens, offered in the pool
     uint8 public constant KIND_BUYBACK = 1;  // mUSDC from the surplus for buying back and burning (the fund pays no dividends)
     uint8 public constant KIND_MODULE = 2;   // add a module: a contract the GP may then fund without the veto wait
     uint8 public constant KIND_ACQUISITION = 3; // an add-on acquisition: mUSDC to the seller, booked at cost
+    uint8 public constant KIND_SETTING = 4;     // change one of the listed settings, within its bounds
+    uint8 public constant KIND_MIGRATION = 5;   // move the fund to a new version (a new SubFund the GP deployed)
+
+    // --- settings holders can change by vote (proposeSetting), each within fixed bounds ---
+    uint8 public constant SET_DEPLOY_LIMIT = 0;  // MAX_DEPLOY_BPS: 5% to 50% of net assets
+    uint8 public constant SET_VOTING_PERIOD = 1; // VOTING_PERIOD: a day to a month (YEAR/365 to YEAR/12)
+    uint8 public constant SET_FEE = 2;           // FEE_BPS_PER_YEAR: 0 to 2% of initial supply per year
+    uint8 public constant SET_THRESHOLD = 3;     // APPROVAL_THRESHOLD_BPS: more than 50% up to 80% of eligible supply
 
     // --- governance ---
-    uint256 public constant APPROVAL_THRESHOLD_BPS = 5000; // a holder vote passes with more than 50% of eligible supply
-    uint256 public constant MAX_DEPLOY_BPS = 2500;    // one deployment: at most 25% of net assets, after a waiting period holders can veto
+    /// @notice A holder vote passes with more than this share of eligible supply: 50% at launch (SET_THRESHOLD).
+    uint256 public APPROVAL_THRESHOLD_BPS = 5000;
+    /// @notice One deployment: at most this share of net assets, after a waiting period holders can veto.
+    ///         25% at launch (SET_DEPLOY_LIMIT).
+    uint256 public MAX_DEPLOY_BPS = 2500;
     uint256 public constant VETO_THRESHOLD_BPS = 3333; // a third of eligible supply blocks a deployment
     uint256 public constant MAX_MARK_BPS = 2000;      // marks move the portfolio value by at most 20% of net assets per voting period
 
     string public name;
-    IERC20Like public immutable usdc;
-    FundToken public immutable token;
-    FundPool public immutable pool;
-    GPVesting public immutable vesting;
+    IERC20Like public usdc;
+    FundToken public token;
+    FundPool public pool;
+    GPVesting public vesting;
+    /// @notice Pool steps the fund runs in its own context (delegatecall); see FundOps.
+    FundOps public ops;
 
     /// @notice Length of one "year" in seconds. 365 days in production;
     ///         the demo deploys with a short value so fee, vesting and
     ///         voting periods can be shown live.
     uint256 public immutable YEAR;
 
-    /// @notice How long a GP-removal vote stays open (7 days in production).
-    uint256 public immutable VOTING_PERIOD;
+    /// @notice How long a holder vote stays open, how long a deployment waits for a veto and
+    ///         how long an approved move to a new version waits (7 days in production). A
+    ///         setting holders can change by vote (SET_VOTING_PERIOD).
+    uint256 public VOTING_PERIOD;
 
     address public gp;
     /// @notice A new wallet the GP has named for himself; it becomes the GP when it accepts.
@@ -167,6 +184,19 @@ contract SubFund {
     uint256 public acqExpiry;
     string public acqName;
 
+    // settings: the one proposed in the running or last setting vote
+    uint8 public settingId;
+    uint256 public settingValue;
+
+    // moving to a new version: approved by holders, carried out by anyone after a waiting period
+    address public migrationTarget;  // the new fund holders approved (0 = none)
+    uint256 public migrationReadyAt;
+    /// @notice The fund this one moved to. Once set, this fund is closed: no fee, no GP action, no votes.
+    address public successor;
+    /// @notice The fund this one takes over from (set by the GP before any sale; 0 = none).
+    address public predecessor;
+    /// @notice The predecessor's token, which holders swap here 1:1 (swapLegacy).
+    FundToken public legacyToken;
 
     event Purchased(address indexed investor, uint256 tokens);
     event SaleClosed(uint256 sold, uint256 liquidityTokens, uint256 liquidityUSDC);
@@ -195,9 +225,15 @@ contract SubFund {
     event ModuleAdded(address indexed module, string name);
     event ModuleRetired(address indexed module);
     event AcquisitionClosed(uint256 indexed index, address indexed seller, uint256 amount, string name);
+    event SettingChanged(uint8 indexed id, uint256 value);
+    event MigrationApproved(address indexed to, uint256 readyAt);
+    event MigrationCancelled(address indexed to);
+    event Migrated(address indexed to, uint256 cash, uint256 investedValue);
+    event MigrationReceived(address indexed from, uint256 cash, uint256 investedValue);
+    event LegacySwapped(address indexed holder, uint256 tokens);
 
     modifier onlyGP() {
-        require(msg.sender == gp, "Fund: only GP");
+        _onlyGP();
         _;
     }
 
@@ -226,6 +262,7 @@ contract SubFund {
         token = FundToken(t);
         pool = FundPool(p);
         vesting = GPVesting(v);
+        ops = IComponentDeployer(components).ops();
     }
 
     // ==================================================================
@@ -234,7 +271,7 @@ contract SubFund {
 
     /// @notice Buy tokens at $1.00 each. Approve mUSDC to this contract first.
     function buy(uint256 tokenAmount) external {
-        require(!saleClosed, "Fund: sale closed");
+        require(!saleClosed && predecessor == address(0), "Fund: sale closed");
         require(tokenAmount > 0, "Fund: zero amount");
         require(sold + tokenAmount <= SALE_CAP, "Fund: exceeds sale cap");
         sold += tokenAmount;
@@ -260,14 +297,7 @@ contract SubFund {
         // not count as outstanding while they sit in the pool.
         uint256 liqUSDC = (((sold * RESERVE_BPS) / 10_000) * IPO_PRICE) / ONE;
         uint256 liqTokens = (liqUSDC * ONE) / IPO_PRICE;
-        token.mint(address(this), liqTokens);
-        pool.createPool(POOL_FEE, TICK_SPACING, IPO_PRICE);
-        uint256 coreU = (liqUSDC * SEED_CORE_BPS) / 10_000;
-        uint256 coreT = (liqTokens * SEED_CORE_BPS) / 10_000;
-        usdc.approve(address(pool), liqUSDC);
-        token.approve(address(pool), liqTokens);
-        pool.seed(coreU, coreT, SEED_LOW, SEED_HIGH);
-        pool.seed(liqUSDC - coreU, liqTokens - coreT, WIDE_LOW, WIDE_HIGH);
+        _ops(abi.encodeCall(FundOps.openPool, (pool, token, usdc, IPO_PRICE, liqUSDC, liqTokens)));
         _burnSpare();
 
         initialSupply = sold;
@@ -280,15 +310,15 @@ contract SubFund {
     // 2. Portfolio and NAV
     // ==================================================================
 
-    /// @notice Step 1: the GP announces an investment (off-chain asset). At most 25%
-    ///         of net assets, one at a time. The cash leaves only after VOTING_PERIOD,
+    /// @notice Step 1: the GP announces an investment (off-chain asset). At most
+    ///         MAX_DEPLOY_BPS of net assets (25% at launch), one at a time. The cash leaves only after VOTING_PERIOD,
     ///         and holders with more than a third of eligible supply can veto it. The GP
     ///         cannot be replaced, so this delay is the holders' protection (audit H-01).
     function deployCapital(address to, uint256 amount, string calldata memo) external onlyGP {
         require(saleClosed, "Fund: sale open");
         require(deployAmount == 0, "Fund: deployment pending");
         require(to != address(0) && amount > 0 && amount <= freeCash(), "Fund: above free vault cash");
-        require(amount * 10_000 <= netAssets() * MAX_DEPLOY_BPS, "Fund: above 25% of net assets");
+        require(amount * 10_000 <= netAssets() * MAX_DEPLOY_BPS, "Fund: above the deployment limit");
         deployId += 1;
         deployTo = to;
         deployAmount = amount;
@@ -302,6 +332,7 @@ contract SubFund {
         require(deployAmount > 0 && block.timestamp < deployReadyAt, "Fund: nothing to veto");
         require(msg.sender != gp && tokenAmount > 0, "Fund: invalid veto");
         vetoEscrow[deployId][msg.sender] += tokenAmount;
+        _escrowTotal += tokenAmount;
         deployVeto += tokenAmount;
         require(token.transferFrom(msg.sender, address(this), tokenAmount), "Fund: lock failed");
         emit DeploymentVetoed(deployId, msg.sender, tokenAmount);
@@ -337,6 +368,7 @@ contract SubFund {
         uint256 amount = vetoEscrow[id][msg.sender];
         require(amount > 0, "Fund: nothing locked");
         vetoEscrow[id][msg.sender] = 0;
+        _escrowTotal -= amount;
         require(token.transfer(msg.sender, amount), "Fund: unlock failed");
     }
 
@@ -386,10 +418,11 @@ contract SubFund {
 
     /// @notice Tokens held by investors and the GP. The fund's own tokens in the
     ///         pool (and any it holds itself) are treasury stock and do not count;
-    ///         voting tokens locked in the fund do count.
+    ///         voting tokens locked in the fund do count. After a move to this fund,
+    ///         tokens of the old version not yet swapped count too (legacySupply).
     function outstandingSupply() public view returns (uint256) {
         (uint256 poolTokens, ) = ownedLiquidity();
-        return token.totalSupply() - poolTokens;
+        return token.totalSupply() - poolTokens + legacySupply();
     }
 
     /// @notice NAV per token in mUSDC, 6 decimals (1_000000 = $1.00).
@@ -421,12 +454,14 @@ contract SubFund {
         return (initialSupply * FEE_BPS_PER_YEAR) / 10_000;
     }
 
-    /// @notice Anyone can trigger the yearly fee mint once it is due.
+    /// @notice Anyone can trigger the yearly fee mint once it is due, at the fee rate of
+    ///         that moment (FEE_BPS_PER_YEAR).
     ///         The tokens go straight to the GP wallet, with no lock-up: the GP
     ///         may hold or sell them. (The vesting contract stays deployed but
     ///         receives nothing.)
     function mintManagementFee() external {
         require(saleClosed, "Fund: sale open");
+        require(successor == address(0), "Fund: moved to a new version");
         require(block.timestamp >= lastFeeMint + YEAR, "Fund: fee not due yet");
         lastFeeMint += YEAR;
         feeTranchesMinted += 1;
@@ -461,9 +496,9 @@ contract SubFund {
         require(marketPrice() < nav, "Fund: market not below NAV");
         buybackApproved -= usdcAmount;
         surplus -= usdcAmount;
-        usdc.approve(address(pool), usdcAmount);
-        uint256 bought = pool.buyback(usdcAmount, (usdcAmount * ONE) / nav);
-        token.burn(bought);
+        uint256 bought = abi.decode(
+            _ops(abi.encodeCall(FundOps.buyback, (pool, token, usdc, usdcAmount, (usdcAmount * ONE) / nav))), (uint256)
+        );
         emit BuybackExecuted(msg.sender, usdcAmount, bought, marketPrice());
         _emitNAV();
     }
@@ -511,6 +546,34 @@ contract SubFund {
         _propose(KIND_ACQUISITION, usdcAmount, seller, label);
     }
 
+    /// @notice The GP asks holders to change one listed setting (SET_*) to `value`. Only
+    ///         values inside the setting's bounds can be proposed (settingAllowed).
+    function proposeSetting(uint8 id, uint256 value) external onlyGP {
+        require(settingAllowed(id, value), "Fund: setting out of bounds");
+        settingId = id;
+        settingValue = value;
+        _propose(KIND_SETTING, 1, address(0), "");
+    }
+
+    /// @notice The bounds of the settings holders can change: the deployment limit 5% to
+    ///         50% of net assets, the voting period a day to a month, the fee at most 2%
+    ///         of initial supply per year, the vote threshold more than 50% up to 80%.
+    function settingAllowed(uint8 id, uint256 value) public view returns (bool) {
+        if (id == SET_DEPLOY_LIMIT) return value >= 500 && value <= 5000;
+        if (id == SET_VOTING_PERIOD) return value > 0 && value >= YEAR / 365 && value <= YEAR / 12;
+        if (id == SET_FEE) return value <= 200;
+        if (id == SET_THRESHOLD) return value >= 5000 && value <= 8000;
+        return false;
+    }
+
+    /// @notice The GP asks holders to move the fund to `next`, a new SubFund he deployed
+    ///         and pointed at this fund (expectMigration). Once approved, the move waits
+    ///         VOTING_PERIOD, so holders who disagree can sell first; then anyone runs it.
+    function proposeMigration(address next, string calldata label) external onlyGP {
+        require(next != address(0) && next != address(this), "Fund: invalid new version");
+        _propose(KIND_MIGRATION, 1, next, label);
+    }
+
     /// @notice The GP withdraws the running vote; voters take their tokens back.
     function cancelProposal() external onlyGP {
         require(issuanceVoteActive(), "Fund: no active vote");
@@ -544,7 +607,8 @@ contract SubFund {
         emit IssuanceVoted(issueProposalId, msg.sender, tokenAmount);
     }
 
-    /// @notice Executes as soon as more than 50% of eligible supply voted yes.
+    /// @notice Executes as soon as more than APPROVAL_THRESHOLD_BPS of eligible supply
+    ///         (50% at launch) voted yes.
     ///         The amount is added to what may be offered in the pool.
     function executeIssuance() external {
         require(issuanceVoteActive(), "Fund: no active vote");
@@ -564,6 +628,18 @@ contract SubFund {
             acqAmount = amount;
             acqExpiry = block.timestamp + YEAR / 4;
             acqName = issueName;
+        } else if (issueKind == KIND_SETTING) {
+            uint8 id = settingId;
+            uint256 v = settingValue;
+            if (id == SET_DEPLOY_LIMIT) MAX_DEPLOY_BPS = v;
+            else if (id == SET_VOTING_PERIOD) VOTING_PERIOD = v;
+            else if (id == SET_FEE) FEE_BPS_PER_YEAR = v;
+            else APPROVAL_THRESHOLD_BPS = v;
+            emit SettingChanged(id, v);
+        } else if (issueKind == KIND_MIGRATION) {
+            migrationTarget = issueTarget;
+            migrationReadyAt = block.timestamp + VOTING_PERIOD;
+            emit MigrationApproved(issueTarget, migrationReadyAt);
         } else {
             issuanceApproved += amount;
             issuanceExpiry = block.timestamp + YEAR / 4;
@@ -605,9 +681,7 @@ contract SubFund {
         }
         issuedInYear += tokenAmount;
         issuanceApproved -= tokenAmount;
-        token.mint(address(this), tokenAmount);
-        token.approve(address(pool), tokenAmount);
-        position = pool.issue(tokenAmount, 0, ISSUE_WIDTH);
+        position = abi.decode(_ops(abi.encodeCall(FundOps.offer, (pool, token, tokenAmount))), (uint256));
         _burnSpare();
         issuePositions.push(position);
         emit TokensIssued(tokenAmount, issuanceApproved);
@@ -661,6 +735,102 @@ contract SubFund {
         emit ModuleRetired(module);
     }
 
+    // ==================================================================
+    // 5c. Moving to a new version: the code of a fund never changes. A new
+    //     version is a new SubFund; holders approve the move by vote.
+    // ==================================================================
+
+    /// @notice The GP stops an approved move before it runs (a fault found in the new
+    ///         version). Taking a right away needs no vote; moving again needs a new one.
+    function cancelMigration() external onlyGP {
+        require(migrationTarget != address(0), "Fund: no move approved");
+        emit MigrationCancelled(migrationTarget);
+        migrationTarget = address(0);
+    }
+
+    /// @notice Anyone runs an approved move once its waiting period is over. Everything
+    ///         still open ends (a running vote, a queued deployment, approvals not used);
+    ///         the fund's ranges come out of the pool and its tokens there are burned; all
+    ///         mUSDC goes to the new fund with the records (portfolio value, surplus, fee
+    ///         schedule, settings). The new fund puts the pool cash into its own pool at
+    ///         today's price. Voting and veto tokens stay here for their owners to take
+    ///         back. Liquidity of other providers stays in this pool.
+    function migrate() external {
+        address next = migrationTarget;
+        require(next != address(0) && block.timestamp >= migrationReadyAt && successor == address(0), "Fund: no move ready");
+        successor = next;
+        issueProposed = 0;
+        deployAmount = 0;
+        issuanceApproved = 0;
+        buybackApproved = 0;
+        acqAmount = 0;
+        uint256 price = marketPrice();
+        (uint256 poolCash, uint256 poolTokens) = abi.decode(_ops(abi.encodeCall(FundOps.drainPool, (pool))), (uint256, uint256));
+        _burnSpare();
+        uint256 cash = vaultCash();
+        uint256 invested = investedValue;
+        uint256 pot = surplus;
+        investedValue = 0;
+        surplus = 0;
+        require(usdc.transfer(next, cash), "Fund: transfer failed");
+        SubFund(next).receiveMigration(
+            [price, poolCash, poolTokens, invested, pot, sold, initialSupply, lastFeeMint, feeTranchesMinted],
+            [MAX_DEPLOY_BPS, VOTING_PERIOD, FEE_BPS_PER_YEAR, APPROVAL_THRESHOLD_BPS]
+        );
+        emit Migrated(next, cash, invested);
+    }
+
+    /// @notice New version, step 1, before any sale: the GP names the fund this one will
+    ///         take over from. Its own sale is then closed to buyers.
+    function expectMigration(address from) external onlyGP {
+        require(!saleClosed && sold == 0 && from != address(0), "Fund: sale already started");
+        predecessor = from;
+    }
+
+    /// @notice New version, step 2: called by the predecessor's migrate(), its mUSDC
+    ///         already sent. Takes over the records and opens this fund's pool at the old
+    ///         pool's price with the old pool cash and as many new tokens as the old
+    ///         ranges held.
+    /// @param r price, pool cash, pool tokens, invested value, surplus, sold, initial supply,
+    ///        last fee mint, fee tranches minted
+    /// @param set MAX_DEPLOY_BPS, VOTING_PERIOD, FEE_BPS_PER_YEAR, APPROVAL_THRESHOLD_BPS
+    function receiveMigration(uint256[9] calldata r, uint256[4] calldata set) external {
+        require(msg.sender == predecessor && !saleClosed, "Fund: not the predecessor");
+        saleClosed = true;
+        legacyToken = SubFund(msg.sender).token();
+        investedValue = r[3];
+        surplus = r[4];
+        sold = r[5];
+        initialSupply = r[6];
+        lastFeeMint = r[7];
+        feeTranchesMinted = r[8];
+        MAX_DEPLOY_BPS = set[0];
+        VOTING_PERIOD = set[1];
+        FEE_BPS_PER_YEAR = set[2];
+        APPROVAL_THRESHOLD_BPS = set[3];
+        _ops(abi.encodeCall(FundOps.openPool, (pool, token, usdc, r[0], r[1], r[2])));
+        _burnSpare();
+        emit MigrationReceived(msg.sender, vaultCash(), r[3]);
+        _emitNAV();
+    }
+
+    /// @notice Holders of the old version's token swap it here 1:1 (approve this fund
+    ///         first). The old tokens are burned.
+    function swapLegacy(uint256 tokenAmount) external {
+        require(address(legacyToken) != address(0) && tokenAmount > 0, "Fund: nothing to swap");
+        require(legacyToken.transferFrom(msg.sender, address(this), tokenAmount), "Fund: lock failed");
+        legacyToken.burn(tokenAmount);
+        token.mint(msg.sender, tokenAmount);
+        emit LegacySwapped(msg.sender, tokenAmount);
+    }
+
+    /// @notice Tokens of earlier versions not swapped yet. They are a claim on this fund
+    ///         like its own tokens and count in outstanding and eligible supply.
+    function legacySupply() public view returns (uint256) {
+        if (address(legacyToken) == address(0)) return 0;
+        return legacyToken.totalSupply() + SubFund(predecessor).legacySupply();
+    }
+
     function moduleCount() external view returns (uint256) {
         return modules.length;
     }
@@ -679,13 +849,15 @@ contract SubFund {
     /// @notice Supply that is allowed to vote: everything except unvested
     ///         fee tokens, the fund's own tokens in the pool and the GP's own
     ///         wallet. Other providers' tokens in the pool still count: they can
-    ///         take them out and vote.
+    ///         take them out and vote. Tokens of an earlier version count too: their
+    ///         holders vote once they have swapped them (swapLegacy).
     function eligibleSupply() public view returns (uint256) {
         (uint256 poolTokens, ) = ownedLiquidity();
         return token.totalSupply()
             - token.balanceOf(address(vesting))
             - poolTokens
-            - token.balanceOf(gp);
+            - token.balanceOf(gp)
+            + legacySupply();
     }
 
     /// @notice Step 1 of a key change: the GP names a new wallet of his own.
@@ -707,6 +879,23 @@ contract SubFund {
     // ==================================================================
     // internals
     // ==================================================================
+
+    /// @dev Only the GP, and only while the fund has not moved to a new version.
+    function _onlyGP() private view {
+        require(msg.sender == gp, "Fund: only GP");
+        require(successor == address(0), "Fund: moved to a new version");
+    }
+
+    /// @dev Runs a FundOps step as this fund (delegatecall) and passes on its revert.
+    function _ops(bytes memory data) private returns (bytes memory r) {
+        bool ok;
+        (ok, r) = address(ops).delegatecall(data);
+        if (!ok) {
+            assembly {
+                revert(add(r, 32), mload(r))
+            }
+        }
+    }
 
     /// @dev Tokens the fund holds that are neither voting escrow nor anything else it owes:
     ///      what the pool returned (unused seed, unsold new tokens, fee tokens). Burned.
