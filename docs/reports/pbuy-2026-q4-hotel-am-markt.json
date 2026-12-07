@@ -1,0 +1,61 @@
+{
+  "schema": "perma-report/1",
+  "fund": "pBUY",
+  "period": "2026-Q4",
+  "asOf": "2026-12-07",
+  "currency": "mUSDC",
+  "preparedBy": "GP",
+  "audited": false,
+  "example": false,
+  "portfolioValue": 24000,
+  "companies": [
+    {
+      "name": "Hotel am Markt GmbH",
+      "sector": "Hospitality",
+      "country": "DE",
+      "acquired": "2026-12",
+      "ownershipPct": 100,
+      "cost": 24000,
+      "fairValue": 24000,
+      "valuationMethod": "At cost (quarter of acquisition)",
+      "source": "DEMO - illustrative, not real company data",
+      "pnl": {
+        "period": "LTM",
+        "revenue": 60000,
+        "ebitda": 9000,
+        "ebit": 6000,
+        "netIncome": 4000
+      },
+      "balanceSheet": {
+        "totalAssets": 40000,
+        "netDebt": 14000,
+        "equity": 24000,
+        "cash": 3000
+      },
+      "kpis": {
+        "employees": 6,
+        "ebitdaMarginPct": 15,
+        "netDebtToEbitda": 1.56
+      }
+    }
+  ],
+  "fundLevel": {
+    "commentary": "DEMO DATA - testnet prototype, figures are illustrative and not real. In Q4 2026 Perma Buyout closed its primary sale at 100,000 mUSDC and opened its Uniswap v4 market at NAV ($1.00). The fund deployed 24,000 mUSDC into its first platform company, Hotel am Markt GmbH. As this is the quarter of acquisition, the company is held at cost.",
+    "highlights": [
+      "Primary sale closed: 100,000 pBUY at $1.00",
+      "Market opened at NAV, pool seeded with 5,000 mUSDC",
+      "First platform acquisition: Hotel am Markt GmbH (100%)",
+      "Held at cost in the quarter of acquisition"
+    ],
+    "outlook": "Q1 2027: integrate the platform company, first full-quarter reporting, screen add-on acquisitions for a holder vote.",
+    "risks": [
+      "Single-asset concentration (one portfolio company)",
+      "Seasonality of hotel demand",
+      "Valuation held at cost, not yet tested by a market transaction"
+    ],
+    "pipeline": [
+      "Landgasthof Lahnblick - add-on candidate (demo)",
+      "Pflegezentrum Burgwald - early screening (demo)"
+    ]
+  }
+}
