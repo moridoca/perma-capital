@@ -1439,3 +1439,6 @@ body.na-open { overflow: hidden; }
 .gagrp2 .gacnt { border: 0; padding: 0; background: none; }
 .gagrp2 .gahd { display: flex !important; align-items: center !important; gap: 8px !important; }
 .gagrp2 .gat { flex-direction: row !important; align-items: baseline !important; gap: 10px !important; }
+.gact.glink .gchev { opacity: 1; transform: none; color: var(--info); }
+.gact .gtx small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#gforms { display: flex; flex-direction: column; gap: 14px; }
