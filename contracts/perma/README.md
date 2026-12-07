@@ -12,7 +12,8 @@ Prototype for the Remix VM and testnets. mUSDC is play money.
 | File | Role |
 |---|---|
 | UmbrellaFactory.sol | The umbrella. Launches sub-funds and lists them. One call, overview(i), returns addresses, NAV, market price and premium/discount. |
-| SubFund.sol | One sub-fund: primary sale, vault, NAV, fee, surplus pot with buyback (no dividends), holder votes on issuance and the surplus, new tokens offered in the pool, two-step GP key change. |
+| SubFund.sol | One sub-fund: primary sale, vault, NAV, fee, surplus pot with buyback (no dividends), holder votes on issuance, the surplus, settings and a move to a new version, new tokens offered in the pool, two-step GP key change. |
+| FundOps.sol | The pool steps a sub-fund runs in its own context (delegatecall): open and seed the pool, offer new tokens, buy back, take the fund's ranges out for a move. No storage of its own. Split off to keep SubFund and SubFundDeployer under 24 KB. |
 | ../pool/FundPool.sol | The fund's liquidity in a plain Uniswap v4 pool (fund token / mUSDC, 0.30% fee, no hook), controlled by the sub-fund. Also a small router (swap with minimum output and limit price), a quoter, and provide/collect/remove so anyone can add liquidity next to the fund's. |
 | ../pool/LocalPoolManager.sol | Uniswap's PoolManager, unchanged, so the Remix VM demo has one; on a testnet Uniswap's own deployment is used. |
 | FundToken.sol | The sub-fund's share token. Freely transferable ERC-20; only the sub-fund can mint. |
@@ -20,7 +21,7 @@ Prototype for the Remix VM and testnets. mUSDC is play money.
 | ReportRegistry.sol | Off-chain financials anchored on-chain: the GP records per sub-fund where a report file is (repo, IPFS, URL), the keccak256 hash of its bytes and the portfolio value it states, next to the on-chain investedValue of that moment. Readers detect any later change to the file. Format: docs/reports/README.md. |
 | Vault.sol | Leader-run vaults, as on Hyperliquid: anyone opens one, trades it in the pools, others deposit. Separate from the funds' own liquidity. With VaultFactory. |
 | TradingAccount.sol | Trading account with session keys (fast trading without wallet prompts) and batch(): several trades in one transaction. Gas-less like Hyperliquid's agent wallets: the owner enables and revokes a key with an EIP-712 signature, the key signs orders as EIP-712 messages, a relay submits them (see "Gas-less fast trading" below). With TradingAccountFactory. |
-| Deployers.sol | Helpers that keep every contract under the 24 KB size limit (EIP-170); PoolDeployer creates the FundPool. |
+| Deployers.sol | Helpers that keep every contract under the 24 KB size limit (EIP-170); PoolDeployer creates the FundPool, ComponentDeployer creates the one FundOps all its sub-funds use. |
 | MockUSDC.sol | Test stablecoin with a public faucet. |
 | ERC20.sol | Minimal ERC-20 base, 6 decimals. No external imports. |
 
@@ -38,7 +39,7 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 | New issuance | only the amount holders approved by vote (GP proposes, more than 50% of eligible supply says yes), at most 10% of eligible supply per vote and 20% of outstanding supply per year; an approval lapses after a quarter year. The GP offers approved tokens in a range of about 6% that starts just above the pool price, and only while the pool is at or above NAV; buyers take them as they lift the price. The mUSDC raised goes into the vault (GP any time, anyone once sold out); unsold tokens are burned | proposeIssuance, voteIssuance, executeIssuance, issuable, offerNewTokens, harvestNewTokens |
 | Pool fee | 0.30% of every trade, to whoever provides the liquidity it went through; the fund's share goes into the surplus pot | POOL_FEE, collectFees |
 | Total supply at launch | 9,500,000 sold plus the fund's 5% in the pool | initialSupply |
-| Management fee | 2% of initial supply per year, paid in new tokens (190,000) | mintManagementFee |
+| Management fee | 2% of initial supply per year at launch, paid in new tokens (190,000); holders can lower it by vote, never raise it above 2% | FEE_BPS_PER_YEAR, mintManagementFee |
 | Fee duration | perpetual: one tranche per year for as long as the fund exists. Fixed in tokens, so it shrinks as a share when the fund issues new tokens | mintManagementFee |
 | Fee payout | each tranche is minted straight to the GP wallet, no lock-up; the GP may hold or sell it (in the pool or elsewhere) | mintManagementFee |
 | Surplus pot | the pool fees the fund's liquidity earns, collected by anyone (mUSDC into the pot, fee tokens burned); part of vault cash and of NAV, but the GP cannot invest it | surplus, collectFees, freeCash |
@@ -46,8 +47,11 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 | Modules | the GP proposes a module (a contract such as a strategy, vehicle or vault), more than 50% of eligible supply approves; the GP then funds it without the veto wait, still at most 25% of net assets per deployment, and can retire it alone | proposeModule, isModule, retireModule, deployCapital |
 | Add-on acquisitions | the GP proposes seller, price and target, more than 50% of eligible supply approves; the GP closes it within a quarter year (price to the seller, booked at cost) or drops it | proposeAcquisition, closeAcquisition, dropAcquisition, acquisitions |
 | Running vote | one holder vote at a time; the GP can withdraw his proposal, voters take their tokens back | cancelProposal, withdrawIssuanceVotes |
+| Settings by vote | four settings can change, each only inside fixed bounds: the deployment limit (25% at launch, 5% to 50%), the voting period (7 days, a day to a month), the fee (2%, 0 to 2%) and the vote threshold (more than 50%, up to 80%). The GP proposes, holders approve like any vote. Nothing else can change | proposeSetting, settingAllowed, SET_* |
+| Code | cannot change: no proxy, no upgrade function | |
+| Move to a new version | the GP deploys a new SubFund and points it at the old one before any sale (expectMigration); holders approve the move by vote; it waits one voting period so those who disagree can sell; then anyone runs it (migrate). The old fund takes its ranges out of the pool, burns its tokens there and sends all mUSDC with the records (portfolio value, surplus, fee schedule, settings) to the new fund, which opens its own pool at the old price. The old fund is then closed (no GP action, no fee, no vote). Holders swap old tokens 1:1 (swapLegacy); until they do, the old tokens count in outstanding and eligible supply. The GP can stop an approved move before it runs | proposeMigration, cancelMigration, migrate, expectMigration, receiveMigration, swapLegacy, legacySupply |
 | Manager | holders cannot replace the GP (decision of 2 Dec 2026); he can move his role to a new wallet in two steps | proposeGPKey, acceptGPKey |
-| Eligible supply | total supply minus unvested fee tokens, the fund's own tokens in the pool and the GP's wallet | eligibleSupply |
+| Eligible supply | total supply minus unvested fee tokens, the fund's own tokens in the pool and the GP's wallet, plus tokens of an earlier version not swapped yet | eligibleSupply |
 
 ## NAV
 
@@ -180,12 +184,21 @@ EIP-712 domains: `PERMA Trading` version `1` (factory: EnableTrading, RevokeKey)
 
 ## Sizes (solc 0.8.26, cancun, optimizer 200 runs)
 
-FundPool 18,959 · SubFund 17,653 · PoolDeployer 20,152 · SubFundDeployer 20,168 ·
+FundPool 18,959 · SubFund 21,845 · FundOps 2,923 · PoolDeployer 20,152 · SubFundDeployer 24,206 ·
 VaultFactory 22,659 · Vault 19,642 · TradingAccountFactory 18,396 · TradingAccount 11,564 ·
-ComponentDeployer 4,191 · UmbrellaFactory 3,142 bytes; all below 24,576.
+ComponentDeployer 4,070 · UmbrellaFactory 3,142 bytes; all below 24,576. SubFundDeployer carries
+SubFund's creation code and has about 370 bytes left: new SubFund code goes into FundOps where it
+can (steps that only call the pool and the token).
 
 ## Known limits
 
+- A move to a new version is only as safe as the new code: the new SubFund receives all the
+  fund's mUSDC and mints its tokens. Holders should read its verified source before they vote;
+  the waiting period lets those who disagree sell first. The list of modules and the record of
+  past acquisitions stay on the old fund and are not carried over (approve modules again).
+  Liquidity other providers put in the old pool stays there, and the old token keeps trading
+  in it until holders swap. Old tokens not swapped count in eligible supply, so a vote in the
+  new fund needs swapped holders to reach the threshold.
 - GP-reported investment value is not verified on-chain. Company financials live in off-chain report files; the chain only proves which file the GP published and when (ReportRegistry), not that its figures are right.
 - There is no NAV anchor. The pool can trade far below NAV (a discount that
   persists, as with listed closed-end funds and investment trusts) or far above it.

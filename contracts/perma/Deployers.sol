@@ -32,6 +32,8 @@ contract PoolDeployer {
 contract ComponentDeployer {
     VestingDeployer public immutable vestings = new VestingDeployer();
     PoolDeployer public immutable pools = new PoolDeployer();
+    /// @notice The pool steps every sub-fund built here runs in its own context (see FundOps).
+    FundOps public immutable ops = new FundOps();
 
     function deploy(string calldata name, string calldata symbol, address usdc, uint256 yearSeconds, address manager)
         external

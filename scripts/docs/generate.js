@@ -13,7 +13,7 @@ const ROOT = path.resolve(__dirname, '..', '..')
 const rd = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8')
 const OUT = path.join(ROOT, 'docs', 'build', 'reference.json')
 
-const CONTRACTS = ['UmbrellaFactory', 'SubFund', 'FundToken', 'TradingAccount', 'Vault', 'VaultUniswap', 'VaultHooks', 'GPVesting', 'ReportRegistry', 'MockUSDC']
+const CONTRACTS = ['UmbrellaFactory', 'SubFund', 'FundOps', 'FundToken', 'TradingAccount', 'Vault', 'VaultUniswap', 'VaultHooks', 'GPVesting', 'ReportRegistry', 'MockUSDC']
 
 // ---- Solidity: functions and events with their /// comments ----
 function cleanDoc (lines) {
