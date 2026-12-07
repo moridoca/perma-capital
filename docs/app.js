@@ -5174,7 +5174,7 @@
   const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic]) => [id, { g, gi, l, ic }])))
   function govActsHtml() {
     const sel = state.govAct || 'ivote'
-    return '<div class="sechead gahead"><h2>What you can do</h2><div class="gafund"><span>Fund</span><select data-gfundsel aria-label="Fund"></select></div></div><div class="gacts">' + GOV_ACTS.map(([g, gi, sub, xs]) =>
+    return '<div class="sechead gahead"><h2>What you can do</h2></div><div class="gasel"><div class="gafund gaact"><span>1 · Activity</span><select data-gactsel aria-label="Activity"></select></div><div class="gafund"><span>2 · Fund</span><select data-gfundsel aria-label="Fund"></select></div></div><div class="gacts" hidden>' + GOV_ACTS.map(([g, gi, sub, xs]) =>
       '<div class="gagrp"><div class="gahd"><span class="gaic">' + gIcon(gi) + '</span><span class="gat"><b>' + g + '</b><small>' + sub + '</small></span><span class="gacnt" data-gcnt="' + g + '"></span></div>' +
       xs.map(([id, l, ic]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><span class="gi">' + gIcon(ic) + '</span><span class="gtx"><b>' + l + '</b><small></small></span><span class="gchev">›</span></button>').join('') + '</div>').join('') + '</div>' +
       GOV_ACTS.flatMap(([, , , xs]) => xs).map(([id]) => { const m = GOV_META[id]
@@ -5233,11 +5233,17 @@
       const st = box.querySelector('[data-gfst="' + id + '"]'); if (st) { st.className = 'gfst' + (isOpen ? ' on' : ''); st.textContent = isOpen ? 'Open now' : 'Not now' }
     })
     box.querySelectorAll('[data-gcnt]').forEach((c) => { const n = open[c.dataset.gcnt] || 0; c.textContent = n ? n + ' open' : 'none open'; c.classList.toggle('on', n > 0) })
+    const as = box.querySelector('[data-gactsel]')
+    if (as) { const html = GOV_ACTS.map(([g], gi) => GOV_ACTS[gi][3].map(([id, l]) => { const b = box.querySelector('[data-gact="' + id + '"]'), on = b && b.classList.contains('open'), t = b ? b.querySelector('small').textContent : ''
+        return '<option value="' + id + '" data-s="' + esc(g + ' · ' + t) + '"' + (on ? ' data-t="open"' : '') + ' data-h="' + [96, 72, 28, 200, 300][gi] + '"' + (id === state.govAct ? ' selected' : '') + '>' + esc(l) + '</option>' }).join('')).join('')
+      if (as.dataset.h !== html) { as.innerHTML = html; as.dataset.h = html } const want = state.govAct || 'ivote'; if (as.value !== want) as.value = want }
   }
+  document.addEventListener('change', (e) => { if (!e.target.dataset || !e.target.hasAttribute('data-gactsel')) return; const b = document.querySelector('[data-gact="' + e.target.value + '"]'); if (b) b.click() })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gact]'); if (!b) return
     state.govAct = b.dataset.gact
     document.querySelectorAll('[data-gact]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
-    document.querySelectorAll('[data-gform]').forEach((x) => { x.hidden = x.dataset.gform !== state.govAct }) })
+    document.querySelectorAll('[data-gform]').forEach((x) => { x.hidden = x.dataset.gform !== state.govAct })
+    document.querySelectorAll('[data-gactsel]').forEach((x) => { if (x.value !== state.govAct) { x.value = state.govAct; if (window.PermaDD) window.PermaDD.sync() } }) })
   function buildActions(force) {
     const key = state.selected + '|' + (state.signer ? state.account : 'none')
     if (!force && key === state.actionsKey) return updateActions()
