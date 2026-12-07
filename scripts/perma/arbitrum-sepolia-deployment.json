@@ -1,64 +1,54 @@
 {
   "network": "arbitrum-sepolia",
   "chainId": 421614,
-  "deployBlock": 335597248,
+  "deployedOn": "2026-12-07",
+  "note": "Settings by holder vote and moves to a new version (PR #107), deployed with docs/deploy-funds.html; the sub-funds of the previous umbrella launched again under the same names. mUSDC and the report registry unchanged.",
+  "deployBlock": 335859115,
   "poolManager": "0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317",
   "gp": "0x4541C852aDdC826ea6D4A1fF6d55e855490FaCc7",
   "yearSeconds": 3600,
   "votingSeconds": 180,
   "usdc": "0xfE73526704Be07812131eeC152548b0F47e46841",
-  "components": "0x91917474E71CDBbFB78cda3B8CBa3931053655F8",
-  "fundDeployer": "0xB6c1253172f67b5A75D2eD5D712986cbB020bB5C",
-  "umbrella": "0x36d96A1830D3d68D6d58A34c5b64Ded518bb0fAc",
   "reports": "0x3a26278e43dE52C124Ad4a15B991054a1C9Bb3f1",
-  "tradingAccounts": "0x8C7b02E7F7d9F9540eD90aBa70B5cDFd65729FF5",
-  "vaults": "0xc296edF6eD836C9D76Df9d51BdA6449Ddef5775a",
+  "components": "0x1B0071c49cAD1AA76Ac84dCB8C00fc59aEA31CDa",
+  "fundDeployer": "0xEf2623c661E97a608B779880c20Eca825fa11546",
+  "umbrella": "0xfA434652c53e115B264Df3BF73485E085532AF99",
+  "previousUmbrella": "0x36d96A1830D3d68D6d58A34c5b64Ded518bb0fAc",
+  "tradingAccounts": "0x7ecd6910678aE079466f95d406a994BBA4b8A89b",
+  "tkBlock": 335859258,
+  "vaults": "0x82FDF7c8b33F5Bb66e828975e6C45786a2546E48",
+  "vaultsBlock": 335859321,
   "vaultLockSeconds": 120,
+  "vaultLib": "0x4C5546d99A638F808c3EA5B11A51c2a8a12d0d62",
+  "vaultImpl": "0xd4513E1bef36440650Fc4e4F1239C7C1D19A4090",
   "subFunds": [
     {
       "name": "Perma Buyout",
-      "fund": "0x4E24d03e511969BFaE9C21de2ca5460f8290816c",
-      "token": "0xe121FaB6cdC8b8F4591055d46b31c443874401ff",
-      "pool": "0xa8e550913DF471fc85a5b0e016cA375950BDb56B",
-      "vesting": "0x6788b5e3F5a0aEEf564710aC728A1e3e95eb4a36"
+      "fund": "0xa64Abced12e23029C9d7Cd7FF0a19355446E79cE",
+      "token": "0x3E7c00728C82CeFe325183863B5e4Baf41CF0383",
+      "pool": "0x13b2D4728A34d03976f3454cD98a4fC241E2DF80",
+      "vesting": "0x7E99A94dA26da2dEa1F32Ef1944e869DCa993ca0"
     },
     {
       "name": "Perma Growth",
-      "fund": "0x7DAaa3Bf236065eA3C219Bf33c1a1Cb03559DF62",
-      "token": "0xBF441B474Bd385Ee689C4b88E18E535CC7d6D0FD",
-      "pool": "0xAD0608B707A5C9321D1f254338c7bC5f7ad44E06",
-      "vesting": "0xd2b0fbD3A0Fe7d82a5ba1699F0DE63BE34314685"
+      "fund": "0x04274BCDadb8F4757646bdAfEAa141f5Ddb3927c",
+      "token": "0x87E420c08391C92CaA25b9E9cd519E7b1EDe4edA",
+      "pool": "0xf4D5241c1793d886a7978BA9c7ebE01174F7f975",
+      "vesting": "0x5ba7632a8cF245ebeb69c454518dCc7868B26287"
     },
     {
       "name": "Perma Agriculture",
-      "fund": "0x577ab22E6d8C5bcafb9382Adb2676BC82232665e",
-      "token": "0xC09991374808950EB86422feA74Dee9A69903402",
-      "pool": "0xBb2790AE21b69f940F41Aaa321d77321615E2f44",
-      "vesting": "0x4c67E06306719E02611220DcBFdea770DFC80806"
+      "fund": "0x489dC52840a489BF4FA7e28095E23b9FC6f0a1F0",
+      "token": "0x5B53caf00d8E4e338e1478fFc399288db96AD261",
+      "pool": "0xF27AB15fA2fd9f9541bCf6Cd24cF35e1CF9790Bb",
+      "vesting": "0x7E984E42c90A039de2dDE56E847E2D200d3fA85A"
+    },
+    {
+      "name": "Perma Private Credit",
+      "fund": "0x9ae956Bd46F3b3749b2f551D7Da5b3A54D25347F",
+      "token": "0x3898f2bB3227D221c6DBEF299a43E542BcDb343b",
+      "pool": "0x3E3Fc27efB6e724C5db1f33FA54a3C1106c2Aac4",
+      "vesting": "0xdf4bd01712E2393ca882632432521e2678521Bc5"
     }
-  ],
-  "vaultsFixedTerms": "0x97aA64650467703aF2b906F2267a298c15Ecc499",
-  "vaultImplementation": "0x15Dc28Ac2590DD492C70268A932be2A8EbC3C35B",
-  "vaultsDeployBlock": 334785060,
-  "vaultsNote": "Free ranges (no band by default, NAV as reference), full range, any v4 pool of the pair by poolPolicy; VaultUniswap library, Vault implementation (linked), VaultFactory(umbrella, implementation, 120, [PositionManager, UniversalRouter, Permit2]). Earlier: vaultsUniswapBanded, vaultsConfigurableFundPool, vaultsFixedTerms.",
-  "vaultsConfigurableFundPool": "0xD6B65D90e4Cda79C9dEa8e0B76227AD0A430f181",
-  "vaultUniswapLibrary": "0xe96A8c92B04e57B59c709Af0f93210613A6704CA",
-  "vaultsUniswap": {
-    "positionManager": "0xAc631556d3d4019C95769033B5E719dD77124BAc",
-    "universalRouter": "0xefd1d4bd4cf1e86da286bb4cb1b8bced9c10ba47",
-    "permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3"
-  },
-  "vaultsUniswapBanded": "0x6299c44FC473720012e3281FfDC8C5B6B5642793",
-  "vaultImplementationBanded": "0x2C497b1be86Bab78b8Dd4a6BB55A2E0cEefB94d4",
-  "vaultUniswapLibraryBanded": "0x0bb19b25046977B7c1DFDE170f4058d16696eB44",
-  "vaultsDeployTxs": {
-    "library": "0x8ad2e2ee14158e85a2c66d1aaf8d2ff827c879b4c896d0a62165be0a13ff5df6",
-    "implementation": "0x29ef90f1d5bf8fbfb0c00ca2ddae337a622afd336e208dcfa7e3fbb79782e81b",
-    "factory": "0x85dabbc828ef5f0adcd6a3b4ff43dd8263af69c25af9ce50900dbc7d6cd4ba3d"
-  },
-  "tkBlock": 335597357,
-  "vaultsBlock": 335597431,
-  "note": "6 Dec 2026 (evening), docs/deploy-funds.html: no dividends, management fee without end date, new vault library and implementation. mUSDC and ReportRegistry are those of 3 Dec 2026. Earlier records: arbitrum-sepolia-deployment-2026-12-06-dividends.json, arbitrum-sepolia-deployment-2026-12-03-feecap.json.",
-  "vaultLib": "0x33D523a8a58c4f0ebf12EF72978F3A99cd0b8C56",
-  "vaultImpl": "0x92f087c2810A4963a56f656179a01bC10D191d1F"
+  ]
 }
