@@ -5230,9 +5230,7 @@
       ['acqdrop', 'Drop the acquisition', 'xcircle', 'Releases the approved price'], ['modpropose', 'Propose a module', 'puzzle', 'An approved place for capital'], ['modretire', 'Retire a module', 'puzzle', 'No new capital to it']]],
     ['Value and report', 'chart', 'NAV and documents', [['mark', 'Revalue the portfolio', 'chart', 'Sets NAV per token'], ['publishreport', 'Publish a report', 'doc', 'Quarterly report or statement']]],
     ['Return capital', 'loop', 'Exits and buybacks', [['proceeds', 'Return exit proceeds', 'coins', 'Cash from a sale comes back'], ['bbpropose', 'Propose a buyback', 'loop', 'Holders vote on buying tokens back'], ['bbexec', 'Buy back and burn', 'flame', 'Below NAV, after approval']]],
-    ['Upkeep', 'globe', 'Any wallet keeps the fund running', [['poolfees', 'Collect pool fees', 'coins', 'The fund\'s own liquidity fees'], ['fee', 'Mint the yearly fee', 'cal', 'The GP\'s management fee tranche'], ['gpkey', 'Move the GP role', 'key', 'GP: to a new wallet'], ['gpaccept', 'Accept the GP role', 'hand', 'The new wallet confirms']]],
-    ['Elsewhere on PERMA', 'coins', 'Buy, sell, provide liquidity, join a vault', [['@trade', 'Buy or sell fund tokens', 'tag', 'In the primary sale at $1.00 or in the pool'], ['@liq', 'Provide liquidity', 'loop', 'Earn the pool fee in a price range'],
-      ['@vaults', 'Join or open a vault', 'people', 'A leader trades or runs liquidity for depositors'], ['@mint', 'Get test mUSDC', 'plus', 'Play money for the testnet']]]
+    ['Upkeep', 'globe', 'Any wallet keeps the fund running', [['poolfees', 'Collect pool fees', 'coins', 'The fund\'s own liquidity fees'], ['fee', 'Mint the yearly fee', 'cal', 'The GP\'s management fee tranche'], ['gpkey', 'Move the GP role', 'key', 'GP: to a new wallet'], ['gpaccept', 'Accept the GP role', 'hand', 'The new wallet confirms']]]
   ]
   const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic, ds]) => [id, { g, gi, l, ic, ds }])))
   // the actions that ask for you when they are possible: they go to the top
