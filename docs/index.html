@@ -24,7 +24,7 @@
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2'); }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 600; font-display: swap; src: url('vendor/fonts/jetbrains-mono-latin-600-normal.woff2') format('woff2'); }
 </style>
-<link rel="stylesheet" href="perma.css?v=58">
+<link rel="stylesheet" href="perma.css?v=59">
 <style>
 /* Additions to the PERMA design system for the live Sepolia dashboard. */
 html { -webkit-text-size-adjust: 100%; }
@@ -147,10 +147,10 @@ nav.tabs .navlink { display: flex; flex-direction: column; align-items: center; 
       <div id="pf" class="view"></div>
       <section class="tp pftools" id="pftools" data-tool="tk">
         <div class="pftoolhead"><h2>Tools</h2><small>choose a tool</small>
-          <select class="pftoolsel2" aria-label="Tool"><option value="tk">Fast trading</option><option value="mint">Get test mUSDC</option><option value="lpprovide">Provide liquidity</option><option value="log">Activity</option></select>
+          <select class="pftoolsel2" aria-label="Tool"><option value="tk">Fast trading</option><option value="mint">Get test mUSDC</option><option value="log">Activity</option></select>
         </div>
         <div class="pftoolgrid">
-          <nav class="pftoolsel" aria-label="Tools"><button class="pft" data-pftool="tk" aria-pressed="true"><span class="pfti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><span class="pftt"><b>Fast trading</b><small>Trade without wallet pop-ups</small></span><em class="pftb2" id="pft-tk-st"></em></button><button class="pft" data-pftool="mint" aria-pressed="false"><span class="pfti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8.5 12h7"/></svg></span><span class="pftt"><b>Get test mUSDC</b><small>Play money for the testnet</small></span><em class="pftb2" id="pft-mint-st"></em></button><button class="pft" data-pftool="lpprovide" aria-pressed="false"><span class="pfti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c3-6 6-6 9 0s6 6 9 0"/><path d="M3 9c3-6 6-6 9 0s6 6 9 0"/></svg></span><span class="pftt"><b>Provide liquidity</b><small>Earn the pool fee in a range</small></span><em class="pftb2" id="pft-lpprovide-st"></em></button><button class="pft" data-pftool="log" aria-pressed="false"><span class="pfti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span><span class="pftt"><b>Activity</b><small>Transactions from this browser</small></span><em class="pftb2" id="pft-log-st"></em></button></nav>
+          <nav class="pftoolsel" aria-label="Tools"><button class="pft" data-pftool="tk" aria-pressed="true"><span class="pfti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></span><span class="pftt"><b>Fast trading</b><small>Trade without wallet pop-ups</small></span><em class="pftb2" id="pft-tk-st"></em></button><button class="pft" data-pftool="mint" aria-pressed="false"><span class="pfti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M8.5 12h7"/></svg></span><span class="pftt"><b>Get test mUSDC</b><small>Play money for the testnet</small></span><em class="pftb2" id="pft-mint-st"></em></button><button class="pft" data-pftool="log" aria-pressed="false"><span class="pfti"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span><span class="pftt"><b>Activity</b><small>Transactions from this browser</small></span><em class="pftb2" id="pft-log-st"></em></button></nav>
           <div class="pftoolbody">
             <div id="tk" class="tkwrap pftool-tk"></div>
             <div id="act-pf" class="pftool-act"></div>
@@ -176,6 +176,6 @@ nav.tabs .navlink { display: flex; flex-direction: column; align-items: center; 
 <script src="vendor/ethers.umd.min.js"></script>
 <script src="config.js?v=19"></script>
 <script src="dropdowns.js?v=2"></script>
-<script src="app.js?v=90"></script>
+<script src="app.js?v=91"></script>
 </body>
 </html>

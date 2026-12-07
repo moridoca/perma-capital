@@ -1371,3 +1371,32 @@ body.na-open { overflow: hidden; }
 .decact .gi svg { width: 16px; height: 16px; }
 .decact[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
 .decslot:not(:empty) { margin-top: 14px; }
+/* Trade: Liquidity next to Buy and Sell */
+.oside { grid-template-columns: 1fr 1fr 1fr; }
+.oside button.l.on { background: var(--accent); color: #0D0E0C; }
+.olp { display: flex; flex-direction: column; gap: 10px; }
+.olplead { font-size: 12.5px; color: var(--muted); margin: 0; line-height: 1.45; }
+.olppre { display: flex; flex-wrap: wrap; gap: 6px; }
+.olppre .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); background: var(--accent-soft); }
+.olphint { font-size: 12px; color: var(--muted); margin: 0; min-height: 1em; }
+.olprow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.olpf { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.olpf > span:first-child { font-family: var(--mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.olpf .field { display: flex; align-items: center; }
+.olpf .field input { min-width: 0; flex: 1; }
+.lpstrip { display: flex; flex-direction: column; gap: 6px; }
+.lpbar { position: relative; height: 22px; border-radius: 6px; background: var(--panel2); overflow: hidden; }
+.lpbar i, .lpbar b { position: absolute; top: 0; bottom: 0; }
+.lpcore { background: color-mix(in srgb, var(--muted) 28%, transparent); }
+.lpme { background: color-mix(in srgb, var(--info, #6aa8ff) 45%, transparent); border: 1px solid var(--info, #6aa8ff); border-radius: 4px; }
+.lpme.in { background: color-mix(in srgb, var(--accent) 40%, transparent); border-color: var(--accent); }
+.lpnow { width: 2px; background: var(--ink); }
+.lpnav { width: 2px; background: var(--warn, #e0a84a); }
+.lpleg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--muted); }
+.lpleg span { display: inline-flex; align-items: center; gap: 5px; }
+.lpleg i, .lpleg b { display: inline-block; width: 10px; height: 10px; border-radius: 2px; position: static; }
+.lpleg b.lpnow, .lpleg b.lpnav { width: 3px; }
+/* Vaults: kind of vault */
+.pill.kind.liq { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.pill.kind.trade { color: var(--info); border-color: var(--info); }
+.vkinds { margin: 4px 0 10px; }
