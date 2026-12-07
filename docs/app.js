@@ -636,8 +636,16 @@
     if (e && (e.code === 'CALL_EXCEPTION' || e.code === 'BAD_DATA')) throw new Error('This deployment still runs the earlier order-book contracts. Deploy the Uniswap v4 version with scripts/perma and enter the new addresses in docs/config.js.')
     throw e
   }
-  // Sizes in tokens at which the pool is quoted for the depth table (a pool has no order list).
-  const DEPTH_SIZES = [100n, 1000n, 5000n, 10000n, 25000n, 50000n].map((x) => x * 10n ** 6n)
+  // Depth sizes follow the pool: shares of what each side holds, rounded to a readable number (1, 2, 2.5, 5,
+  // 7.5 times a power of ten). A pool has no order list, so each size is quoted; a size never empties its side.
+  const DEPTH_SHARES = [0.01, 0.05, 0.1, 0.25, 0.5, 0.8]
+  const niceUnits = (x) => {
+    if (!(x > 0)) return 0n
+    const e = 10 ** Math.floor(Math.log10(x)), m = x / e
+    const v = (m < 1.5 ? 1 : m < 2.25 ? 2 : m < 3.5 ? 2.5 : m < 6 ? 5 : 7.5) * e
+    return E.parseUnits(v.toFixed(6), 6)
+  }
+  const depthSizes = (sideTokens) => [...new Set(DEPTH_SHARES.map((f) => niceUnits(sideTokens * f)).filter((x) => x > 0n).map(String))].map(BigInt)
   // add-ons (modules and acquisitions holders approved); null on contracts deployed before them
   async function loadAddons(fund) {
     try {
@@ -674,20 +682,18 @@
     d.positions = infos.map((x, i) => ({ pos: i, low: x[0], high: x[1], liq: x[2], usdc: x[3], tokens: x[4], owner: x[5], isFund: BigInt(x[5]) === 0n, issue: x[6] })).filter((x) => x.liq > 0n)
     d.tick = await pool.currentTick().then(Number, () => null)
     d.myPositions = state.account ? d.positions.filter((x) => x.owner.toLowerCase() === state.account.toLowerCase()) : []
-    d.depth = { bids: [], asks: [] }
-    if (d.saleClosed) {
+    // sideU: mUSDC waiting below the price (buyers), sideT: tokens waiting above it (sellers), all providers
+    const sideU = d.positions.reduce((a, x) => a + x.usdc, 0n), sideT = d.positions.reduce((a, x) => a + x.tokens, 0n)
+    d.depth = { bids: [], asks: [], sideU, sideT }
+    if (d.saleClosed && d.marketPrice > 0n) {
       const mid = d.marketPrice
       const q = (buying, amt) => pool.quote.staticCall(buying, amt).catch(() => 0n)
-      const out = await Promise.all(DEPTH_SIZES.flatMap((sz) => [q(false, sz), q(true, (sz * mid) / 10n ** 6n)]))
-      // A quote says what comes out, not how much of the input the pool took. Once a size empties one side of the
-      // pool the rest of the input would come back and the average would be wrong: that row is marked, larger ones left out.
-      const sideU = d.positions.reduce((a, x) => a + x.usdc, 0n), sideT = d.positions.reduce((a, x) => a + x.tokens, 0n)
-      let bidEnd = false, askEnd = false
-      DEPTH_SIZES.forEach((sz, k) => {
-        const got = out[2 * k], bought = out[2 * k + 1], spend = (sz * mid) / 10n ** 6n
-        if (got > 0n && !bidEnd) { bidEnd = got * 1000n >= sideU * 995n; d.depth.bids.push({ sz, px: (got * 10n ** 6n) / sz, all: bidEnd }) }
-        if (bought > 0n && !askEnd) { askEnd = bought * 1000n >= sideT * 995n; d.depth.asks.push({ sz: bought, px: (spend * 10n ** 6n) / bought, all: askEnd }) }
-      })
+      const bidSz = depthSizes(num(sideU) / num(mid)), askSz = depthSizes(num(sideT))
+      const [bo, ao] = await Promise.all([Promise.all(bidSz.map((sz) => q(false, sz))), Promise.all(askSz.map((sz) => q(true, (sz * mid) / 10n ** 6n)))])
+      // A quote says what comes out, not how much of the input the pool took. A size that would empty its side
+      // gets part of its input back, so its average would be wrong: such a row is left out.
+      bidSz.forEach((sz, k) => { const got = bo[k]; if (got > 0n && got * 1000n < sideU * 995n) d.depth.bids.push({ sz, usdc: got, px: (got * 10n ** 6n) / sz }) })
+      askSz.forEach((sz, k) => { const bought = ao[k], spend = (sz * mid) / 10n ** 6n; if (bought > 0n && bought * 1000n < sideT * 995n) d.depth.asks.push({ sz: bought, usdc: spend, px: (spend * 10n ** 6n) / bought }) })
     }
     return d
   }
@@ -1345,23 +1351,24 @@
       return
     }
     if (!d.saleClosed) { body.h = '<div class="bempty">The pool opens when the sale closes</div>'; return }
-    const nav = num(d.navPerToken), P0 = num(d.marketPrice)
-    // A pool has no order list: depth is read by quoting it at several sizes (fee included).
-    const mx = Math.max(1, ...d.depth.bids.map((r) => num(r.sz)), ...d.depth.asks.map((r) => num(r.sz)))
+    const nav = num(d.navPerToken), P0 = num(d.marketPrice), dp = d.depth, sym = esc(d.symbol)
+    const prem = nav > 0 ? (P0 / nav - 1) * 100 : 0
+    // A pool has no order list: depth is read by quoting it at sizes that follow what each side holds (fee included).
+    const mx = Math.max(1e-9, ...dp.bids.map((r) => num(r.sz)), ...dp.asks.map((r) => num(r.sz)))
     const row = (r, side) => { const px = num(r.px), q = num(r.sz), imp = P0 ? (px / P0 - 1) * 100 : 0
-      return '<div class="br ' + side + '"><i style="width:' + ((q / mx) * 100).toFixed(1) + '%"></i><span class="p">' + (r.all ? '<em>all</em> ' : '') + px.toFixed(4) + '</span><span>' + cmp(q) + '</span><span>' + (r.all ? 'empty' : (imp >= 0 ? '+' : '') + imp.toFixed(2) + '%') + '</span></div>' }
+      return '<div class="pd-dr ' + side + '" title="' + (side === 'ask' ? 'Buy ' : 'Sell ') + esc(amt(r.sz)) + ' ' + sym + ' for ' + esc(amt(r.usdc)) + ' mUSDC, fee included">' +
+        '<i style="width:' + Math.max(2, (q / mx) * 100).toFixed(1) + '%"></i><span class="p">' + px.toFixed(4) + '</span><span>' + cmp(q) + '</span><span>' + cmp(num(r.usdc)) + '</span><span class="pd-im">' + (imp >= 0 ? '+' : '') + imp.toFixed(2) + '%</span></div>' }
+    const side = (label, v, unit, cls) => '<div class="pd-dside ' + cls + '"><span>' + label + '</span><b>' + cmp(num(v)) + ' ' + unit + '</b></div>'
     const fundPos = d.positions.filter((x) => x.isFund), others = d.positions.filter((x) => !x.isFund)
-    const lpU = others.reduce((a, x) => a + x.usdc, 0n), lpT = others.reduce((a, x) => a + x.tokens, 0n)
-    body.h = '<div class="bh"><span>Avg price</span><span>Size (' + esc(d.symbol) + ')</span><span>vs pool</span></div><div class="basks">' +
-      (d.depth.asks.length ? d.depth.asks.slice().reverse().map((r) => row(r, 'ask')).join('') : '<div class="bempty">Nothing to buy: the pool holds no tokens above the price</div>') + '</div>' +
-      '<div class="bspread"><span>Pool</span><span>' + P0.toFixed(4) + '</span><span>' +
-      '</span><span class="bnav">NAV ' + nav.toFixed(4) + '</span></div>' +
-      '<div class="bbids">' + (d.depth.bids.length ? d.depth.bids.map((r) => row(r, 'bid')).join('') : '<div class="bempty">Nothing to sell into: the pool holds no mUSDC below the price</div>') + '</div>' +
-      '<p class="bfoot">A Uniswap v4 pool (' + esc(d.symbol) + '/mUSDC, 0.30% fee, no hook): each row is what buying or selling that size right now would cost or bring on average, fee included. ' +
-      (d.depth.asks.concat(d.depth.bids).some((r) => r.all) ? 'A row marked all empties that side of the pool: a larger order gets no more, the rest comes back. ' : '') +
-      'The fund\'s own liquidity: ' + amt(d.polCash) + ' mUSDC and ' + amt(d.polTokens) + ' ' + esc(d.symbol) + ' in ' + fundPos.length + ' range' + (fundPos.length === 1 ? '' : 's') + ' (75% between $0.80 and $1.25, 25% as a backstop from $0.20 to $5.00, plus approved new tokens on offer); the fund cannot take it out. ' +
-      (others.length ? others.length + ' other provider position' + (others.length === 1 ? '' : 's') + ' hold ' + amt(lpU) + ' mUSDC and ' + amt(lpT) + ' ' + esc(d.symbol) + '. ' : '') +
-      'Anyone can add liquidity in any range (Trade → Liquidity), or join a vault that runs liquidity. There is no NAV anchor: the pool price is whatever buyers and sellers make it.</p>'
+    body.h = '<div class="pd-dh"><span>Avg price</span><span>' + sym + '</span><span>mUSDC</span><span>vs pool</span></div>' +
+      side('Sellers above the price', dp.sideT || 0n, sym, 'ask') +
+      '<div class="pd-dasks">' + (dp.asks.length ? dp.asks.slice().reverse().map((r) => row(r, 'ask')).join('') : '<div class="bempty">Nothing to buy: no tokens above the price</div>') + '</div>' +
+      '<div class="pd-dmid"><span class="pd-dpx">' + P0.toFixed(4) + '</span><span class="pd-dl">pool</span><span class="pd-dnav">NAV ' + nav.toFixed(4) + '</span><span class="' + (prem >= 0 ? 'up' : 'dn') + '">' + (prem >= 0 ? '+' : '') + prem.toFixed(2) + '%</span></div>' +
+      '<div class="pd-dbids">' + (dp.bids.length ? dp.bids.map((r) => row(r, 'bid')).join('') : '<div class="bempty">Nothing to sell into: no mUSDC below the price</div>') + '</div>' +
+      side('Buyers below the price', dp.sideU || 0n, 'mUSDC', 'bid') +
+      '<p class="bfoot">Uniswap v4 pool, 0.30% fee, no NAV anchor. Each row is the average price of buying or selling that size now, fee included; sizes follow the liquidity on each side. ' +
+      'Fund liquidity: ' + amt(d.polCash) + ' mUSDC and ' + amt(d.polTokens) + ' ' + sym + ' in ' + fundPos.length + ' range' + (fundPos.length === 1 ? '' : 's') + ', locked' +
+      (others.length ? '; ' + others.length + ' other position' + (others.length === 1 ? '' : 's') : '') + '. Add your own under Trade → Liquidity.</p>'
   }
 
   function renderBottom() {

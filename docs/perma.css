@@ -248,6 +248,20 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .tr em, .br em { font-style: normal; font-size: 9.5px; color: var(--accent); }
 .bspread { grid-template-columns: auto auto auto 1fr; gap: 12px; background: var(--panel2); color: var(--muted); padding: 5px 10px; margin: 3px 0; } .bspread .bnav { text-align: right; color: var(--navline); }
 .bempty { padding: 10px; color: var(--faint); font-family: var(--body); }
+/* pool depth: rows quoted at sizes that follow each side's liquidity */
+.pd-dh, .pd-dr, .pd-dmid, .pd-dside { display: grid; grid-template-columns: 1.15fr 1fr 1fr .9fr; column-gap: 6px; padding: 2px 10px; position: relative; font-variant-numeric: tabular-nums; min-width: 0; }
+.pd-dh { color: var(--faint); font-family: var(--body); font-size: 10.5px; padding-bottom: 4px; }
+.pd-dh span:not(:first-child), .pd-dr span:not(:first-child) { text-align: right; }
+.pd-dr span { position: relative; z-index: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-dr { cursor: default; } .pd-dr:hover { background: var(--panel2); }
+.pd-dr i { position: absolute; right: 0; top: 1px; bottom: 1px; z-index: 0; border-radius: 2px 0 0 2px; }
+.pd-dr.ask i { background: var(--dn-soft); } .pd-dr.bid i { background: var(--up-soft); }
+.pd-dr.ask .p { color: var(--dn); } .pd-dr.bid .p { color: var(--up); } .pd-dr .pd-im { color: var(--muted); }
+.pd-dside { grid-template-columns: 1fr auto; font-family: var(--body); font-size: 10.5px; color: var(--faint); padding: 3px 10px; }
+.pd-dside b { font-family: var(--mono); font-weight: 500; color: var(--muted); } .pd-dside.ask b { color: var(--dn); } .pd-dside.bid b { color: var(--up); }
+.pd-dmid { grid-template-columns: auto auto 1fr auto; align-items: baseline; background: var(--panel2); margin: 3px 0; padding: 6px 10px; }
+.pd-dmid .pd-dpx { font-size: 14px; font-weight: 600; } .pd-dmid .pd-dl { color: var(--faint); font-family: var(--body); font-size: 10.5px; }
+.pd-dmid .pd-dnav { text-align: right; color: var(--navline); } .pd-dmid .up { color: var(--up); } .pd-dmid .dn { color: var(--dn); }
 .bfoot { padding: 6px 10px 0; color: var(--faint); font-family: var(--body); font-size: 10.5px; line-height: 1.35; }
 .torder { grid-area: order; padding: 10px; display: flex; flex-direction: column; gap: 9px; align-self: stretch; }
 .oside { display: grid; grid-template-columns: 1fr 1fr; gap: 0; background: var(--panel2); border-radius: 7px; padding: 2px; }
@@ -772,7 +786,7 @@ nav.tabs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stro
 .dlead { font-size: 1.6cqw; } .dmuted { color: var(--dm); font-style: italic; } .dn2 { font-size: 1.05cqw; color: var(--dm); margin-top: 1.2cqw; }
 .dcols { display: grid; grid-template-columns: 1.25fr 1fr; gap: 2.4cqw; } .dside { display: flex; flex-direction: column; }
 .bridge { display: flex; flex-direction: column; gap: 1.1cqw; margin-top: 1cqw; }
-.br { display: grid; grid-template-columns: 30% 1fr 14%; align-items: center; gap: 1.2cqw; font-size: 1.35cqw; }
+.bridge .br { display: grid; grid-template-columns: 30% 1fr 14%; align-items: center; gap: 1.2cqw; font-size: 1.35cqw; }
 .bt { position: relative; height: 2.6cqw; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--dl) calc(25% - 1px) 25%); }
 .bt i { position: absolute; top: 0; bottom: 0; border-radius: 3px; } .bt i.b { background: var(--di); } .bt i.u { background: var(--da); border: 1px solid var(--dad); } .bt i.d { background: #FF7460; }
 .bv { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
