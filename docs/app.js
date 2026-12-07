@@ -230,7 +230,7 @@
 
   const state = {
     rpcIndex: 0, provider: null,
-    funds: [], selected: 0, detail: null, me: null, sym: {}, vaults: [], vsel: 0, vview: 'list', vfilter: 'all', vmode: 'deposit', vswap: 'buy', vformsKey: '', vslip: 0.5, vrm: null, vrmPct: 100, vprefill: null, pmeta: {}, vlog: {},
+    funds: [], selected: 0, govOnly: (() => { try { return localStorage.getItem('perma.govOnly') !== '0' } catch (e) { return true } })(), detail: null, me: null, sym: {}, vaults: [], vsel: 0, vview: 'list', vfilter: 'all', vmode: 'deposit', vswap: 'buy', vformsKey: '', vslip: 0.5, vrm: null, vrmPct: 100, vprefill: null, pmeta: {}, vlog: {},
     tab: 'trade', sub: 'overview', range: 'All', pane: 'book', ttab: 'balances', side: 'buy', otype: 'market', fsel: false, ff: 'all', fq: '',
     year: 0, voting: 0,
     block: 0, chainTime: 0, fetchedAt: 0,
@@ -3713,10 +3713,11 @@
   // the form of a decision's action opens inside that decision's card; every other form stays under What you can do
   function placeDec() {
     const id = state.govAct, host = $('act-govern'); if (!host) return
-    if (state.decForm && !state.decForm.isConnected) { state.decForm.hidden = true; host.appendChild(state.decForm) }
+    const home = (n) => host.querySelector('[data-gitem="' + n.dataset.gform + '"]') || host
+    if (state.decForm && !state.decForm.isConnected) { state.decForm.hidden = true; home(state.decForm).appendChild(state.decForm) }
     const all = [...document.querySelectorAll('[data-gform]')]
     all.filter((n) => n.closest('#gov') && host.querySelector('[data-gform="' + n.dataset.gform + '"]')).forEach((n) => n.remove())
-    document.querySelectorAll('#gov [data-gform]').forEach((n) => { if (n.dataset.gform !== id || !n.parentElement.matches('[data-decslot="' + id + '"]')) { n.hidden = true; host.appendChild(n) } })
+    document.querySelectorAll('#gov [data-gform]').forEach((n) => { if (n.dataset.gform !== id || !n.parentElement.matches('[data-decslot="' + id + '"]')) { n.hidden = true; home(n).appendChild(n) } })
     const slot = id && document.querySelector('#gov [data-decslot="' + id + '"]'), fm = id && document.querySelector('[data-gform="' + id + '"]')
     document.querySelectorAll('[data-decact]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.decact === id)))
     if (slot && fm) { if (fm.parentElement !== slot) slot.appendChild(fm); fm.hidden = false; state.decForm = fm } else state.decForm = null
@@ -5216,22 +5217,38 @@
     globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5s1.2-6.1 3.6-8.5z"/>'
   }
   const gIcon = (k) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + (GI[k] || '') + '</svg>'
+  // Govern = every action on the platform, in the order a fund lives through them. Each row says what it does and
+  // whether it is possible now for this wallet and fund; what needs you comes first. [id, label, icon, what it does]
   const GOV_ACTS = [
-    ['Holders', 'people', 'Vote and veto with your tokens', [['ivote', 'Vote yes', 'vote'], ['iexecute', 'Approve a passed vote', 'pass'], ['iwithdraw', 'Take vote tokens back', 'unlock'], ['dveto', 'Veto a deployment', 'shield'], ['dvwithdraw', 'Take veto tokens back', 'unlock']]],
-    ['GP proposes', 'crown', 'The GP asks, holders vote', [['followon', 'Propose new tokens', 'plus'], ['bbpropose', 'Propose a buyback', 'loop'], ['modpropose', 'Propose a module', 'puzzle'], ['acqpropose', 'Propose an add-on acquisition', 'build'], ['vcancel', 'Withdraw the running vote', 'xcircle']]],
-    ['GP acts', 'key', 'What an approval lets the GP do', [['offer', 'Offer approved tokens', 'tag'], ['bbexec', 'Buy back and burn', 'flame'], ['acqclose', 'Close the acquisition', 'deal'], ['acqdrop', 'Drop the acquisition', 'xcircle'], ['modretire', 'Retire a module', 'puzzle'], ['gpkey', 'Move the GP role', 'key']]],
-    ['GP manages', 'chart', 'Capital, valuations and reports', [['newfund', 'Launch a new sub-fund', 'build'], ['deploy', 'Announce a deployment', 'send'], ['dexec', 'Send the queued deployment', 'pass'], ['dcancel', 'Cancel the queued deployment', 'xcircle'], ['mark', 'Revalue the portfolio', 'chart'], ['proceeds', 'Return exit proceeds', 'coins'], ['publishreport', 'Publish a report', 'doc'], ['harvest', 'Collect an issuance range', 'tag']]],
-    ['Anyone', 'globe', 'Any wallet, no permission', [['poolfees', 'Collect pool fees', 'coins'], ['fee', 'Mint the yearly fee', 'cal'], ['gpaccept', 'Accept the GP role', 'hand']]]
+    ['Vote', 'vote', 'Holders decide what the GP proposes', [['ivote', 'Vote yes', 'vote', 'Lock tokens behind the running proposal'], ['iexecute', 'Approve a passed vote', 'pass', 'Anyone, once more than 50% said yes'],
+      ['iwithdraw', 'Take vote tokens back', 'unlock', 'After the vote ends'], ['dveto', 'Veto a deployment', 'shield', 'Lock tokens against queued cash'], ['dvwithdraw', 'Take veto tokens back', 'unlock', 'After the veto window'],
+      ['vcancel', 'Withdraw the running vote', 'xcircle', 'GP: take back a proposal']]],
+    ['Launch and raise', 'build', 'New funds, the sale, new tokens', [['newfund', 'Launch a new sub-fund', 'build', 'Own token, sale, pool and votes'], ['close', 'Close the sale, open the market', 'pass', 'Creates the Uniswap pool'],
+      ['followon', 'Propose new tokens', 'plus', 'Holders vote on raising more'], ['offer', 'Offer approved tokens', 'tag', 'Sells them above the market price'], ['harvest', 'Collect an issuance range', 'coins', 'Moves what it raised into the fund']]],
+    ['Put capital to work', 'send', 'Deployments, companies, modules', [['deploy', 'Announce a deployment', 'send', 'Queue up to 25% of net assets'], ['dexec', 'Send the queued deployment', 'pass', 'After the veto window'],
+      ['dcancel', 'Cancel the queued deployment', 'xcircle', 'Keep the cash in the fund'], ['acqpropose', 'Propose an acquisition', 'build', 'Holders vote on buying a company'], ['acqclose', 'Close the acquisition', 'deal', 'Pays the seller'],
+      ['acqdrop', 'Drop the acquisition', 'xcircle', 'Releases the approved price'], ['modpropose', 'Propose a module', 'puzzle', 'An approved place for capital'], ['modretire', 'Retire a module', 'puzzle', 'No new capital to it']]],
+    ['Value and report', 'chart', 'NAV and documents', [['mark', 'Revalue the portfolio', 'chart', 'Sets NAV per token'], ['publishreport', 'Publish a report', 'doc', 'Quarterly report or statement']]],
+    ['Return capital', 'loop', 'Exits and buybacks', [['proceeds', 'Return exit proceeds', 'coins', 'Cash from a sale comes back'], ['bbpropose', 'Propose a buyback', 'loop', 'Holders vote on buying tokens back'], ['bbexec', 'Buy back and burn', 'flame', 'Below NAV, after approval']]],
+    ['Upkeep', 'globe', 'Any wallet keeps the fund running', [['poolfees', 'Collect pool fees', 'coins', 'The fund\'s own liquidity fees'], ['fee', 'Mint the yearly fee', 'cal', 'The GP\'s management fee tranche'], ['gpkey', 'Move the GP role', 'key', 'GP: to a new wallet'], ['gpaccept', 'Accept the GP role', 'hand', 'The new wallet confirms']]],
+    ['Elsewhere on PERMA', 'coins', 'Buy, sell, provide liquidity, join a vault', [['@trade', 'Buy or sell fund tokens', 'tag', 'In the primary sale at $1.00 or in the pool'], ['@liq', 'Provide liquidity', 'loop', 'Earn the pool fee in a price range'],
+      ['@vaults', 'Join or open a vault', 'people', 'A leader trades or runs liquidity for depositors'], ['@mint', 'Get test mUSDC', 'plus', 'Play money for the testnet']]]
   ]
-  const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic]) => [id, { g, gi, l, ic }])))
+  const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic, ds]) => [id, { g, gi, l, ic, ds }])))
+  // the actions that ask for you when they are possible: they go to the top
+  const GOV_ATTN = ['iexecute', 'iwithdraw', 'dvwithdraw', 'dexec', 'acqclose', 'gpaccept', 'bbexec', 'offer', 'ivote', 'dveto', 'poolfees', 'fee', 'harvest', 'close']
+  const GOV_LINK = { '@trade': ['trade', null], '@liq': ['trade', 'liq'], '@vaults': ['vaults', null], '@mint': ['pf', 'mint'] }
   function govActsHtml() {
     const sel = state.govAct || ''
-    return '<div class="sechead gahead"><h2>What you can do</h2><small>choose an activity, then the fund</small></div><div class="gacts">' + GOV_ACTS.map(([g, gi, sub, xs]) =>
-      '<div class="gagrp"' + (g === 'Holders' ? ' hidden' : '') + '><div class="gahd"><span class="gaic">' + gIcon(gi) + '</span><span class="gat"><b>' + g + '</b><small>' + sub + '</small></span><span class="gacnt" data-gcnt="' + g + '"></span></div>' +
-      xs.map(([id, l, ic]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><span class="gi">' + gIcon(ic) + '</span><span class="gtx"><b>' + l + '</b><small></small></span><span class="gchev">›</span></button>').join('') + '</div>').join('') + '</div>' +
-      '<div class="gafundrow" data-gfrow' + (sel && !HOLDER_ACTS.includes(sel) ? '' : ' hidden') + '><span class="gafq">Which fund?</span><select data-gfundsel aria-label="Fund"></select></div>' +
-      GOV_ACTS.flatMap(([, , , xs]) => xs).map(([id]) => { const m = GOV_META[id]
-        return '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '>' + (id === 'publishreport' ? rbHtml() : '') + '<div class="gfhd"><span class="gi">' + gIcon(m.ic) + '</span><span><small>' + m.g + '</small><b>' + m.l + '</b></span><span class="gfst" data-gfst="' + id + '"></span></div>' + actHtml(ACT[id]) + '</div>' }).join('')
+    const row = (id, l, ic, ds) => GOV_LINK[id]
+      ? '<button type="button" class="garow link" data-glink="' + id + '"><span class="gi">' + gIcon(ic) + '</span><span class="gtx"><b>' + l + '</b><small>' + ds + '</small></span><span class="gast">open ↗</span></button>'
+      : '<div class="gaitem" data-gitem="' + id + '"><button type="button" class="garow" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><span class="gi">' + gIcon(ic) + '</span><span class="gtx"><b>' + l + '</b><small>' + ds + '</small></span><span class="gast" data-gst="' + id + '"></span><span class="gchev">›</span></button>' +
+        '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '>' + (id === 'publishreport' ? rbHtml() : '') + actHtml(ACT[id]) + '</div></div>'
+    return '<div class="sechead gahead"><h2>Needs you now</h2><small>possible for this wallet in the chosen fund</small></div><div class="gtodo" id="gtodo"></div>' +
+      '<div class="sechead gahead"><h2>All actions</h2><div class="gatools"><input class="gasearch" data-gsearch placeholder="Search actions…" autocomplete="off" spellcheck="false"><label class="gaonly"><input type="checkbox" data-gonly' + (state.govOnly ? ' checked' : '') + '> only what I can do now</label></div></div>' +
+      '<div class="gafundrow" data-gfrow' + (sel && !HOLDER_ACTS.includes(sel) && sel !== 'newfund' ? '' : ' hidden') + '><span class="gafq">Which fund?</span><select data-gfundsel aria-label="Fund"></select></div>' +
+      '<div class="galist">' + GOV_ACTS.map(([g, gi, sub, xs]) => '<section class="gagrp2" data-ggrp="' + esc(g) + '"><div class="gahd"><span class="gaic">' + gIcon(gi) + '</span><span class="gat"><b>' + g + '</b><small>' + sub + '</small></span><span class="gacnt" data-gcnt="' + esc(g) + '"></span></div>' +
+        xs.map(([id, l, ic, ds]) => row(id, l, ic, ds)).join('') + '</section>').join('') + '<p class="note gahidden" id="gahidden" hidden></p></div>'
   }
   // each choice shows whether it is open now and, if not, why (read from the form's own check)
   // Funds -> Manager: what the GP has done and has open; every action itself lives in Govern
@@ -5271,25 +5288,56 @@
     const fs = box.querySelector('[data-gfundsel]')
     if (fs) { const html = state.funds.map((ff, i) => { const [cl, tx] = govStatus(i); return '<option value="' + i + '" data-s="' + esc(ff.symbol + ' · ' + tx) + '"' + (cl ? ' data-t="' + esc(tx) + '"' : '') + ' data-h="' + [96, 72, 28, 200, 300][i % 5] + '"' + (i === state.selected ? ' selected' : '') + '>' + esc(ff.name) + '</option>' }).join('')
       if (fs.dataset.h !== html) { fs.innerHTML = html; fs.dataset.h = html } if (fs.value !== String(state.selected)) fs.value = String(state.selected) }
-    const open = {}
-    box.querySelectorAll('[data-gact]').forEach((b) => {
+    const open = {}, ready = []
+    box.querySelectorAll('.galist [data-gact]').forEach((b) => {
       const id = b.dataset.gact, row = document.querySelector('[data-gform="' + id + '"] [data-a]'), why = row ? (row.querySelector('.why') || {}).textContent || '' : ''
-      const soft = row && row.querySelector('.why.soft'), isOpen = !why, g = GOV_META[id].g
-      open[g] = (open[g] || 0) + (isOpen ? 1 : 0)
+      const soft = row && row.querySelector('.why.soft'), isOpen = !!row && !why && !!state.signer, g = GOV_META[id].g
+      open[g] = (open[g] || 0) + (isOpen ? 1 : 0); if (isOpen) ready.push(id)
       b.classList.toggle('open', isOpen); b.classList.toggle('soft', !!soft)
-      const t = isOpen ? 'Open now' : soft ? 'Connect a wallet' : why.replace(/\.$/, '')
-      const sm = b.querySelector('small'); if (sm.textContent !== t) sm.textContent = t
-      b.title = why || 'Open now'
-      const st = document.querySelector('[data-gfst="' + id + '"]'); if (st) { st.className = 'gfst' + (isOpen ? ' on' : ''); st.textContent = isOpen ? 'Open now' : 'Not now' }
+      const st = b.querySelector('[data-gst]'), t = isOpen ? 'ready' : soft ? 'connect a wallet' : why.replace(/\.$/, '')
+      if (st && st.textContent !== t) { st.textContent = t; st.classList.toggle('on', isOpen) }
+      b.title = why || 'Possible now'
     })
-    box.querySelectorAll('[data-gcnt]').forEach((c) => { const n = open[c.dataset.gcnt] || 0; c.textContent = n ? n + ' open' : 'none open'; c.classList.toggle('on', n > 0) })
+    box.querySelectorAll('[data-gcnt]').forEach((c) => { const n = open[c.dataset.gcnt]; c.textContent = n === undefined ? '' : n ? n + ' ready' : ''; c.classList.toggle('on', n > 0) })
+    // Needs you now: the ready actions that ask for something, plus open decisions above
+    const todo = $('gtodo'), f = cur()
+    if (todo) { const ids = GOV_ATTN.filter((id) => ready.includes(id))
+      const html = ids.length ? ids.map((id) => { const m = GOV_META[id]; return '<button type="button" class="gtodoi" data-gact="' + id + '"><span class="gi">' + gIcon(m.ic) + '</span><span class="gtx"><b>' + m.l + '</b><small>' + esc((f ? f.symbol + ' · ' : '') + m.ds) + '</small></span><span class="gast on">do it ›</span></button>' }).join('')
+        : '<p class="note">' + (state.signer ? 'Nothing waits for you in ' + esc(f ? f.symbol : 'this fund') + '. Open decisions appear above; everything else is below.' : 'Connect a wallet to see what you can do.') + '</p>'
+      if (todo.__h !== html) { todo.innerHTML = html; todo.__h = html } }
+    govFilter(ready)
   }
+  // search and "only what I can do now": hide rows, keep the open one and the links
+  function govFilter(ready) {
+    const box = $('act-govern'); if (!box) return
+    const q = ((box.querySelector('[data-gsearch]') || {}).value || '').trim().toLowerCase(), only = !!state.govOnly && !!state.signer
+    let hid = 0
+    box.querySelectorAll('.galist .gaitem, .galist [data-glink]').forEach((it) => { const b = it.matches('[data-glink]') ? it : it.querySelector('[data-gact]')
+      const id = b.dataset.gact || b.dataset.glink, txt = b.textContent.toLowerCase(), isReady = b.classList.contains('open') || !!b.dataset.glink
+      const show = (!q || txt.includes(q)) && (!only || q || isReady || id === state.govAct)
+      if (!show && !q) hid++
+      it.hidden = !show })
+    box.querySelectorAll('.gagrp2').forEach((g) => { g.hidden = ![...g.querySelectorAll('.gaitem, [data-glink]')].some((x) => !x.hidden) })
+    const h = $('gahidden'); if (h) { h.hidden = !hid; h.innerHTML = hid ? hid + ' actions are not possible right now. <a class="tlink" data-gshowall>Show all, with the reason</a>' : '' }
+  }
+  document.addEventListener('input', (e) => { if (e.target.dataset && e.target.hasAttribute('data-gsearch')) govFilter() })
+  document.addEventListener('change', (e) => { if (e.target.dataset && e.target.hasAttribute('data-gonly')) { state.govOnly = e.target.checked; try { localStorage.setItem('perma.govOnly', state.govOnly ? '1' : '0') } catch (x) { } govFilter() } })
+  document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('[data-gshowall]'); if (a) { state.govOnly = false; const c = document.querySelector('[data-gonly]'); if (c) c.checked = false; govFilter(); return }
+    const l = e.target.closest && e.target.closest('[data-glink]'); if (!l) return
+    const [tab, sub] = GOV_LINK[l.dataset.glink]; setTab(tab)
+    if (sub === 'liq') { state.side = 'liq'; updateActions() }
+    if (sub === 'mint') { const t = document.querySelector('[data-pftool="mint"]'); if (t) t.click() }
+    window.scrollTo(0, 0) })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gact]'); if (!b) return
-    state.govAct = b.dataset.gact
-    document.querySelectorAll('[data-gact]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+    const id = b.dataset.gact, again = e.isTrusted && state.govAct === id && b.closest('.galist') && !document.querySelector('[data-gform="' + id + '"]').hidden
+    state.govAct = again ? '' : id
+    document.querySelectorAll('[data-gact]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.gact === state.govAct)))
     document.querySelectorAll('[data-gform]').forEach((x) => { x.hidden = x.dataset.gform !== state.govAct })
-    placeDec()
-    if (e.isTrusted && !HOLDER_ACTS.includes(state.govAct)) { const row = document.querySelector('[data-gfrow]'); if (row) row.scrollIntoView({ block: 'start', behavior: 'smooth' }) } })
+    const item = state.govAct && document.querySelector('[data-gitem="' + state.govAct + '"]'), fr = document.querySelector('[data-gfrow]')
+    if (item && fr) { const fm = item.querySelector('[data-gform]'); if (fm && fr.parentElement !== fm) fm.prepend(fr) }
+    if (item) item.hidden = false
+    placeDec(); if (window.PermaDD) window.PermaDD.sync()
+    if (e.isTrusted && state.govAct) { const tgt = state.decForm || item; if (tgt && (b.closest('#gtodo') || state.decForm)) tgt.scrollIntoView({ block: 'start', behavior: 'smooth' }) } })
   function buildActions(force) {
     const key = state.selected + '|' + (state.signer ? state.account : 'none')
     if (!force && key === state.actionsKey) return updateActions()
