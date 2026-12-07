@@ -4,7 +4,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://sepolia-rollup.arbitrum.io; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:,">
-<title>PERMA · redeploy the funds (add-ons: modules and acquisitions)</title>
+<title>PERMA · redeploy the funds (settings by vote, move to a new version)</title>
 <style>
 body{font:15px/1.5 system-ui,sans-serif;background:#fff;color:#131313;max-width:780px;margin:40px auto;padding:0 20px}
 h1{font-size:24px}button{background:#C5F442;color:#12140F;border:0;border-radius:12px;padding:12px 18px;font-weight:700;font-size:15px;cursor:pointer}
@@ -12,12 +12,13 @@ button.ghost{background:#F4F4F4;font-weight:500;font-size:13px;padding:8px 12px;
 button:disabled{opacity:.4;cursor:default}code,pre{font:13px ui-monospace,monospace;background:#F4F4F4;border-radius:8px;padding:2px 6px}
 pre{padding:12px;white-space:pre-wrap;word-break:break-all}.muted{color:#7A7A7A}li{margin:2px 0}
 </style></head><body>
-<h1>Redeploy the funds: modules and add-on acquisitions</h1>
-<p class="muted">Deploys the current contracts on Arbitrum Sepolia: the umbrella, Perma Buyout, Perma Growth and Perma Agriculture (new: the GP proposes modules and add-on acquisitions, holders vote, the GP closes; no dividends: the surplus pot only pays for buybacks; fee 2% of initial supply per year, no end date, straight to the GP wallet), a trading-account factory, the vault library and implementation and a vault factory. mUSDC and the report registry stay as they are, so mUSDC balances are kept. Earlier funds stay on chain at their addresses.</p>
-<p>About ten wallet confirmations. The wallet that deploys becomes the GP of the new funds: use the GP wallet of the current funds. If a step stops, press the button again: finished steps are skipped (progress is kept in this browser).</p>
+<h1>Redeploy the funds: settings by vote and moves to a new version</h1>
+<p class="muted">Deploys the current contracts on Arbitrum Sepolia and launches every sub-fund of the current umbrella again, under the same name and symbol. New: holders change four settings by vote, each within fixed bounds (deployment limit, voting period, fee, vote threshold), and can vote to move a fund to a new version later, after a waiting period, with a 1:1 token swap. The code itself still cannot change. Also deployed: a trading-account factory, the vault library and implementation and a vault factory. mUSDC and the report registry stay as they are, so mUSDC balances are kept. The current funds stay on chain at their addresses; their contracts cannot move, so holdings there stay there.</p>
+<p>About ten wallet confirmations, plus one per fund. The wallet that deploys becomes the GP of the new funds: use the GP wallet of the current funds. If a step stops, press the button again: finished steps are skipped (progress is kept in this browser).</p>
 <p>Wallet <code id="acct">not connected</code></p>
 <ol id="steps"></ol>
+<p><label><input type="checkbox" id="anyWallet"> Deploy with this wallet even if it is not the GP of the current funds (it becomes the GP of the new ones)</label></p>
 <p><button id="go">Connect and deploy</button><button id="reset" class="ghost">Forget progress</button></p>
 <pre id="log"></pre>
 <script src="vendor/ethers.umd.min.js"></script>
-<script src="deploy-funds.js?v=2"></script></body></html>
+<script src="deploy-funds.js?v=3"></script></body></html>
