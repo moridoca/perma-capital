@@ -1,10 +1,9 @@
 # PERMA without a NAV anchor: the market as a Uniswap v4 pool
 
-Status: decided 2 Dec 2026 (no NAV anchor, liquidity "like v4"). Built on 2-3 Dec 2026 in PR #11
-(`feature/uniswap-pool`): the pool is the only market. SubFund runs through FundPool; the order book,
-the ladder, the ladder hook and the placement contract are removed; vaults, trading accounts, dashboard,
-SDK, deploy scripts and the Remix demo use the pool. Follow-up decision of 2 Dec: drop the order book
-("isn't the pool also a ladder").
+Status: built. The pool is the only market. SubFund runs through FundPool; an earlier order book,
+price ladder, ladder hook and placement contract were removed; vaults, trading accounts, dashboard,
+SDK, deploy scripts and the Remix demo use the pool. A concentrated liquidity range already works like
+a ladder of prices, so a separate order book is not needed.
 
 ## Decision
 
@@ -20,11 +19,10 @@ holders). It no longer moves any price.
 
 | Question | Assumption | Why |
 |---|---|---|
-| Starting liquidity | At the close of the sale the fund puts part of the sale cash plus new tokens of equal value into a concentrated range around the sale price (prototype: 50,000 + 50,000 between $0.80 and $1.25) | "like v4": concentrated liquidity where trading happens |
+| Starting liquidity | At the close of the sale the fund puts part of the sale cash plus new tokens of equal value into a concentrated range around the sale price (prototype: 50,000 + 50,000 between $0.80 and $1.25) | Concentrated liquidity where trading happens, as in Uniswap v4 |
 | New tokens | Holders still approve the amount. The tokens are offered as a single-sided range just above the market and are sold only as buyers lift the price through it; the mUSDC goes to the vault | Never below the market price of the moment, no price for anyone to set |
 | Buyback | Holders approve an amount from the surplus pot; the fund buys in the pool and burns; only while the pool is below NAV, at most NAV on average | Kept from the order-book rules: a buyback never lowers NAV per token |
-| Order book | Removed (decision of 2 Dec, second message). Limit orders become immediate-or-cancel trades with a stop price; waiting at a price is a liquidity range | A concentrated range is a ladder of its own |
-| Timing | New branch; the presentation demo stays on the ladder (#9) | The live testnet still runs #9 until it is redeployed |
+| Order book | Removed. Limit orders become immediate-or-cancel trades with a stop price; waiting at a price is a liquidity range | A concentrated range is a ladder of its own |
 
 ## What FundPool does
 

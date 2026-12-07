@@ -8,13 +8,11 @@ separate sub-funds that are issued once and never wound up. University prototype
 > Prototype on testnets. mUSDC is play money and the tokens have no value.
 > Nothing here is an offer to invest. The contracts are not audited.
 
-**This branch (`feature/uniswap-pool`, PR #11): the market is a Uniswap v4 pool.** Decision of
-2 Dec 2026: no NAV anchor, no order book. At the close of the sale each sub-fund creates a plain
-Uniswap v4 pool (fund token / mUSDC, 0.30% fee, no hook) and puts its liquidity in it; anyone can add
-liquidity next to it; vaults, trading accounts, the dashboard and the SDK trade in that pool. The order
-book, the 46-rung ladder, the ladder hook and the placement contract are gone. Design and risks:
-`design/UNISWAP-POOL.md`. The live testnet deployments below still run the order-book version (PR #9)
-until they are redeployed with `scripts/perma/deploy_arbitrum_sepolia.ts`.
+**The market is a Uniswap v4 pool.** There is no NAV anchor and no order book. At the close of the
+sale each sub-fund creates a plain Uniswap v4 pool (fund token / mUSDC, 0.30% fee, no hook) and puts
+its liquidity in it; anyone can add liquidity next to it; vaults, trading accounts, the dashboard and
+the SDK trade in that pool. Holders change four listed settings by vote and can vote to move a fund to
+a new version; the code itself cannot change. Design and risks: `design/UNISWAP-POOL.md`.
 
 ## What is in this repository
 

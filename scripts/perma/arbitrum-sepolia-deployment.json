@@ -2,7 +2,7 @@
   "network": "arbitrum-sepolia",
   "chainId": 421614,
   "deployedOn": "2026-12-07",
-  "note": "Settings by holder vote and moves to a new version (PR #107), deployed with docs/deploy-funds.html; the sub-funds of the previous umbrella launched again under the same names. mUSDC and the report registry unchanged.",
+  "note": "Settings by holder vote and moves to a new version, deployed with docs/deploy-funds.html; the sub-funds of the previous umbrella launched again under the same names. mUSDC and the report registry unchanged.",
   "deployBlock": 335859115,
   "poolManager": "0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317",
   "gp": "0x4541C852aDdC826ea6D4A1fF6d55e855490FaCc7",

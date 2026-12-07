@@ -50,7 +50,7 @@ All amounts use 6 decimals, like USDC: 1 token = 1000000, $1.00 = 1000000.
 | Settings by vote | four settings can change, each only inside fixed bounds: the deployment limit (25% at launch, 5% to 50%), the voting period (7 days, a day to a month), the fee (2%, 0 to 2%) and the vote threshold (more than 50%, up to 80%). The GP proposes, holders approve like any vote. Nothing else can change | proposeSetting, settingAllowed, SET_* |
 | Code | cannot change: no proxy, no upgrade function | |
 | Move to a new version | the GP deploys a new SubFund and points it at the old one before any sale (expectMigration); holders approve the move by vote; it waits one voting period so those who disagree can sell; then anyone runs it (migrate). The old fund takes its ranges out of the pool, burns its tokens there and sends all mUSDC with the records (portfolio value, surplus, fee schedule, settings) to the new fund, which opens its own pool at the old price. The old fund is then closed (no GP action, no fee, no vote). Holders swap old tokens 1:1 (swapLegacy); until they do, the old tokens count in outstanding and eligible supply. The GP can stop an approved move before it runs | proposeMigration, cancelMigration, migrate, expectMigration, receiveMigration, swapLegacy, legacySupply |
-| Manager | holders cannot replace the GP (decision of 2 Dec 2026); he can move his role to a new wallet in two steps | proposeGPKey, acceptGPKey |
+| Manager | holders cannot replace the GP; he can move his role to a new wallet in two steps | proposeGPKey, acceptGPKey |
 | Eligible supply | total supply minus unvested fee tokens, the fund's own tokens in the pool and the GP's wallet, plus tokens of an earlier version not swapped yet | eligibleSupply |
 
 ## NAV
