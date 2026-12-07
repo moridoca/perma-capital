@@ -1323,7 +1323,7 @@ body.na-open { overflow: hidden; }
 .fx .chips { margin: 8px 0 0; }
 
 /* Govern: five groups; Funds -> Manager as an overview that links into Govern */
-.gacts { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)) !important; }
+.gacts { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)) !important; }
 .mgkv { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin-bottom: 18px; }
 .mgk { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
 .mgk span { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); } .mgk b { font-family: var(--mono); font-weight: 500; font-size: 14px; }
@@ -1359,8 +1359,15 @@ body.na-open { overflow: hidden; }
 .pkseg { min-height: var(--ctl-h); box-sizing: border-box; border-radius: var(--ctl-r); } .pkseg button { font-size: 13px; padding: 4px; }
 .fxgrid { grid-template-columns: 1fr; }
 
-/* Govern: choose the activity first, then the fund */
-.gasel { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; margin: 0 0 16px; }
-.gasel .gafund { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; min-width: 0; }
-.gasel .gafund .ddauto { min-width: 0; width: 100%; }
-@media (max-width: 720px) { .gasel { grid-template-columns: 1fr; } }
+/* Govern: activities first, then the fund; holder actions sit on each decision */
+.gafundrow { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; }
+.gafundrow .gafq { font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.gafundrow .ddauto { flex: 1; min-width: 0; }
+.gafundrow .ddbtn, .gafundrow .ddtx b { font-family: var(--body); letter-spacing: normal; text-transform: none; }
+.gafundrow .ddtx small { text-transform: none; letter-spacing: normal; }
+.decacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.decact { display: inline-flex; align-items: center; gap: 8px; }
+.decact .gi { width: 18px; height: 18px; display: inline-grid; place-items: center; }
+.decact .gi svg { width: 16px; height: 16px; }
+.decact[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
+.decslot:not(:empty) { margin-top: 14px; }

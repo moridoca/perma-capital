@@ -3700,6 +3700,26 @@
     if (!/^0x0+$/.test(x.pendingGP || '0x0')) return ['live', 'key change']
     return ['', x.saleClosed ? 'trading · nothing open' : 'sale open']
   }
+  // buttons on a decision card: each opens that action's form right under the card
+  const HOLDER_ACTS = ['ivote', 'iexecute', 'iwithdraw', 'dveto', 'dvwithdraw']
+  // the form of a decision's action opens inside that decision's card; every other form stays under What you can do
+  function placeDec() {
+    const id = state.govAct, host = $('act-govern'); if (!host) return
+    if (state.decForm && !state.decForm.isConnected) { state.decForm.hidden = true; host.appendChild(state.decForm) }
+    const all = [...document.querySelectorAll('[data-gform]')]
+    all.filter((n) => n.closest('#gov') && host.querySelector('[data-gform="' + n.dataset.gform + '"]')).forEach((n) => n.remove())
+    document.querySelectorAll('#gov [data-gform]').forEach((n) => { if (n.dataset.gform !== id || !n.parentElement.matches('[data-decslot="' + id + '"]')) { n.hidden = true; host.appendChild(n) } })
+    const slot = id && document.querySelector('#gov [data-decslot="' + id + '"]'), fm = id && document.querySelector('[data-gform="' + id + '"]')
+    document.querySelectorAll('[data-decact]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.decact === id)))
+    if (slot && fm) { if (fm.parentElement !== slot) slot.appendChild(fm); fm.hidden = false; state.decForm = fm } else state.decForm = null
+    const row = host.querySelector('[data-gfrow]'); if (row) row.hidden = !id || HOLDER_ACTS.includes(id)
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-decact]'); if (!b) return
+    const id = b.dataset.decact, t = document.querySelector('[data-gact="' + id + '"]')
+    if (state.govAct === id && state.decForm) { state.govAct = ''; document.querySelectorAll('[data-gform]').forEach((x) => { x.hidden = true }); placeDec(); return }
+    if (t) t.click(); else state.govAct = id
+    placeDec() })
+  function decActs(xs) { return '<div class="decacts">' + xs.map(([id, l, ic]) => '<button type="button" class="btn sm decact" data-decact="' + id + '"><span class="gi">' + gIcon(ic) + '</span>' + esc(l) + '</button>').join('') + '</div>' + xs.map(([id]) => '<div class="decslot" data-decslot="' + id + '"></div>').join('') }
   function renderGovern() {
     const d = state.detail, f = cur(), t = now()
     // choose the sub-fund to govern: votes, valuations and the buttons below follow the choice
@@ -3711,22 +3731,36 @@
       const [vdesc, vfin] = d.addons && Number(d.issueKind) >= 2 ? parseDesc(splitName(d.addons.name)[1]) : ['', null]
       h += '<div class="card hi"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': ' + esc(voteWhat(d)) + '</h3><span class="pill live">vote #' + d.issueProposalId + '</span></div>' + (vdesc ? '<p class="gdesc">' + esc(vdesc) + '</p>' : '') + (vfin ? '<div class="gfin">' + finHtml(vfin, Number(d.issueKind) === 3 ? num(d.issueProposed) : 0) + '</div>' : '') +
         '<dl class="kv"><dt>Yes votes</dt><dd>' + amt(d.issueYes) + ' of ' + amt(d.eligibleSupply) + ' eligible (' + share.toFixed(1) + '%)</dd><dt>Closes in</dt><dd>' + dur(Math.max(0, Number(d.issueDeadline) - t)) + '</dd></dl>' +
-        '<div class="meter"><i style="width:' + Math.min(100, share) + '%"></i><b style="left:50%"></b></div><p class="note">The marker is the threshold: more than 50% of eligible supply. Vote and approve below.</p></div>'
+        '<div class="meter"><i style="width:' + Math.min(100, share) + '%"></i><b style="left:50%"></b></div><p class="note">The marker is the threshold: more than 50% of eligible supply.</p>' +
+        decActs([['ivote', 'Vote yes', 'vote'], ['iexecute', 'Approve the result', 'pass']]) + '</div>'
     }
     const ax = d && d.addons
     if (ax && ax.amount > 0n && ax.expiry >= t) {
       n++
       h += '<div class="card"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': add-on acquisition approved</h3><span class="pill live">to close</span></div><dl class="kv"><dt>Target</dt><dd>' + esc(splitName(ax.aName)[0] || '–') + '</dd>' + (parseDesc(splitName(ax.aName)[1])[0] ? '<dt>What it does</dt><dd>' + esc(parseDesc(splitName(ax.aName)[1])[0]) + '</dd>' : '') + '<dt>Price</dt><dd>' + amt(ax.amount) + ' mUSDC to ' + link(ax.seller) + '</dd><dt>Lapses in</dt><dd>' + dur(ax.expiry - t) + '</dd></dl>' + finHtml(parseDesc(splitName(ax.aName)[1])[1], num(ax.amount)) + '<p class="note">Holders approved it; the GP closes it or drops it below.</p></div>'
     }
+    if (d && d.deployAmount > 0n) {
+      n++
+      const left = Number(d.deployReadyAt) - t
+      h += '<div class="card' + (left > 0 ? ' hi' : '') + '"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': deployment queued</h3><span class="pill live">' + (left > 0 ? 'veto open ' + dur(left) : 'ready to send') + '</span></div><dl class="kv"><dt>Amount</dt><dd>' + amt(d.deployAmount) + ' mUSDC</dd><dt>To</dt><dd>' + link(d.deployTo) + '</dd></dl>' +
+        (left > 0 ? '<p class="note">If more than a third of eligible supply locks tokens against it, it is dropped.</p>' + decActs([['dveto', 'Veto it', 'shield']]) : '') + '</div>'
+    }
+    const me = state.me
+    if (me && (me.issueLocked > 0n || me.vetoLocked > 0n)) {
+      n++
+      h += '<div class="card"><div class="sechead"><h3>' + esc(f.symbol || d.symbol) + ': your locked tokens</h3></div><dl class="kv">' + (me.issueLocked > 0n ? '<dt>In the holder vote</dt><dd>' + amt(me.issueLocked) + '</dd>' : '') + (me.vetoLocked > 0n ? '<dt>In the veto</dt><dd>' + amt(me.vetoLocked) + '</dd>' : '') + '</dl>' +
+        decActs([me.issueLocked > 0n && ['iwithdraw', 'Take vote tokens back', 'unlock'], me.vetoLocked > 0n && ['dvwithdraw', 'Take veto tokens back', 'unlock']].filter(Boolean)) + '</div>'
+    }
     state.funds.forEach((x, i) => {
       if (i !== state.selected || /^0x0+$/.test(x.pendingGP || '0x0')) return
       n++
       h += '<div class="card"><div class="sechead"><h3>' + esc(x.symbol) + ': GP key change</h3><span class="pill live">pending</span></div><p class="note">' + link(x.gp) + ' proposed to move the GP role to ' + link(x.pendingGP) + '. It takes effect when that wallet accepts.</p></div>'
     })
-    if (!n) h += '<p class="note">Nothing is waiting in ' + esc(f ? f.symbol : 'this fund') + '. A holder vote appears here when the GP asks for new tokens, a buyback, a module or an add-on acquisition.' +
+    if (!n) h += '<p class="note">Nothing is waiting in ' + esc(f ? f.symbol : 'this fund') + '. A holder vote appears here when the GP asks for new tokens, a buyback, a module or an add-on acquisition, and a veto when the GP queues a deployment. You vote right on the decision.' +
       (state.funds.some((x, i) => i !== state.selected && govStatus(i)[0]) ? ' Another fund has something open: see the marked tab above.' : '') + '</p>'
     h += '</section>'
     PUT('gov').h = h
+    placeDec()
 
     const sc = state.scan[state.selected]
     const marks = sc ? sc.events.filter((e) => e.name === 'InvestmentsMarked') : []
@@ -5173,10 +5207,11 @@
   ]
   const GOV_META = Object.fromEntries(GOV_ACTS.flatMap(([g, gi, , xs]) => xs.map(([id, l, ic]) => [id, { g, gi, l, ic }])))
   function govActsHtml() {
-    const sel = state.govAct || 'ivote'
-    return '<div class="sechead gahead"><h2>What you can do</h2></div><div class="gasel"><div class="gafund gaact"><span>1 · Activity</span><select data-gactsel aria-label="Activity"></select></div><div class="gafund"><span>2 · Fund</span><select data-gfundsel aria-label="Fund"></select></div></div><div class="gacts" hidden>' + GOV_ACTS.map(([g, gi, sub, xs]) =>
-      '<div class="gagrp"><div class="gahd"><span class="gaic">' + gIcon(gi) + '</span><span class="gat"><b>' + g + '</b><small>' + sub + '</small></span><span class="gacnt" data-gcnt="' + g + '"></span></div>' +
+    const sel = state.govAct || ''
+    return '<div class="sechead gahead"><h2>What you can do</h2><small>choose an activity, then the fund</small></div><div class="gacts">' + GOV_ACTS.map(([g, gi, sub, xs]) =>
+      '<div class="gagrp"' + (g === 'Holders' ? ' hidden' : '') + '><div class="gahd"><span class="gaic">' + gIcon(gi) + '</span><span class="gat"><b>' + g + '</b><small>' + sub + '</small></span><span class="gacnt" data-gcnt="' + g + '"></span></div>' +
       xs.map(([id, l, ic]) => '<button type="button" class="gact" data-gact="' + id + '" aria-pressed="' + (id === sel) + '"><span class="gi">' + gIcon(ic) + '</span><span class="gtx"><b>' + l + '</b><small></small></span><span class="gchev">›</span></button>').join('') + '</div>').join('') + '</div>' +
+      '<div class="gafundrow" data-gfrow' + (sel && !HOLDER_ACTS.includes(sel) ? '' : ' hidden') + '><span class="gafq">Which fund?</span><select data-gfundsel aria-label="Fund"></select></div>' +
       GOV_ACTS.flatMap(([, , , xs]) => xs).map(([id]) => { const m = GOV_META[id]
         return '<div class="gform" data-gform="' + id + '"' + (id === sel ? '' : ' hidden') + '>' + (id === 'publishreport' ? rbHtml() : '') + '<div class="gfhd"><span class="gi">' + gIcon(m.ic) + '</span><span><small>' + m.g + '</small><b>' + m.l + '</b></span><span class="gfst" data-gfst="' + id + '"></span></div>' + actHtml(ACT[id]) + '</div>' }).join('')
   }
@@ -5223,27 +5258,23 @@
       if (fs.dataset.h !== html) { fs.innerHTML = html; fs.dataset.h = html } if (fs.value !== String(state.selected)) fs.value = String(state.selected) }
     const open = {}
     box.querySelectorAll('[data-gact]').forEach((b) => {
-      const id = b.dataset.gact, row = box.querySelector('[data-gform="' + id + '"] [data-a]'), why = row ? (row.querySelector('.why') || {}).textContent || '' : ''
+      const id = b.dataset.gact, row = document.querySelector('[data-gform="' + id + '"] [data-a]'), why = row ? (row.querySelector('.why') || {}).textContent || '' : ''
       const soft = row && row.querySelector('.why.soft'), isOpen = !why, g = GOV_META[id].g
       open[g] = (open[g] || 0) + (isOpen ? 1 : 0)
       b.classList.toggle('open', isOpen); b.classList.toggle('soft', !!soft)
       const t = isOpen ? 'Open now' : soft ? 'Connect a wallet' : why.replace(/\.$/, '')
       const sm = b.querySelector('small'); if (sm.textContent !== t) sm.textContent = t
       b.title = why || 'Open now'
-      const st = box.querySelector('[data-gfst="' + id + '"]'); if (st) { st.className = 'gfst' + (isOpen ? ' on' : ''); st.textContent = isOpen ? 'Open now' : 'Not now' }
+      const st = document.querySelector('[data-gfst="' + id + '"]'); if (st) { st.className = 'gfst' + (isOpen ? ' on' : ''); st.textContent = isOpen ? 'Open now' : 'Not now' }
     })
     box.querySelectorAll('[data-gcnt]').forEach((c) => { const n = open[c.dataset.gcnt] || 0; c.textContent = n ? n + ' open' : 'none open'; c.classList.toggle('on', n > 0) })
-    const as = box.querySelector('[data-gactsel]')
-    if (as) { const html = GOV_ACTS.map(([g], gi) => GOV_ACTS[gi][3].map(([id, l]) => { const b = box.querySelector('[data-gact="' + id + '"]'), on = b && b.classList.contains('open'), t = b ? b.querySelector('small').textContent : ''
-        return '<option value="' + id + '" data-s="' + esc(g + ' · ' + t) + '"' + (on ? ' data-t="open"' : '') + ' data-h="' + [96, 72, 28, 200, 300][gi] + '"' + (id === state.govAct ? ' selected' : '') + '>' + esc(l) + '</option>' }).join('')).join('')
-      if (as.dataset.h !== html) { as.innerHTML = html; as.dataset.h = html } const want = state.govAct || 'ivote'; if (as.value !== want) as.value = want }
   }
-  document.addEventListener('change', (e) => { if (!e.target.dataset || !e.target.hasAttribute('data-gactsel')) return; const b = document.querySelector('[data-gact="' + e.target.value + '"]'); if (b) b.click() })
   document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('[data-gact]'); if (!b) return
     state.govAct = b.dataset.gact
     document.querySelectorAll('[data-gact]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
     document.querySelectorAll('[data-gform]').forEach((x) => { x.hidden = x.dataset.gform !== state.govAct })
-    document.querySelectorAll('[data-gactsel]').forEach((x) => { if (x.value !== state.govAct) { x.value = state.govAct; if (window.PermaDD) window.PermaDD.sync() } }) })
+    placeDec()
+    if (e.isTrusted && !HOLDER_ACTS.includes(state.govAct)) { const row = document.querySelector('[data-gfrow]'); if (row) row.scrollIntoView({ block: 'start', behavior: 'smooth' }) } })
   function buildActions(force) {
     const key = state.selected + '|' + (state.signer ? state.account : 'none')
     if (!force && key === state.actionsKey) return updateActions()
@@ -5315,7 +5346,7 @@
       updateVaultForms()
     }
     // in Govern every chosen form stays visible; its note says why it is closed
-    document.querySelectorAll('#act-govern [data-gform] > [data-a]').forEach((r) => { r.hidden = false })
+    document.querySelectorAll('[data-gform] > [data-a]').forEach((r) => { r.hidden = false })
     govActsRefresh()
   }
 
