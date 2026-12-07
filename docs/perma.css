@@ -1358,3 +1358,9 @@ body.na-open { overflow: hidden; }
 .pk textarea, .pkdescw textarea, #rbuild textarea { font-size: var(--ctl-fs); border-radius: var(--ctl-r); padding: 12px 14px; }
 .pkseg { min-height: var(--ctl-h); box-sizing: border-box; border-radius: var(--ctl-r); } .pkseg button { font-size: 13px; padding: 4px; }
 .fxgrid { grid-template-columns: 1fr; }
+
+/* Govern: choose the activity first, then the fund */
+.gasel { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; margin: 0 0 16px; }
+.gasel .gafund { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; min-width: 0; }
+.gasel .gafund .ddauto { min-width: 0; width: 100%; }
+@media (max-width: 720px) { .gasel { grid-template-columns: 1fr; } }
