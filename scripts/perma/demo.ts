@@ -36,6 +36,10 @@ const MAX = v6 ? E.MaxUint256 : E.constants.MaxUint256
 const addrOf = (c: any) => c.target || c.address
 const sleep = (s: number) => new Promise((r) => setTimeout(r, s * 1000))
 const send = async (p: Promise<any>) => (await p).wait()
+// Remix runs scripts with ethers v5 or v6 depending on its version: these helpers work with both.
+const sc = (c: any, fn: string, args: any[]) => (v6 ? c[fn].staticCall(...args) : c.callStatic[fn](...args))
+const toNum = (x: any) => Number(x.toString())
+const mulDiv = (x: any, a: number, b: number) => (v6 ? (BigInt(x.toString()) * BigInt(a)) / BigInt(b) : x.mul(a).div(b))
 
 const ARTIFACT_DIRS = ['artifacts/', 'contracts/perma/artifacts/', 'contracts/artifacts/']
 const artifact = async (name: string) => {
@@ -74,8 +78,7 @@ const artifact = async (name: string) => {
     }
     const mustFail = async (label: string, c: any, fn: string, args: any[]) => {
       try {
-        if (v6) await c[fn].staticCall(...args)
-        else await c.callStatic[fn](...args)
+        await sc(c, fn, args)
         console.log('  UNEXPECTED: ' + label + ' did not revert')
       } catch (e) {
         console.log('  blocked as designed: ' + label)
@@ -107,7 +110,7 @@ const artifact = async (name: string) => {
     const status = async (label: string) => {
       const nav = await fund.navPerToken()
       const price = await fund.marketPrice()
-      const prem = Number(await fund.premiumBps()) / 100
+      const prem = toNum(await fund.premiumBps()) / 100
       console.log(
         '  [' + label + '] NAV ' + fmt(nav) + ' | pool ' + fmt(price) + ' | ' +
         (prem < 0 ? 'discount ' : 'premium ') + Math.abs(prem).toFixed(2) + '% | net assets ' +
@@ -115,7 +118,7 @@ const artifact = async (name: string) => {
       )
     }
     const swap = async (who: any, buying: boolean, amount: number, limit = 0) => {
-      const out = await pool.connect(who).swap.staticCall(buying, units(amount), 0, limit ? units(limit) : 0, await A(who))
+      const out = await sc(pool.connect(who), 'swap', [buying, units(amount), 0, limit ? units(limit) : 0, await A(who)])
       await send(pool.connect(who).swap(buying, units(amount), 0, limit ? units(limit) : 0, await A(who), G))
       return out
     }
@@ -152,12 +155,12 @@ const artifact = async (name: string) => {
     await status('6.0M invested at cost')
 
     console.log('=== 4. Trading in the pool; anyone adds liquidity next to the fund ===')
-    const q = await pool.quote.staticCall(true, units(100000))
+    const q = await sc(pool, 'quote', [true, units(100000)])
     const got = await swap(carol, true, 100000)
     console.log('  Carol buys for 100,000 mUSDC: ' + fmt(got[0]) + ' pBUY (quoted ' + fmt(q) + '), from the fund\'s range above $1')
     await status('after Carol\'s buy')
     await send(pool.connect(carol).provide(units(200000), 0, units(0.85), units(0.98), G))
-    const lpPos = Number(await pool.positionCount()) - 1
+    const lpPos = toNum(await pool.positionCount()) - 1
     console.log('  Carol adds 200,000 mUSDC of liquidity between $0.85 and $0.98: her range buys if the price falls there')
     await mustFail('someone else removing Carol\'s position', pool.connect(bob), 'remove', [lpPos, 1])
 
@@ -168,7 +171,7 @@ const artifact = async (name: string) => {
     await send(fund.connect(carol).collectFees(G))
     const pot = await fund.surplus()
     console.log('  anyone collects the fees of the fund\'s liquidity: ' + fmt(pot) + ' mUSDC in the surplus pot')
-    const third = v6 ? pot / 3n : pot.div(3)
+    const third = mulDiv(pot, 1, 3)
     await mustFail('buyback that holders have not approved', fund, 'buyback', [units(1000)])
     await send(fund.proposeSurplusUse(1, third))
     await send(fund.connect(alice).voteIssuance(units(5000000)))
@@ -242,14 +245,14 @@ const artifact = async (name: string) => {
     await mustFail('a fee above the 2% the investors bought in at', fund.connect(newGP), 'proposeSetting', [2, 300])
     await send(fund.connect(newGP).proposeSetting(0, 1000))
     await vote(fund, 'deployment limit 25% -> 10%')
-    console.log('  deployment limit is now ' + Number(await fund.MAX_DEPLOY_BPS()) / 100 + '% of net assets')
-    await mustFail('deploying 15% of net assets now', fund.connect(newGP), 'deployCapital', [await A(portfolioCo), ((await fund.netAssets()) * 15n) / 100n, 'too big now'])
+    console.log('  deployment limit is now ' + toNum(await fund.MAX_DEPLOY_BPS()) / 100 + '% of net assets')
+    await mustFail('deploying 15% of net assets now', fund.connect(newGP), 'deployCapital', [await A(portfolioCo), mulDiv(await fund.netAssets(), 15, 100), 'too big now'])
     await send(fund.connect(newGP).proposeSetting(2, 100))
     await vote(fund, 'fee 2% -> 1% of initial supply per year')
 
     console.log('=== 11. Move to a new version by holder vote, tokens swap 1:1 ===')
     await send(umbrella.createSubFund('Perma Buyout v2', 'pBUY2'))
-    const o2 = await umbrella.overview(Number(await umbrella.subFundCount()) - 1)
+    const o2 = await umbrella.overview(toNum(await umbrella.subFundCount()) - 1)
     const fund2 = await attach('SubFund', o2.fund), token2 = await attach('FundToken', o2.token)
     await send(fund2.expectMigration(o.fund))
     console.log('  version 2 deployed at ' + o2.fund + ' and pointed at the old fund; its own sale is closed to buyers')
@@ -257,11 +260,11 @@ const artifact = async (name: string) => {
     await vote(fund, 'move to version 2')
     await mustFail('moving before the waiting period is over', fund, 'migrate', [])
     const before = [await fund.navPerToken(), await fund.netAssets(), await fund.marketPrice()]
-    await waitUntil(Number(await fund.migrationReadyAt()), 'waiting period: holders who disagree can sell first')
+    await waitUntil(toNum(await fund.migrationReadyAt()), 'waiting period: holders who disagree can sell first')
     await send(fund.connect(bob).migrate({ gasLimit: 12000000 }))
     console.log('  Bob runs the move: the fund\'s ranges leave the old pool, all mUSDC and the records go to version 2')
     console.log('  NAV ' + fmt(before[0]) + ' -> ' + fmt(await fund2.navPerToken()) + ' | net assets ' + fmt(before[1]) + ' -> ' + fmt(await fund2.netAssets()) + ' | price ' + fmt(before[2]) + ' -> ' + fmt(await fund2.marketPrice()))
-    console.log('  settings carried over: deployment limit ' + Number(await fund2.MAX_DEPLOY_BPS()) / 100 + '%, fee ' + Number(await fund2.FEE_BPS_PER_YEAR()) / 100 + '%')
+    console.log('  settings carried over: deployment limit ' + toNum(await fund2.MAX_DEPLOY_BPS()) / 100 + '%, fee ' + toNum(await fund2.FEE_BPS_PER_YEAR()) / 100 + '%')
     await mustFail('the old fund minting a fee after the move', fund, 'mintManagementFee', [])
     const aliceOld = await token.balanceOf(await A(alice))
     await send(token.connect(alice).approve(o2.fund, MAX))
@@ -269,7 +272,7 @@ const artifact = async (name: string) => {
     console.log('  Alice swaps ' + fmt(aliceOld) + ' pBUY for ' + fmt(await token2.balanceOf(await A(alice))) + ' pBUY2; holders who have not swapped yet still count in NAV and votes')
 
     console.log('=== Umbrella overview ===')
-    const count = Number(await umbrella.subFundCount())
+    const count = toNum(await umbrella.subFundCount())
     for (let i = 0; i < count; i++) {
       const s = await umbrella.overview(i)
       console.log('  ' + s.name + ': NAV ' + fmt(s.navPerToken) + ' | market ' + fmt(s.marketPrice) + ' | net assets ' + fmt(s.netAssets))
