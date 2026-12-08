@@ -1,0 +1,105 @@
+{
+ "schema": "perma-report/1",
+ "example": true,
+ "note": "Example data for the Arbitrum Sepolia demo. Companies are fictional; figures are illustrative and internally consistent, not real. Scaled x14 for the sold-out 9.5M sale (all money amounts; ratios and percentages unchanged).",
+ "fund": "pAGR",
+ "period": "2026-Q3",
+ "asOf": "2026-09-30",
+ "currency": "mUSDC",
+ "preparedBy": "GP",
+ "audited": false,
+ "portfolioValue": 4900000,
+ "companies": [
+  {
+   "name": "Finca Las Encinas",
+   "sector": "Regenerative olive and almond orchard",
+   "country": "ES",
+   "acquired": "2026-07",
+   "ownershipPct": 100,
+   "cost": 3640000,
+   "fairValue": 3640000,
+   "valuationMethod": "At cost: land, trees and water rights per independent appraisal, July 2026",
+   "source": "Management accounts, unaudited",
+   "pnl": {
+    "period": "LTM",
+    "revenue": 1960000,
+    "ebitda": 532000,
+    "ebit": 308000,
+    "netIncome": 210000
+   },
+   "balanceSheet": {
+    "totalAssets": 3920000,
+    "netDebt": 0,
+    "equity": 3710000,
+    "cash": 168000
+   },
+   "kpis": {
+    "employees": 3,
+    "hectares": 42,
+    "ebitdaMarginPct": 27.1,
+    "netDebtToEbitda": 0.0
+   }
+  },
+  {
+   "name": "Hochland Weiderind",
+   "sector": "Pasture-raised beef, holistic grazing",
+   "country": "DE",
+   "acquired": "2026-09",
+   "ownershipPct": 49,
+   "cost": 1260000,
+   "fairValue": 1260000,
+   "valuationMethod": "At cost (acquired September 2026)",
+   "source": "Management accounts, unaudited",
+   "pnl": {
+    "period": "LTM",
+    "revenue": 4340000,
+    "ebitda": 574000,
+    "ebit": 364000,
+    "netIncome": 252000
+   },
+   "balanceSheet": {
+    "totalAssets": 4620000,
+    "netDebt": 980000,
+    "equity": 2100000,
+    "cash": 210000
+   },
+   "kpis": {
+    "employees": 4,
+    "hectares": 120,
+    "cattle": 180,
+    "ebitdaMarginPct": 13.2,
+    "netDebtToEbitda": 1.71
+   },
+   "debt": {
+    "lender": "Agricultural development bank",
+    "rate": 4.9,
+    "maturities": {
+     "2027": 140000,
+     "2028": 140000,
+     "2029": 140000,
+     "2030": 140000,
+     "2031": 630000
+    },
+    "covenantNetDebtToEbitda": 3.5
+   }
+  }
+ ],
+ "fundLevel": {
+  "commentary": "The agriculture sub-fund owns its first land: an orchard in conversion to regenerative practice and a stake in a grazing farm with its own butchery.",
+  "highlights": [
+   "Bought Finca Las Encinas outright: 42 ha of olives and almonds with water rights",
+   "49% of Hochland Weiderind, 180 cattle on 120 ha of permanent pasture",
+   "Organic certification for the finca started (3-year conversion)"
+  ],
+  "outlook": "Q4: first olive harvest under the new owner; cover crops sown on 30 ha; Hochland to add a second farm shop.",
+  "risks": [
+   "Drought: the finca's irrigation depends on its well licence",
+   "Organic conversion lowers yields for three years",
+   "Valuations are unaudited GP estimates"
+  ],
+  "pipeline": [
+   "Savanna restoration project in Namibia with carbon credits (site visit planned)",
+   "Agroforestry farm in Portugal's Alentejo (seller's price too high so far)"
+  ]
+ }
+}

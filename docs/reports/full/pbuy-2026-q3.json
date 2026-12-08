@@ -1,0 +1,92 @@
+{
+ "schema": "perma-report/1",
+ "example": true,
+ "note": "Example data for the Arbitrum Sepolia demo. Companies are fictional; figures are illustrative and internally consistent, not real. Scaled x12 for the sold-out 9.5M sale (all money amounts; ratios and percentages unchanged).",
+ "fund": "pBUY",
+ "period": "2026-Q3",
+ "asOf": "2026-09-30",
+ "currency": "mUSDC",
+ "preparedBy": "GP",
+ "audited": false,
+ "portfolioValue": 3480000,
+ "companies": [
+  {
+   "name": "Nordwerk Logistik GmbH",
+   "sector": "Contract logistics",
+   "country": "DE",
+   "acquired": "2026-07",
+   "ownershipPct": 60,
+   "cost": 2640000,
+   "fairValue": 2880000,
+   "valuationMethod": "EV/EBITDA 6.0x on LTM EBITDA 1.5m, less net debt 4.2m (equity 4.8m x 60%)",
+   "source": "Management accounts, unaudited",
+   "pnl": {
+    "period": "LTM",
+    "revenue": 17400000,
+    "ebitda": 1500000,
+    "ebit": 1080000,
+    "netIncome": 660000
+   },
+   "balanceSheet": {
+    "totalAssets": 13200000,
+    "netDebt": 4200000,
+    "equity": 4800000,
+    "cash": 720000
+   },
+   "kpis": {
+    "employees": 14,
+    "warehouseM2": 6200,
+    "ebitdaMarginPct": 8.6,
+    "netDebtToEbitda": 2.8
+   }
+  },
+  {
+   "name": "Kurhaus Facility Services",
+   "sector": "Facility services",
+   "country": "DE",
+   "acquired": "2026-08",
+   "ownershipPct": 70,
+   "cost": 600000,
+   "fairValue": 600000,
+   "valuationMethod": "At cost (acquired this quarter)",
+   "source": "Management accounts, unaudited",
+   "pnl": {
+    "period": "LTM",
+    "revenue": 7440000,
+    "ebitda": 360000,
+    "ebit": 264000,
+    "netIncome": 144000
+   },
+   "balanceSheet": {
+    "totalAssets": 3120000,
+    "netDebt": 120000,
+    "equity": 960000,
+    "cash": 300000
+   },
+   "kpis": {
+    "employees": 11,
+    "ebitdaMarginPct": 4.8,
+    "netDebtToEbitda": 0.33
+   }
+  }
+ ],
+ "fundLevel": {
+  "commentary": "First quarter of the buyout sub-fund: two succession deals closed, both founders stay on as advisers for 12 months.",
+  "highlights": [
+   "Closed Nordwerk Logistik (60%) at 5.5x EBITDA from a retiring founder",
+   "Closed Kurhaus Facility Services (70%), bought at about 2.7x EBITDA",
+   "Nordwerk revalued to 6.0x on peer multiples: +240k over cost"
+  ],
+  "outlook": "Q4: integrate finance and payroll at Nordwerk; review strategic fit of Kurhaus; one more platform deal under exclusivity.",
+  "risks": [
+   "Key-person risk until the second management layer is hired",
+   "Nordwerk: top customer is 24% of revenue",
+   "Valuations are unaudited GP estimates"
+  ],
+  "pipeline": [
+   "Hessian dental lab, owner aged 66, EBITDA about 720k (exclusivity signed)",
+   "HVAC installer near Fulda, EBITDA about 1.08m (first meeting)",
+   "Regional bakery chain with 6 shops (teaser received)"
+  ]
+ }
+}

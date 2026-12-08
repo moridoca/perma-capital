@@ -1,0 +1,93 @@
+{
+ "schema": "perma-report/1",
+ "example": true,
+ "note": "Example data for the Arbitrum Sepolia demo. Companies are fictional; figures are illustrative and internally consistent, not real. Scaled x15 for the sold-out 9.5M sale (all money amounts; ratios and percentages unchanged).",
+ "fund": "pGRO",
+ "period": "2026-Q3",
+ "asOf": "2026-09-30",
+ "currency": "mUSDC",
+ "preparedBy": "GP",
+ "audited": false,
+ "portfolioValue": 3750000,
+ "companies": [
+  {
+   "name": "Lumen Ledger",
+   "sector": "Hospitality back-office SaaS",
+   "country": "DE",
+   "acquired": "2026-07",
+   "ownershipPct": 3,
+   "cost": 2250000,
+   "fairValue": 2250000,
+   "valuationMethod": "Price of the Series A round, July 2026 (post-money 75m)",
+   "source": "Management accounts, unaudited",
+   "pnl": {
+    "period": "LTM",
+    "revenue": 9600000,
+    "ebitda": -2700000,
+    "ebit": -3150000,
+    "netIncome": -3225000
+   },
+   "balanceSheet": {
+    "totalAssets": 24000000,
+    "netDebt": -13500000,
+    "equity": 19500000,
+    "cash": 13500000
+   },
+   "kpis": {
+    "employees": 18,
+    "arr": 9600000,
+    "netRevenueRetentionPct": 118,
+    "ebitdaMarginPct": -28.1
+   }
+  },
+  {
+   "name": "VoltaGrid Storage",
+   "sector": "Commercial battery storage",
+   "country": "NL",
+   "acquired": "2026-09",
+   "ownershipPct": 8,
+   "cost": 1500000,
+   "fairValue": 1500000,
+   "valuationMethod": "At cost (closed September 2026)",
+   "source": "Management accounts, unaudited",
+   "pnl": {
+    "period": "LTM",
+    "revenue": 18000000,
+    "ebitda": 600000,
+    "ebit": -300000,
+    "netIncome": -525000
+   },
+   "balanceSheet": {
+    "totalAssets": 31500000,
+    "netDebt": 3750000,
+    "equity": 13500000,
+    "cash": 4500000
+   },
+   "kpis": {
+    "employees": 22,
+    "mwhInstalled": 14,
+    "ebitdaMarginPct": 3.3,
+    "netDebtToEbitda": 6.25
+   }
+  }
+ ],
+ "fundLevel": {
+  "commentary": "Two growth minority positions taken: software for hotels and restaurants, and battery storage for commercial roofs.",
+  "highlights": [
+   "Joined Lumen Ledger's Series A (3%) at 7.8x ARR",
+   "Invested in VoltaGrid Storage (8%) alongside a Dutch energy fund",
+   "Both companies funded for at least 18 months"
+  ],
+  "outlook": "Q4: board observer seat at Lumen Ledger; follow VoltaGrid's grid-connection approvals for four new sites.",
+  "risks": [
+   "Growth companies burn cash: further rounds can dilute the stakes",
+   "VoltaGrid depends on grid-connection permits",
+   "Valuations are unaudited GP estimates"
+  ],
+  "pipeline": [
+   "Seaweed-based packaging start-up in Galicia (seed extension)",
+   "Fleet charging software, Berlin (Series A, lead wanted)",
+   "Precision irrigation sensors, Israel (early talks)"
+  ]
+ }
+}
