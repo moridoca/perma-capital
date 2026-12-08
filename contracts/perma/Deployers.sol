@@ -10,11 +10,9 @@ import "./SubFund.sol";
 // contract (EIP-170). Splitting creation across two small deployers keeps
 // every contract deployable on a real network, not just in the Remix VM.
 
-/// @title ComponentDeployer - creates token, pool contract and vesting for a sub-fund
-/// @notice Called by a SubFund from its own constructor, so msg.sender
-///         is the sub-fund and becomes the only minter of the new token.
-/// @dev Split off so that ComponentDeployer stays under the size limit. Created by
-///      ComponentDeployer's constructor, so it needs no deployment step of its own.
+/// @dev Creates the GPVesting contract of a sub-fund. Split off so that ComponentDeployer stays
+///      under the size limit. Created by ComponentDeployer's constructor, so it needs no
+///      deployment step of its own.
 contract VestingDeployer {
     function deploy(address token, address fund, uint256 yearSeconds) external returns (address) {
         return address(new GPVesting(token, fund, yearSeconds));
@@ -29,6 +27,9 @@ contract PoolDeployer {
     }
 }
 
+/// @title ComponentDeployer - creates token, pool contract and vesting for a sub-fund
+/// @notice Called by a SubFund from its own constructor, so msg.sender
+///         is the sub-fund and becomes the only minter of the new token.
 contract ComponentDeployer {
     VestingDeployer public immutable vestings = new VestingDeployer();
     PoolDeployer public immutable pools = new PoolDeployer();

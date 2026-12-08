@@ -26,7 +26,7 @@ interface IERC20P {
 ///         among many: anyone can add liquidity to the same pool through any Uniswap tool.
 ///
 ///         What the fund does with its own liquidity, each step decided by holders and carried
-///         out by the controller (the sub-fund acting on a holder vote, or the Governor):
+///         out by the controller (the sub-fund, acting on its rules and holder votes):
 ///         - seed:   at the close of the sale, part of the sale cash plus new tokens of equal value
 ///                   as a concentrated position around the sale price ("like v4")
 ///         - issue:  approved new tokens as a single-sided range just above the market. They are
@@ -47,7 +47,7 @@ contract FundPool is IUnlockCallback {
     IPoolManager public immutable manager;
     address public immutable token;
     address public immutable usdc;
-    /// @notice The only address that moves the fund's liquidity: the sub-fund on a holder vote, or its Governor.
+    /// @notice The only address that moves the fund's liquidity: the sub-fund itself.
     address public immutable controller;
     /// @notice Where mUSDC raised by issuance and the fund's fees go.
     address public immutable vault;
