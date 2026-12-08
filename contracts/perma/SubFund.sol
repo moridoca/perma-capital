@@ -531,8 +531,8 @@ contract SubFund {
     }
 
     /// @notice The GP asks holders to add a module: a contract (a strategy, a vehicle,
-    ///         a new vault) he may then fund without the veto wait, still at most 25%
-    ///         of net assets per deployment.
+    ///         a new vault) he may then fund without the veto wait, still at most
+    ///         MAX_DEPLOY_BPS of net assets per deployment (25% at launch).
     function proposeModule(address module, string calldata label) external onlyGP {
         require(module != address(0) && !isModule[module], "Fund: invalid module");
         _propose(KIND_MODULE, 1, module, label);

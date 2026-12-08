@@ -91,7 +91,7 @@ window.PERMA_NETWORKS = {
     // earlier funds: 0x8C7b02E7F7d9F9540eD90aBa70B5cDFd65729FF5, 0x1e4E28dEcF8DeE61f47bA1c8D9b7116ba863E962, 0xE788831Bd1062Ef8318D06Eb0189Bb51d71A3824, 0x452671B65FE835fdbD748C27B7Ee86C263Fe78E5
     tradingAccounts: '0x7ecd6910678aE079466f95d406a994BBA4b8A89b',
     tkBlock: 335859258,
-    // Relay for gas-less fast trading: relay/api/relay.js on Vercel (project perma-relay), gas paid by 0xb0e9…7Bb2.
+    // Relay for gas-less fast trading: relay/api/relay.js on Vercel (project perma-relay), which pays the gas from its own wallet.
     // Empty = none, the trading key then sends its own transactions and needs a little ETH.
     relay: 'https://perma-relay.vercel.app',
     // VaultFactory; deposits lock for 120 seconds here.

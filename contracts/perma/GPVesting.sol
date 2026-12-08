@@ -11,11 +11,12 @@ interface ISubFundGP {
     function gp() external view returns (address);
 }
 
-/// @title GPVesting - holds the manager's fee tokens until they vest
-/// @notice Each yearly fee mint is one tranche. A tranche unlocks in full
-///         one "year" after it was minted. If token holders remove the GP,
-///         everything that has not vested yet is burned.
-///         Tokens sitting here are excluded from governance voting weight.
+/// @title GPVesting - lock-up for the manager's fee tokens (currently not used)
+/// @notice Each sub-fund still creates one, but the current SubFund mints the management
+///         fee straight to the GP wallet, so this contract receives no tokens and stays
+///         empty. It is kept so that the sub-fund's interface (vesting(), the umbrella's
+///         overview) stays unchanged. If it were used: each fee mint would be one tranche,
+///         unlocking one "year" after it was minted; tokens here would not vote.
 contract GPVesting {
     struct Tranche {
         uint64 mintedAt;
