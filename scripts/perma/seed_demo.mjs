@@ -21,7 +21,6 @@ const FUNDS = {
   pBUY: '0xa64Abced12e23029C9d7Cd7FF0a19355446E79cE',
   pGRO: '0x04274BCDadb8F4757646bdAfEAa141f5Ddb3927c',
   pAGR: '0x489dC52840a489BF4FA7e28095E23b9FC6f0a1F0',
-  pCRD: '0x9ae956Bd46F3b3749b2f551D7Da5b3A54D25347F',
 }
 const M = (n) => BigInt(Math.round(n * 1e6)) // whole mUSDC / tokens -> 6 decimals
 
@@ -42,7 +41,6 @@ const REPORT_FILES = {
   '2026-Q3': { pBUY: 'reports/full/pbuy-2026-q3.json', pGRO: 'reports/full/pgro-2026-q3.json', pAGR: 'reports/full/pagr-2026-q3.json' },
   '2026-Q4': { pBUY: 'reports/full/pbuy-2026-q4.json', pGRO: 'reports/full/pgro-2026-q4.json', pAGR: 'reports/full/pagr-2026-q4.json' },
 }
-const CREDIT_SALE = 300_000 // pCRD: sale stays open, to show the primary-sale stage
 const TRADES = [[true, 150_000], [false, 80_000], [true, 120_000], [false, 40_000], [true, 60_000]] // [buying, amount]
 const MAX_TRANCHE = 2_300_000
 
@@ -157,15 +155,15 @@ async function main() {
   }
   for (const [n, f] of Object.entries(fund)) if ((await f.gp()).toLowerCase() !== me.toLowerCase()) throw new Error(`this key is not the GP of ${n}`)
 
-  // 0. play money: sales 3 × 9.5M + 300k credit + exit proceeds + trades
-  const need = M(SALE * 3 + CREDIT_SALE + EXIT.proceeds + 600_000)
+  // 0. play money: sales 3 × 9.5M + exit proceeds + trades
+  const need = M(SALE * 3 + EXIT.proceeds + 600_000)
   const bal = await usdc.balanceOf(me)
   if (bal < need) await send(`mint ${fmt(need - bal)} mUSDC`, () => usdc.mint(me, need - bal))
 
-  // 1. primary sales, then close and open the pools (pCRD stays open)
+  // 1. primary sales, then close and open the pools (Private Credit is left untouched)
   console.log('\nPrimary sales')
-  for (const n of ['pBUY', 'pGRO', 'pAGR', 'pCRD']) {
-    const target = M(n === 'pCRD' ? CREDIT_SALE : SALE)
+  for (const n of ['pBUY', 'pGRO', 'pAGR']) {
+    const target = M(SALE)
     if (await fund[n].saleClosed()) continue
     const sold = await fund[n].sold()
     if (sold >= target) continue
